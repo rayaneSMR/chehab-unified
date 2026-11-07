@@ -238,6 +238,18 @@ def parse_arguments(args=None):
         help="Start fresh training from step 0 (ignores existing checkpoints; default is auto-resume)",
     )
     train_parser.add_argument(
+        "--eval_benchmarks",
+        type=str,
+        default=None,
+        help="Evaluate on a subset of benchmarks.txt: comma-separated 0-based line indices (e.g. '14'). Default: all",
+    )
+    train_parser.add_argument(
+        "--eval_prefs",
+        type=str,
+        default=None,
+        help="Preferences for the evaluation only, as 'w_ops,w_keys;...' (e.g. '1,0;0.5,0.5;0.1,0.9'). Default: the training preferences",
+    )
+    train_parser.add_argument(
         "--n_pref",
         type=int,
         default=11,
@@ -364,6 +376,13 @@ def parse_arguments(args=None):
     )
     test_parser.add_argument(
         "--v2", action="store_true", default=False, help="Use test_agent_v2"
+    )
+    test_parser.add_argument(
+        "--agent_budget",
+        type=float,
+        default=None,
+        help="(--v2) Budget given to the agent, when it differs from the test budget. "
+             "E.g. 9000000 runs the agent unconstrained; the rollback still uses --budgets.",
     )
     test_parser.add_argument(
         "--test_mode",
@@ -570,6 +589,8 @@ def main(args=None):
                 n_pref=parsed_args.n_pref,
                 n_steps=parsed_args.n_steps,
                 rules_subset=getattr(parsed_args, "rules_subset", "all"),
+                eval_benchmarks=getattr(parsed_args, "eval_benchmarks", None),
+                eval_prefs=getattr(parsed_args, "eval_prefs", None),
             )
 
     # ─────────────────────────────── TEST ─────────────────────────────
@@ -646,6 +667,7 @@ def main(args=None):
                     [[float(x) for x in p.split(",")] for p in parsed_args.preferences.split(";")]
                     if getattr(parsed_args, "preferences", None) else None
                 ),
+                agent_budget=getattr(parsed_args, "agent_budget", None),
             )
         else:
             test_agent(
