@@ -1,5 +1,6 @@
 #include "fheco/code_gen/gen_func_lattigo.hpp"
 #include "fheco/code_gen/constants_lattigo.hpp"
+#include "fheco/code_gen/program_export.hpp"
 #include "fheco/ckks/ckks_params.hpp"
 #include "fheco/ir/common.hpp"
 #include "fheco/ir/func.hpp"
@@ -252,6 +253,8 @@ void gen_func_lattigo(
 
   // Generate main function with setup (pass CKKS params)
   gen_main_go(func_name, rotation_steps, os, func, ckks_params, cipher_input_labels, bootstrap_count);
+
+  ProgramExport::write(func, "lattigo", ckks_params, rotation_steps);
 }
 
 void gen_func_signature_go(const string &func_name, ostream &os)
@@ -291,6 +294,7 @@ void gen_input_terms_go(
     if (term->type() == ir::Term::Type::cipher)
     {
       terms_ctxt_objects_info.emplace(term->id(), CtxtObjectInfo{object_id, term->parents().size()});
+      ProgramExport::record_object(term->id(), object_id);
       os << "\t";
       gen_cipher_var_id_go(object_id, os);
       os << " := encryptedInputs[\"" << input_info.second.label_ << "\"]\n";
@@ -416,7 +420,10 @@ void gen_op_terms_go(
   std::unordered_set<size_t> hoisted_inputs;
   for (const auto &[input_id, rotations] : rotation_clusters)
     if (rotations.size() >= 2)
+    {
       hoisted_inputs.insert(input_id);
+      ProgramExport::record_hoisted(input_id);
+    }
   if (!hoisted_inputs.empty())
   {
     os << "\tbuffDecompQP := make([]ringqp.Poly, params.BaseRNSDecompositionVectorSize(params.MaxLevelQ(), 0))\n";
@@ -482,6 +489,7 @@ void gen_op_terms_go(
       ++dep_count;
 
     terms_ctxt_objects_info.emplace(term->id(), CtxtObjectInfo{term_object_id, dep_count});
+    ProgramExport::record_object(term->id(), term_object_id);
 
     // Declare new ciphertext if needed
     if (term_object_id == term->id())

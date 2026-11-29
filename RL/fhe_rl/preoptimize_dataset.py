@@ -197,14 +197,14 @@ def main():
                         help="Path to trained Stage 1 Ops model (.zip)")
     parser.add_argument("--embedder", type=str, default="gnn", choices=["gnn", "dynamic", "bpe"],
                         help="Embedder architecture (default: gnn)")
-    parser.add_argument("--budget", type=int, default=9000000,
+    parser.add_argument("--budget", type=int, default=1000000,
                         help="Budget to enforce during pre-optimization")
-    parser.add_argument("--constraint", type=str, default="noise", choices=["noise", "mem"],
-                        help="Constraint metric: 'noise' or 'mem'")
+    parser.add_argument("--constraint", type=str, default="mem", choices=["mem", "noise"],
+                        help="Constraint metric: 'mem' (peak RAM, MB, default) or 'noise' (bits)")
     parser.add_argument("--method", type=str, default="nato_sc",
                         help="Constraint method (default: nato_sc)")
     parser.add_argument("--budget-options", "--budget_options", type=str, default=None,
-                        help="Comma-separated budgets the Stage 1 model was trained with, e.g. 230,236,369,9000000")
+                        help="Comma-separated budgets the Stage 1 model was trained with, e.g. 1500,2000,2600,1000000")
     parser.add_argument("--preference", type=str, default="1.0,0.0",
                         help="Preference vector w=[ops,keys] used for every expression (default: 1.0,0.0)")
 

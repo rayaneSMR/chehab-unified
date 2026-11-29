@@ -4,11 +4,12 @@
 Same protocol as the original MORL and constrained `run_benchmarks.py`: every C++
 benchmark is compiled by CHEHAB with the RL vectorizer, the generated SEAL program is
 built and run, and the measured costs are written to a CSV. The unified agent gets
-the preference w = [w_ops, 1 - w_ops] from the compiler and the noise budget / model
-from the environment (FHE_RL_BUDGET / FHE_RL_MODEL, read by `fhe_rl run`).
+the preference w = [w_ops, 1 - w_ops] from the compiler and the constraint metric, budget and model
+from the environment (FHE_RL_CONSTRAINT / FHE_RL_BUDGET / FHE_RL_MODEL, read by `fhe_rl run`).
+The constraint is peak RAM (MB) by default; pass --constraint noise for the noise agent.
 
-    python scripts/run_benchmarks_unified.py --model M.zip --budget 369 \
-        --benchmarks dot_product --output RL/test_results/e2e_dot_b369.csv
+    python scripts/run_benchmarks_unified.py --model M.zip --budget 2000 \
+        --benchmarks dot_product --output RL/test_results/e2e_dot_b2000.csv
 
 Each run works in its own copy of the built benchmarks, <repo>/e2e_<tag>/benchmarks/,
 because the compiler exchanges files with the agent through ../expression.txt and the
@@ -54,7 +55,9 @@ EXEC_METRICS = {   # line prefix printed by the generated main.cpp -> CSV column
 RL_FIELDS = ["initial_ops", "initial_keys", "initial_noise_est", "agent_ops", "agent_keys",
              "agent_noise_est", "agent_violated", "safe_ops", "safe_keys", "safe_noise_est",
              "safety_activated", "best_valid_step", "rl_steps", "rl_time_ms",
-             "certified", "certified_remaining_bits"]
+             "certified", "certified_remaining_bits",
+             "pipeline", "stage1_ops", "stage1_keys", "stage1_noise_est", "stage1_safety_activated",
+             "rollback", "method"]
 COLUMNS = (["benchmark", "slot_count", "w_ops", "w_keys", "budget", "status"] + OPERATIONS
            + ["Depth", "Multiplicative Depth", "compile_time (s)"] + list(EXEC_METRICS.values())
            + ["exec_runs", "outputs_match"] + RL_FIELDS)
@@ -223,12 +226,26 @@ def last_rl_record(log_path, n_before):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True, help="unified joint agent .zip (ignored with --framework original)")
+    ap.add_argument("--model-stage2", default=os.environ.get("FHE_E2E_MODEL_STAGE2") or None,
+                    help="separated pipeline: Stage 2 (rotations) model .zip; --model is then the "
+                         "Stage 1 (ops) model. Default: $FHE_E2E_MODEL_STAGE2 (joint pipeline if unset)")
+    ap.add_argument("--no-rollback", action="store_true",
+                    default=os.environ.get("FHE_E2E_ROLLBACK", "1") == "0",
+                    help="compile the agent's final program instead of the rollback's choice "
+                         "(the SEAL bound still applies). Default: off, or $FHE_E2E_ROLLBACK=0")
+    ap.add_argument("--method", default=os.environ.get("FHE_E2E_METHOD", "nato_sc"),
+                    choices=["nato_sc", "margin_barrier", "noise_masking", "none"],
+                    help="constraint method the agent was trained with (default: nato_sc)")
     ap.add_argument("--framework", default=os.environ.get("FHE_E2E_FRAMEWORK", "unified"),
                     choices=["unified", "original"],
                     help="agent the compiler calls: the unified joint agent, or the original CHEHAB RL "
                          "agent (agent_model in RL/fhe_rl/config.py). Default: $FHE_E2E_FRAMEWORK or unified")
-    ap.add_argument("--budget", type=int, required=True, help="noise budget (bits)")
-    ap.add_argument("--train_budgets", default="230,236,369,9000000")
+    ap.add_argument("--constraint", default=os.environ.get("FHE_E2E_CONSTRAINT", "mem"), choices=["mem", "noise"],
+                    help="constraint the agent was trained with: 'mem' (peak RAM, MB, default) or 'noise' (bits)")
+    ap.add_argument("--budget", type=int, required=True, help="constraint budget (MB for mem, bits for noise)")
+    ap.add_argument("--train_budgets", default=None,
+                    help="budgets the model was trained on (default: 1500,2000,2600,1000000 for mem, "
+                         "230,236,369,9000000 for noise)")
     ap.add_argument("--benchmarks", default="all",
                     help=f"comma-separated subset of {list(SUITE) + [POLY]} (default: all)")
     ap.add_argument("--slots", default=None, help="override the sizes, e.g. '4,8'")
@@ -245,10 +262,15 @@ def main():
     unknown = [b for b in benches if b not in SUITE and b != POLY]
     if unknown:
         sys.exit(f"Unknown benchmarks: {unknown}")
+    if args.train_budgets is None:
+        args.train_budgets = "1500,2000,2600,1000000" if args.constraint == "mem" else "230,236,369,9000000"
     prefs = ([[float(x) for x in p.split(",")] for p in args.prefs.split(";")] if args.prefs else PREFS)
     model = str(Path(args.model).resolve())
     if args.framework == "unified" and not Path(model).is_file():
         sys.exit(f"Model not found: {model}")
+    model2 = str(Path(args.model_stage2).resolve()) if args.model_stage2 else ""
+    if model2 and (args.framework != "unified" or not Path(model2).is_file()):
+        sys.exit(f"Stage 2 model not found or not with --framework unified: {model2}")
 
     tag = f"b{args.budget}_{os.environ.get('SLURM_JOB_ID', 'local')}"
     work = REPO / (args.work_dir or f"e2e_{tag}")
@@ -258,10 +280,12 @@ def main():
     env = dict(os.environ)
     env.update({
         "FHE_RL_MODEL": model,
+        "FHE_RL_MODEL_STAGE2": model2,   # empty: joint pipeline
         "FHE_RL_BUDGET": str(args.budget),
         "FHE_RL_TRAIN_BUDGETS": args.train_budgets,
-        "FHE_RL_CONSTRAINT": "noise",
-        "FHE_RL_METHOD": "nato_sc",
+        "FHE_RL_CONSTRAINT": args.constraint,
+        "FHE_RL_METHOD": args.method,
+        "FHE_RL_ROLLBACK": "0" if args.no_rollback else "1",
         "FHE_RL_RUN_LOG": str(rl_log),
         "PYTHON": env.get("PYTHON") or sys.executable,   # otherwise the compiler may pick /usr/bin/python3
         "PYTHONPATH": f"{REPO / 'RL'}:{REPO / 'RL' / 'pytrs'}:{env.get('PYTHONPATH', '')}",
@@ -283,6 +307,9 @@ def main():
             sizes = [int(s) for s in args.slots.split(",")] if args.slots else SUITE[bench]
             points += [(bench, s, None) for s in sizes]
 
+    log(f"Method {args.method} | rollback {'off' if args.no_rollback else 'on'}")
+    if model2:
+        log(f"Separated pipeline | Stage 1 (ops) {model} | Stage 2 (rotations) {model2}")
     log(f"Framework {args.framework} | Model {model if args.framework == 'unified' else 'agent_model (config.py)'} | budget {args.budget} | {len(points)} benchmark configs x {len(prefs)} preferences")
     log(f"Work dir {work} | output {out}")
     t_start = time.perf_counter()

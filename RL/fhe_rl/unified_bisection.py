@@ -145,7 +145,7 @@ def run_unified_bisection(
     model_path: str,
     test_budgets: list,
     train_budgets: list,
-    constraint_metric: str = "noise",
+    constraint_metric: str = "mem",
     constraint_method: str = "nato_sc",
     w_lo: float = DEFAULT_W_LO,
     w_hi: float = DEFAULT_W_HI,

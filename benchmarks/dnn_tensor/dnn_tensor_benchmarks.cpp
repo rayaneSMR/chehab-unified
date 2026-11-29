@@ -1,5 +1,6 @@
 #include "fheco/fheco.hpp"
 #include "fheco/ckks/ckks_params.hpp"
+#include "fheco/code_gen/program_export.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -458,6 +459,11 @@ int main(int argc, char **argv)
     else if (argument == "--w-ops" && ++index < argc)
     {
       w_ops = stof(argv[index]);
+    }
+    else if (argument == "--export-program" && ++index < argc)
+    {
+      // Also write the generated program (one entry per term) as JSON, for the peak-memory analysis
+      fheco::code_gen::ProgramExport::set_path(argv[index]);
     }
     else throw invalid_argument("unknown argument: " + argument);
   }
