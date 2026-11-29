@@ -24,7 +24,7 @@ def run_agent_unified(
     budget: int,
     train_budgets: list,
     preference: list,
-    constraint_metric: str = "noise",
+    constraint_metric: str = "mem",
     constraint_method: str = "nato_sc",
     log_file: str = None,
     model_stage2_filepath: str = None,

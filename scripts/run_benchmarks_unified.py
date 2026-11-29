@@ -4,11 +4,12 @@
 Same protocol as the original MORL and constrained `run_benchmarks.py`: every C++
 benchmark is compiled by CHEHAB with the RL vectorizer, the generated SEAL program is
 built and run, and the measured costs are written to a CSV. The unified agent gets
-the preference w = [w_ops, 1 - w_ops] from the compiler and the noise budget / model
-from the environment (FHE_RL_BUDGET / FHE_RL_MODEL, read by `fhe_rl run`).
+the preference w = [w_ops, 1 - w_ops] from the compiler and the constraint metric, budget and model
+from the environment (FHE_RL_CONSTRAINT / FHE_RL_BUDGET / FHE_RL_MODEL, read by `fhe_rl run`).
+The constraint is peak RAM (MB) by default; pass --constraint noise for the noise agent.
 
-    python scripts/run_benchmarks_unified.py --model M.zip --budget 369 \
-        --benchmarks dot_product --output RL/test_results/e2e_dot_b369.csv
+    python scripts/run_benchmarks_unified.py --model M.zip --budget 2000 \
+        --benchmarks dot_product --output RL/test_results/e2e_dot_b2000.csv
 
 Each run works in its own copy of the built benchmarks, <repo>/e2e_<tag>/benchmarks/,
 because the compiler exchanges files with the agent through ../expression.txt and the
@@ -239,8 +240,12 @@ def main():
                     choices=["unified", "original"],
                     help="agent the compiler calls: the unified joint agent, or the original CHEHAB RL "
                          "agent (agent_model in RL/fhe_rl/config.py). Default: $FHE_E2E_FRAMEWORK or unified")
-    ap.add_argument("--budget", type=int, required=True, help="noise budget (bits)")
-    ap.add_argument("--train_budgets", default="230,236,369,9000000")
+    ap.add_argument("--constraint", default=os.environ.get("FHE_E2E_CONSTRAINT", "mem"), choices=["mem", "noise"],
+                    help="constraint the agent was trained with: 'mem' (peak RAM, MB, default) or 'noise' (bits)")
+    ap.add_argument("--budget", type=int, required=True, help="constraint budget (MB for mem, bits for noise)")
+    ap.add_argument("--train_budgets", default=None,
+                    help="budgets the model was trained on (default: 1500,2000,2600,1000000 for mem, "
+                         "230,236,369,9000000 for noise)")
     ap.add_argument("--benchmarks", default="all",
                     help=f"comma-separated subset of {list(SUITE) + [POLY]} (default: all)")
     ap.add_argument("--slots", default=None, help="override the sizes, e.g. '4,8'")
@@ -257,6 +262,8 @@ def main():
     unknown = [b for b in benches if b not in SUITE and b != POLY]
     if unknown:
         sys.exit(f"Unknown benchmarks: {unknown}")
+    if args.train_budgets is None:
+        args.train_budgets = "1500,2000,2600,1000000" if args.constraint == "mem" else "230,236,369,9000000"
     prefs = ([[float(x) for x in p.split(",")] for p in args.prefs.split(";")] if args.prefs else PREFS)
     model = str(Path(args.model).resolve())
     if args.framework == "unified" and not Path(model).is_file():
@@ -276,7 +283,7 @@ def main():
         "FHE_RL_MODEL_STAGE2": model2,   # empty: joint pipeline
         "FHE_RL_BUDGET": str(args.budget),
         "FHE_RL_TRAIN_BUDGETS": args.train_budgets,
-        "FHE_RL_CONSTRAINT": "noise",
+        "FHE_RL_CONSTRAINT": args.constraint,
         "FHE_RL_METHOD": args.method,
         "FHE_RL_ROLLBACK": "0" if args.no_rollback else "1",
         "FHE_RL_RUN_LOG": str(rl_log),
