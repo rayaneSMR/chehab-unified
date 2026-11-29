@@ -71,3 +71,9 @@ RL/fhe_rl/datasets/cryptonets.txt
 RL/fhe_rl/datasets/dnn_full_benchmarks.txt
 RL/fhe_rl/datasets/full_dnn.txt
 context/
+
+# Windows download metadata
+*:Zone.Identifier
+
+# Outputs of scripts/paper/run_all.sh
+paper_outputs/
