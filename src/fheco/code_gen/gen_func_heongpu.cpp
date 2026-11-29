@@ -1,5 +1,6 @@
 #include "fheco/code_gen/gen_func_heongpu.hpp"
 #include "fheco/code_gen/constants_heongpu.hpp"
+#include "fheco/code_gen/program_export.hpp"
 #include "fheco/param_select/enc_params.hpp"
 #include "fheco/ckks/ckks_params.hpp"
 #include "fheco/ir/common.hpp"
@@ -526,6 +527,9 @@ else
 
   os << "    return 0;\n";
   os << "}\n";
+
+  // Only the CKKS programs are analysed for memory (BFV is not a target backend here).
+  ProgramExport::write(func, "heongpu", scheme == 1 ? ckks_params : nullptr, rotation_steps);
 }
 
 void gen_cipher_var_id(std::size_t term_id, std::ostream &os) {
@@ -549,7 +553,8 @@ void gen_input_terms(
     if (term->type() == ir::Term::Type::cipher)
     {
       terms_ctxt_objects_info.emplace(term->id(), CtxtObjectInfo{object_id, term->parents().size()});
-      
+      ProgramExport::record_object(term->id(), object_id);
+
       const auto &label = input_info.second.label_;
       if (seen_cipher_labels.find(label) == seen_cipher_labels.end()) {
         seen_cipher_labels.insert(label);
@@ -756,6 +761,7 @@ void gen_term_eval(
   
   auto dep_count = term->parents().size();
   terms_ctxt_objects_info.emplace(term->id(), CtxtObjectInfo{term_object_id, dep_count});
+  ProgramExport::record_object(term->id(), term_object_id);
 
   if (term_object_id == term->id())
   {

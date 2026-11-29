@@ -1,0 +1,166 @@
+#include "fheco/code_gen/program_export.hpp"
+#include "fheco/ir/op_code.hpp"
+#include "fheco/ir/term.hpp"
+#include <algorithm>
+#include <fstream>
+#include <stdexcept>
+#include <vector>
+
+using namespace std;
+
+namespace fheco::code_gen
+{
+string ProgramExport::path_{};
+unordered_map<size_t, size_t> ProgramExport::objects_{};
+unordered_set<size_t> ProgramExport::hoisted_{};
+
+void ProgramExport::record_object(size_t term_id, size_t object_id)
+{
+  if (enabled())
+    objects_[term_id] = object_id;
+}
+
+void ProgramExport::record_hoisted(size_t input_id)
+{
+  if (enabled())
+    hoisted_.insert(input_id);
+}
+
+namespace
+{
+const char *op_name(ir::OpCode::Type type)
+{
+  switch (type)
+  {
+  case ir::OpCode::Type::nop: return "nop";
+  case ir::OpCode::Type::encrypt: return "encrypt";
+  case ir::OpCode::Type::add: return "add";
+  case ir::OpCode::Type::sub: return "sub";
+  case ir::OpCode::Type::negate: return "negate";
+  case ir::OpCode::Type::rotate: return "rotate";
+  case ir::OpCode::Type::square: return "square";
+  case ir::OpCode::Type::mul: return "mul";
+  case ir::OpCode::Type::mod_switch: return "mod_switch";
+  case ir::OpCode::Type::relin: return "relin";
+  case ir::OpCode::Type::SumVec: return "SumVec";
+  case ir::OpCode::Type::rescale: return "rescale";
+  case ir::OpCode::Type::bootstrap: return "bootstrap";
+  }
+  return "unknown";
+}
+
+string json_str(const string &s)
+{
+  string out = "\"";
+  for (char c : s)
+  {
+    if (c == '"' || c == '\\')
+      out += '\\';
+    out += c;
+  }
+  return out + "\"";
+}
+
+template <typename T>
+string json_list(const vector<T> &values)
+{
+  string out = "[";
+  for (size_t i = 0; i < values.size(); ++i)
+    out += (i ? "," : "") + to_string(values[i]);
+  return out + "]";
+}
+} // namespace
+
+void ProgramExport::write(
+  const shared_ptr<ir::Func> &func, const string &backend, const ckks::CKKSParams *ckks_params,
+  const unordered_set<int> &rotation_steps)
+{
+  if (!enabled())
+    return;
+
+  ofstream os(path_);
+  if (!os)
+    throw runtime_error("cannot write program export to " + path_);
+
+  const auto &flow = func->data_flow();
+  os << "{\n";
+  os << "\"format\": \"chehab-program/1\",\n";
+  os << "\"backend\": " << json_str(backend) << ",\n";
+  os << "\"func\": " << json_str(func->name()) << ",\n";
+  os << "\"slot_count\": " << func->slot_count() << ",\n";
+
+  if (ckks_params)
+  {
+    os << "\"params\": {\"scheme\": \"ckks\", \"log_n\": " << ckks_params->log_n
+       << ", \"log_q\": " << json_list(ckks_params->log_q) << ", \"log_p\": " << json_list(ckks_params->log_p)
+       << ", \"log_p_boot\": " << json_list(ckks_params->log_p_boot) << ", \"log_scale\": " << ckks_params->log_scale
+       << ", \"bootstrap\": " << (ckks_params->enable_bootstrap ? "true" : "false") << ", \"ring_type\": "
+       << (ckks_params->ring_type == ckks::RingType::ConjugateInvariant ? "\"conjugate_invariant\"" : "\"standard\"")
+       << ", \"log_slots\": " << ckks_params->log_slots << "},\n";
+  }
+  else
+    os << "\"params\": null,\n";
+
+  vector<int> steps(rotation_steps.begin(), rotation_steps.end());
+  sort(steps.begin(), steps.end());
+  os << "\"rotation_steps\": " << json_list(steps) << ",\n";
+
+  // Terms in the order the generator emits them: top-sorted, so every operand comes before its users.
+  os << "\"terms\": [\n";
+  bool first = true;
+  for (const auto *term : func->get_top_sorted_terms())
+  {
+    os << (first ? "" : ",\n") << "{\"id\": " << term->id();
+    first = false;
+
+    const char *role = "op";
+    if (flow.is_const(term))
+      role = "const";
+    else if (term->is_leaf())
+      role = "input";
+    os << ", \"role\": \"" << role << "\"";
+    os << ", \"type\": \"" << (term->type() == ir::Term::Type::cipher ? "cipher" : "plain") << "\"";
+
+    if (term->is_operation())
+    {
+      os << ", \"op\": \"" << op_name(term->op_code().type()) << "\"";
+      if (term->op_code().type() == ir::OpCode::Type::rotate)
+        os << ", \"steps\": " << term->op_code().steps();
+      vector<size_t> operands;
+      for (const auto *operand : term->operands())
+        operands.push_back(operand->id());
+      os << ", \"operands\": " << json_list(operands);
+    }
+
+    if (flow.is_const(term))
+      os << ", \"scalar\": " << (flow.constants_info().at(term).is_scalar_ ? "true" : "false");
+
+    auto input_it = flow.inputs_info().find(term);
+    if (input_it != flow.inputs_info().end())
+      os << ", \"label\": " << json_str(input_it->second.label_);
+
+    auto output_it = flow.outputs_info().find(term);
+    if (output_it != flow.outputs_info().end())
+    {
+      vector<string> labels(output_it->second.labels_.begin(), output_it->second.labels_.end());
+      sort(labels.begin(), labels.end());
+      os << ", \"output\": [";
+      for (size_t i = 0; i < labels.size(); ++i)
+        os << (i ? "," : "") << json_str(labels[i]);
+      os << "]";
+    }
+
+    auto object_it = objects_.find(term->id());
+    if (object_it != objects_.end())
+      os << ", \"object\": " << object_it->second;
+
+    if (hoisted_.count(term->id()))
+      os << ", \"hoisted\": true";
+    os << "}";
+  }
+  os << "\n]\n}\n";
+
+  objects_.clear();
+  hoisted_.clear();
+}
+} // namespace fheco::code_gen
