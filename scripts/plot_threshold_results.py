@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Threshold stress test figure: CMO-RL vs. the same agent run unconstrained (budget 9M).
 
-Reads the merged eval workbooks of RL/test_results/threshold_2026-11-07/ and plots, for the
+Reads the merged eval workbooks of RL/test_results/threshold_w0.9_2026-11-08/ and plots, for the
 programs that start within the budget, at each budget:
   (a) share of programs whose raw agent output exceeds the budget (before rollback)
   (b) execution cost reduction after rollback (%)
 
 Usage:
-  python scripts/plot_threshold_results.py RL/test_results/threshold_2026-11-07 \
+  python scripts/plot_threshold_results.py RL/test_results/threshold_w0.9_2026-11-08 \
       --out <paper>/figures/threshold_results.pdf
 """
 import argparse

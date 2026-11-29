@@ -8,7 +8,7 @@ Reads the end-to-end benchmark CSVs written by scripts/run_benchmarks_unified.py
   - right axis: average rotation key size (MB)
 
 Usage:
-  python scripts/plot_tradeoff_evolution.py RL/test_results/results_nov2/e2e \
+  python scripts/plot_tradeoff_evolution.py RL/test_results/e2e_certified_2026-11-07 \
       --budget 369 --out <paper>/figures/tradeoff-evolution.pdf
 """
 import argparse

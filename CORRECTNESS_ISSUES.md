@@ -18,7 +18,7 @@ After the fixes, the new eval (Nov 6, model of job 19038296) shows **no wrong ou
 
 ## Affected programs
 
-The Nov 2 e2e eval used the joint noise model of job 18977759 and the code before the fixes. It ran 10 preferences × 4 noise budgets (230, 236, 369, 9000000 bits), so 40 runs per benchmark. Results: `RL/test_results/results_nov2/e2e/`, column `outputs_match`.
+The Nov 2 e2e eval used the joint noise model of job 18977759 and the code before the fixes. It ran 10 preferences × 4 noise budgets (230, 236, 369, 9000000 bits), so 40 runs per benchmark. Results: `RL/test_results/results_nov2/e2e/`, column `outputs_match` (removed from branch `PLDI2026submission` as obsolete; available at commit `c4f9993c`).
 
 | Benchmark | Wrong runs | When | Most likely cause |
 |---|---|---|---|

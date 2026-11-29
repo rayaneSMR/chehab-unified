@@ -28,7 +28,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPOSITORY_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_DATASET = REPOSITORY_ROOT / "RL" / "fhe_rl" / "datasets" / "benchmarks.txt"
 DEFAULT_NAMES = DEFAULT_DATASET.with_name("benchmarks_names.xlsx")
-DEFAULT_ACTUAL_DIR = REPOSITORY_ROOT / "RL" / "test_results" / "results_nov2" / "e2e"
+DEFAULT_ACTUAL_DIR = REPOSITORY_ROOT / "RL" / "test_results" / "e2e_certified_2026-11-07"
 
 
 def load_names(path: Path) -> dict[str, str]:

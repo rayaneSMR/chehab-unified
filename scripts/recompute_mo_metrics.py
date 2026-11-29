@@ -15,7 +15,7 @@ Metrics on the Pareto front of the feasible probes of one (benchmark, budget):
 With --grid-only, the front is built from the grid probes alone (no bisection).
 
 Usage:
-  python scripts/recompute_mo_metrics.py RL/test_results/results_nov2/bisection/<file>.xlsx \
+  python scripts/recompute_mo_metrics.py RL/test_results/hpc_done/bisection_unified_19038297.xlsx \
       --benchmarks RL/fhe_rl/datasets/benchmarks.txt --names RL/fhe_rl/datasets/benchmarks_names.xlsx \
       --out mo_metrics.csv
 """
