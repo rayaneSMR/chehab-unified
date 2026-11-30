@@ -21,6 +21,12 @@
 
 set -eo pipefail
 
+# Go is not on the compute nodes' default PATH (same setup as run_ckks_dnn_benchmarks.sbatch).
+module load gcc 2>/dev/null || true
+module load go 2>/dev/null || true
+export PATH="/share/apps/NYUAD5/go/1.25.4/bin:$PATH"
+command -v go >/dev/null || { echo "go not found" >&2; exit 1; }
+
 NETID=${NETID:-$(whoami)}
 PROJ_ROOT="/scratch/${NETID}/chehab-unified"
 [ -d "$PROJ_ROOT" ] || PROJ_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
