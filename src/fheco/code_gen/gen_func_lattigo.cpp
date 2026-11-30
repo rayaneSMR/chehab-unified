@@ -1024,9 +1024,7 @@ func (s *RamMemSampler) Stop() {
 
 	var galois_keys_total_size int
 	for _, gk := range gks {
-		if b, err := gk.MarshalBinary(); err == nil {
-			galois_keys_total_size += len(b)
-		}
+		galois_keys_total_size += gk.BinarySize() // same value as len(MarshalBinary()), without copying the key
 	}
 	fmt.Printf("rotation_keys_size_(MB): %f\n", float64(galois_keys_total_size)/(1024.0*1024.0))
 
@@ -1142,15 +1140,6 @@ func (s *RamMemSampler) Stop() {
 	}
 	precisionChecked := false
 )";
-  if (can_generate_primitive_reference(func))
-  {
-    gen_primitive_reference_go(func, os);
-    os << "\tprecisionChecked = true\n";
-  }
-  else
-  {
-    os << "\texpectedOutputs := make(map[string][]float64)\n";
-  }
   os << R"(
 	init_constants(params, encoder)
 	computeStart := time.Now()
@@ -1161,6 +1150,22 @@ func (s *RamMemSampler) Stop() {
 	}
   elapsed := float64(time.Since(computeStart).Nanoseconds()) / 1e6
   computeMillis := elapsed / float64(*repetitions)
+
+	// The peak RAM covers key generation, setup and the encrypted inference; the plain
+	// reference and the decryption checks below are not part of it.
+	sampler.Stop()
+	peakRAMBytes := sampler.peakUsed.Load()
+)";
+  if (can_generate_primitive_reference(func))
+  {
+    gen_primitive_reference_go(func, os);
+    os << "\tprecisionChecked = true\n";
+  }
+  else
+  {
+    os << "\texpectedOutputs := make(map[string][]float64)\n";
+  }
+  os << R"(
 	maxAbsError := 0.0
 	for name, ct := range encryptedOutputs {
 		pt := dec.DecryptNew(ct)
@@ -1201,8 +1206,7 @@ func (s *RamMemSampler) Stop() {
 	fmt.Printf("total_execution_time_(ms): %f\n", elapsed+keys_elapsed)
 	fmt.Println("CKKS computation completed!")
 
-	sampler.Stop()
-	fmt.Printf("peak_ram_memory_(MB): %f\n", float64(sampler.peakUsed.Load())/(1024.0*1024.0))
+	fmt.Printf("peak_ram_memory_(MB): %f\n", float64(peakRAMBytes)/(1024.0*1024.0))
 }
 )";
 }
