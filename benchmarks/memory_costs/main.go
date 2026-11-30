@@ -6,8 +6,8 @@
 // Its output (one JSON line per step) is the cost table read by
 // RL/fhe_rl/program_memory.py (CostTable.from_profile), one file per parameter set:
 //
-//   cd benchmarks/memory_costs && go build -o costprof .
-//   ./costprof <export.json> [hamming_weight] > <parameter set>.jsonl
+//	cd benchmarks/memory_costs && go build -o costprof .
+//	./costprof <export.json> [hamming_weight] > <parameter set>.jsonl
 //
 // The hamming weight is the one of the benchmark (192 by default, 8192 for mlp and lola).
 // Every object is kept alive until the end (runtime.KeepAlive): Go frees an object after its
@@ -19,8 +19,11 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tuneinsight/lattigo/v5/core/rlwe"
 	"github.com/tuneinsight/lattigo/v5/he/hefloat"
@@ -174,10 +177,38 @@ func main() {
 			panic(err)
 		}
 		step("bootstrap_evaluator", 1)
+		// Peak inside the call: with GOGC=1 the heap stays within ~1% (plus the 4 MiB minimum
+		// runway) of the live bytes, so the largest heap sampled during the call bounds the live
+		// peak from above. Only this step runs with GOGC=1; TotalAlloc does not depend on it.
+		liveBefore := last.HeapAlloc
+		debug.SetGCPercent(1)
+		stop, done := make(chan struct{}), make(chan uint64)
+		go func() {
+			sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+			var peak uint64
+			for {
+				select {
+				case <-stop:
+					done <- peak
+					return
+				default:
+				}
+				metrics.Read(sample)
+				if v := sample[0].Value.Uint64(); v > peak {
+					peak = v
+				}
+				time.Sleep(100 * time.Microsecond)
+			}
+		}()
 		out, err := btp.Bootstrap(cts[0])
+		close(stop)
+		peak := <-done
+		debug.SetGCPercent(100)
 		if err != nil {
 			panic(err)
 		}
+		fmt.Printf("{\"step\": \"bootstrap_call_peak\", \"live_before\": %d, \"peak_heap\": %d, \"peak_above_before\": %d}\n",
+			liveBefore, peak, int64(peak)-int64(liveBefore))
 		step("bootstrap_call", 1)
 		runtime.KeepAlive(out)
 		runtime.KeepAlive(btp)

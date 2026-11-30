@@ -61,6 +61,9 @@ for net in $NETWORKS; do
   echo "== $net: cost profile ($(date +%T))"
   "$COSTS/costprof" "$dir/$net.json" "$h" > costs.jsonl
 
+  # The estimator's prediction, written before any run so it cannot be tuned on the measurement.
+  python3 "$PROJ_ROOT/RL/fhe_rl/program_memory.py" "$dir/$net.json" > prediction.txt 2>&1 || true
+
   echo "== $net: go build ($(date +%T))"
   cp "$COSTS/go.mod" "$COSTS/go.sum" he/
   start=$(date +%s)
