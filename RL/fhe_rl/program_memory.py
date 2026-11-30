@@ -31,6 +31,12 @@ from pathlib import Path
 WORD = 8  # bytes per uint64 coefficient
 MB = 1024 * 1024
 
+# Levels a bootstrap spends in SlotsToCoeffs (bootstrapping.DefaultSlotsToCoeffsFactorizationDepth;
+# gen_main_go keeps the default). SlotsToCoeffsNew allocates the bootstrapped ciphertext at
+# LevelStart = MaxLevel + this depth (bootstrapping/parameters.go), and the rescales that bring
+# it down to MaxLevel only shorten its row slices, so it keeps MaxLevel + 1 + this depth rows.
+S2C_DEPTH = 3
+
 
 @dataclass(frozen=True)
 class Ring:
@@ -79,6 +85,7 @@ class Breakdown:
     peak_index: int = -1
     peak_term: int | None = None
     realloc_garbage: int = 0  # bytes left to the GC by buffers reallocated at a higher level
+    missing: list[str] = field(default_factory=list)  # components counted as 0 for lack of a cost
 
     @property
     def total(self) -> int:
@@ -137,13 +144,19 @@ def term_levels(program: dict, ring: Ring) -> dict[int, int]:
         elif op in ("rescale", "mod_switch"):
             lv -= 1
         elif op == "bootstrap":
-            raise NotImplementedError("bootstrapping is not modelled yet")
+            # Bootstrapper.Bootstrap returns a ciphertext at the residual MaxLevel.
+            lv = ring.max_level
         level[t["id"]] = lv
     return level
 
 
-def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
+def peak_memory(program: dict, curve: list | None = None,
+                bootstrapper: tuple[int, int] | None = None) -> Breakdown:
     """Peak live bytes of the program, by component.
+
+    ``bootstrapper`` is (bytes the bootstrapping evaluator keeps: keys, DFT matrices, buffers;
+    bytes live inside one Bootstrap call), measured by the cost profiler. Without it a program
+    that bootstraps gets 0 for both, and the result lists them in ``missing``.
 
     If ``curve`` is a list, it receives one ``(term_id, bytes_during, bytes_after, allocated)``
     per operation: the live bytes while the operation runs, once its dead buffers are freed,
@@ -161,6 +174,13 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
     n_consts = sum(1 for t in terms if t["role"] == "const")
     plain_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"}
     static["weight_plaintexts"] = (n_consts + len(plain_inputs)) * ring.plaintext()
+    n_bootstraps = sum(1 for t in terms if t["role"] == "op" and t["op"] == "bootstrap")
+    missing = []
+    if n_bootstraps and bootstrapper is None:
+        missing = ["bootstrapper", "bootstrap_call"]
+    btp_static, btp_call = bootstrapper if n_bootstraps and bootstrapper else (0, 0)
+    if n_bootstraps:
+        static["bootstrapper"] = btp_static
 
     # Buffer lifetimes, in operation order. Input ciphertexts sit in the caller's map and
     # outputs in the result map, so both stay live for the whole call.
@@ -208,7 +228,20 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
         lv = level[t["id"]]
         prev = alloc_level.get(obj)
         allocated = hoist_bytes if hoist_span and i == hoist_span[0] else 0
-        if prev is None or lv > prev:
+        if t["op"] == "bootstrap":
+            # `ctX, _ = bootstrapper.Bootstrap(ctY)` binds ctX to a new ciphertext: the buffer it
+            # held before becomes garbage, whatever its level.
+            size = ring.ciphertext(ring.max_level + S2C_DEPTH)
+            allocated += size
+            if prev is not None:
+                garbage += ring.ciphertext(prev)
+                size -= ring.ciphertext(prev)
+            alloc_level[obj] = ring.max_level + S2C_DEPTH
+            if obj in input_objects:
+                live_inputs += size
+            else:
+                buffers += size
+        elif prev is None or lv > prev:
             size = ring.ciphertext(lv)
             allocated += size
             if prev is not None:
@@ -225,6 +258,8 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
             transient = ring.ciphertext(lv)  # RotateNew temporary per halving step
         elif t["op"] == "negate":
             transient = ring.ciphertext(lv)  # NegNew allocates a fresh ciphertext
+        elif t["op"] == "bootstrap":
+            transient = btp_call
         allocated += transient
 
         comps = dict(static)
@@ -246,6 +281,7 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
                 after -= hoist_bytes
             curve.append((t["id"], total, after, allocated))
     best.realloc_garbage = garbage
+    best.missing = missing
     return best
 
 
@@ -353,6 +389,8 @@ def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int =
     slots = slot_count(program)
     terms = program["terms"]
     n_keys = len(program["rotation_steps"])
+    if any(t["role"] == "op" and t["op"] == "bootstrap" for t in terms):
+        raise NotImplementedError("the bootstrapper's setup and call costs are not in the cost table yet")
     trace: list[tuple[str, int, int]] = [("params", *costs.params), ("keygen", *costs.keygen),
                                          ("relin_key", *costs.relin_key)]
     trace += [("galois_key", *costs.galois_key)] * n_keys
@@ -472,6 +510,8 @@ if __name__ == "__main__":
             continue
         parts = ", ".join(f"{k} {v:.1f}" for k, v in b.as_mb().items() if v)
         print(f"{Path(path).stem}: live peak {parts} | at op {b.peak_index}")
+        if b.missing:
+            print(f"  live peak excludes {', '.join(b.missing)} (no cost measured yet)")
         try:
             r = predict_rss(program, default_costs(program))
             print(f"  peak RSS {r['rss']:.1f} MB (start {r['start_rss']:.1f} + heap {r['peak_heap']:.1f}, {r['gc_cycles']} GC cycles)")
