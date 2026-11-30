@@ -366,15 +366,12 @@ std::pair<std::vector<LevelDAGNode>, double> LevelDAG::shortest_path()
     head.level = level;
     std::string key = head.to_string();
     
-    // Find node weight
-    for (const auto& n : nodes_)
+    // Find node weight (hash lookup: nodes are unique per (term, level))
+    auto found = nodes_.find(head);
+    if (found != nodes_.end())
     {
-      if (n.to_string() == key)
-      {
-        distances[key] = n.weight;
-        predecessors[key] = "source";
-        break;
-      }
+      distances[key] = found->weight;
+      predecessors[key] = "source";
     }
   }
   
@@ -390,14 +387,11 @@ std::pair<std::vector<LevelDAGNode>, double> LevelDAG::shortest_path()
         head.level = level;
         std::string key = head.to_string();
         
-        for (const auto& n : nodes_)
+        auto found = nodes_.find(head);
+        if (found != nodes_.end() && distances[key] == INF)
         {
-          if (n.to_string() == key && distances[key] == INF)
-          {
-            distances[key] = n.weight;
-            predecessors[key] = "source";
-            break;
-          }
+          distances[key] = found->weight;
+          predecessors[key] = "source";
         }
       }
     }
@@ -428,15 +422,10 @@ std::pair<std::vector<LevelDAGNode>, double> LevelDAG::shortest_path()
         std::string neighbor_key = edge->to.to_string();
         double neighbor_weight = 0;
         
-        // Find neighbor node weight
-        for (const auto& n : nodes_)
-        {
-          if (n.to_string() == neighbor_key)
-          {
-            neighbor_weight = n.weight;
-            break;
-          }
-        }
+        // Find neighbor node weight (hash lookup instead of a scan over every node)
+        auto found = nodes_.find(edge->to);
+        if (found != nodes_.end())
+          neighbor_weight = found->weight;
         
         if (neighbor_weight == INF)
           continue;

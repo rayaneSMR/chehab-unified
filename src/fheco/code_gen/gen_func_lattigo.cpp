@@ -438,6 +438,10 @@ void gen_op_terms_go(
     if (!term->is_operation())
       continue;
 
+    // Marks where each term's code starts, so memory probes can be placed at a given term
+    if (ProgramExport::enabled())
+      os << "\t// term " << term->id() << "\n";
+
     auto term_object_id = term->id();
     vector<size_t> operands_ctxt_objects_ids(term->operands().size());
     unordered_map<size_t, size_t> operands_multip;
