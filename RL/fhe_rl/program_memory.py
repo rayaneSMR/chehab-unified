@@ -145,8 +145,10 @@ def term_levels(program: dict, ring: Ring) -> dict[int, int]:
 def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
     """Peak live bytes of the program, by component.
 
-    If ``curve`` is a list, it receives one ``(term_id, bytes_during, bytes_after)`` per
-    operation: the live bytes while the operation runs, and once its dead buffers are freed.
+    If ``curve`` is a list, it receives one ``(term_id, bytes_during, bytes_after, allocated)``
+    per operation: the live bytes while the operation runs, once its dead buffers are freed,
+    and the bytes the operation allocates (a new or grown buffer, a temporary, and at the
+    first operation the hoisting buffer).
     """
     if program["backend"] != "lattigo":
         raise NotImplementedError(f"backend {program['backend']!r} is not modelled yet")
@@ -205,8 +207,10 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
         obj = t["object"]
         lv = level[t["id"]]
         prev = alloc_level.get(obj)
+        allocated = hoist_bytes if hoist_span and i == hoist_span[0] else 0
         if prev is None or lv > prev:
             size = ring.ciphertext(lv)
+            allocated += size
             if prev is not None:
                 garbage += ring.ciphertext(prev)
                 size -= ring.ciphertext(prev)
@@ -221,6 +225,7 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
             transient = ring.ciphertext(lv)  # RotateNew temporary per halving step
         elif t["op"] == "negate":
             transient = ring.ciphertext(lv)  # NegNew allocates a fresh ciphertext
+        allocated += transient
 
         comps = dict(static)
         comps["input_ciphertexts"] = live_inputs
@@ -239,9 +244,212 @@ def peak_memory(program: dict, curve: list | None = None) -> Breakdown:
             after = total - transient - comps["ciphertext_buffers"] + buffers
             if hoist_span and i == hoist_span[1]:
                 after -= hoist_bytes
-            curve.append((t["id"], total, after))
+            curve.append((t["id"], total, after, allocated))
     best.realloc_garbage = garbage
     return best
+
+
+# ---------------------------------------------------------------------------
+# Peak RSS: the allocation trace of the generated main() replayed through Go's GC pacing rule.
+#
+# The live bytes above are what a perfect collector would keep. Go's collector instead lets
+# the heap grow to a goal of live * (1 + GOGC/100) (2x with the default GOGC=100) measured at
+# the end of the previous cycle, so the RSS also holds the garbage allocated since then.
+# Most of that garbage is made before the circuit, mainly by encoding the weights: Lattigo's
+# SingleFloat64ToFixedPointCRT allocates ModuliChain() (8Q bytes) and BRedConstants() (24Q
+# bytes) for every non-zero coefficient. The trace below lists, in the order of the generated
+# main(), what each step allocates and how much of it stays live; simulate_gc replays it.
+# ---------------------------------------------------------------------------
+
+# Go's malloc size classes (runtime/sizeclasses.go); larger objects take whole 8 KiB pages.
+_SIZE_CLASSES = (8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288,
+                 320, 352, 384, 416, 448, 480, 512, 576, 640, 704, 768, 896, 1024, 1152, 1280, 1408, 1536,
+                 1792, 2048, 2304, 2688, 3072, 3200, 3456, 4096, 4864, 5376, 6144, 6528, 6784, 6912, 8192,
+                 9472, 9728, 10240, 10880, 12288, 13568, 14336, 16384, 18432, 19072, 20480, 21760, 24576,
+                 27264, 28672, 32768)
+_MIN_HEAP = 4 * MB  # the runtime never sets a heap goal below 4 MiB
+
+
+def size_class(nbytes: int) -> int:
+    if nbytes <= 0:
+        return 0
+    if nbytes <= _SIZE_CLASSES[-1]:
+        return next(c for c in _SIZE_CLASSES if c >= nbytes)
+    return math.ceil(nbytes / 8192) * 8192
+
+
+def slot_count(program: dict) -> int:
+    ring = ring_of(program)
+    return ring.n if program["params"]["ring_type"] == "conjugate_invariant" else ring.n // 2
+
+
+def encode_garbage(ring: Ring, slots: int, nonzero_coeffs: int) -> int:
+    """Garbage of one Encode of a slots-long []float64 (the values slice and the per-coefficient
+    ModuliChain/BRedConstants copies)."""
+    return size_class(slots * WORD) + nonzero_coeffs * (size_class(WORD * ring.q) + size_class(3 * WORD * ring.q))
+
+
+@dataclass
+class CostTable:
+    """What the parameter-dependent objects cost, measured once per parameter set with the cost
+    profiler (allocated bytes, live bytes). Keys and plaintexts are not in it: their sizes come
+    from the formulas above."""
+
+    start_live: int
+    start_rss: int
+    params: tuple[int, int]
+    keygen: tuple[int, int]  # KeyGenerator + sk + pk
+    keygen_transient: int  # part of keygen that dies once the keys are generated
+    relin_key: tuple[int, int]
+    galois_key: tuple[int, int]
+    encoder: tuple[int, int]
+    encryptor_decryptor: tuple[int, int]
+    evaluator_fixed: tuple[int, int]  # without the per-key automorphism index
+    input_ciphertext: tuple[int, int]
+
+    @classmethod
+    def from_profile(cls, path: str | Path, ring: Ring) -> "CostTable":
+        rows = {r["step"]: r for r in map(json.loads, open(path))}
+
+        def per(step):
+            r = rows[step]
+            return r["allocated"] // r["count"], r["live_delta"] // r["count"]
+
+        tables = 4 * ring.n * WORD  # the profiler's evaluator holds 4 Galois keys
+        ev_alloc, ev_live = per("evaluator_4keys")
+        keygen = per("sk_pk")
+        return cls(
+            start_live=rows["start"]["live"],
+            start_rss=rows["start"]["rss"],
+            params=per("params"),
+            keygen=keygen,
+            keygen_transient=keygen[1] - 3 * ring.qp_poly(),
+            relin_key=per("relin_key"),
+            galois_key=per("galois_keys"),
+            encoder=per("encoder"),
+            encryptor_decryptor=per("encryptor_decryptor"),
+            evaluator_fixed=(ev_alloc - tables, ev_live - tables),
+            input_ciphertext=per("input_ciphertexts"),
+        )
+
+
+COSTS_DIR = Path(__file__).parent / "memory_costs"
+
+
+def default_costs(program: dict) -> CostTable:
+    """The cost table measured for the program's parameter set (benchmarks/memory_costs)."""
+    params = program["params"]
+    ring = ring_of(program)
+    path = COSTS_DIR / f"lattigo_logn{ring.log_n}_q{ring.q}_p{ring.p}_{params['ring_type']}.jsonl"
+    if not path.exists():
+        raise FileNotFoundError(f"no cost table for this parameter set: run benchmarks/memory_costs and save it as {path}")
+    return CostTable.from_profile(path, ring)
+
+
+def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int = 1) -> list[tuple[str, int, int]]:
+    """(step, bytes allocated, change in live bytes), in the order of the generated main(),
+    up to the end of the circuit where the RAM sampler stops."""
+    ring = ring_of(program)
+    slots = slot_count(program)
+    terms = program["terms"]
+    n_keys = len(program["rotation_steps"])
+    trace: list[tuple[str, int, int]] = [("params", *costs.params), ("keygen", *costs.keygen),
+                                         ("relin_key", *costs.relin_key)]
+    trace += [("galois_key", *costs.galois_key)] * n_keys
+    trace.append(("keygen_dies", 0, -costs.keygen_transient))
+    trace += [("encoder", *costs.encoder), ("encryptor_decryptor", *costs.encryptor_decryptor),
+              ("evaluator", costs.evaluator_fixed[0] + n_keys * ring.n * WORD,
+               costs.evaluator_fixed[1] + n_keys * ring.n * WORD)]
+
+    cipher_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "cipher"}
+    plain_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"}
+    trace += [("input_ciphertext", *costs.input_ciphertext)] * len(cipher_inputs)
+    trace += [("input_plaintext", ring.plaintext() + encode_garbage(ring, slots, ring.n), ring.plaintext())] * len(plain_inputs)
+    # The encryption timing loop encrypts every input again and keeps nothing.
+    trace += [("encrypt_timing", costs.input_ciphertext[0], 0)] * (len(cipher_inputs) * encrypt_timing_reps)
+
+    for t in terms:
+        if t["role"] == "const":
+            # A scalar constant encodes to a single non-zero coefficient.
+            nonzero = 1 if t.get("scalar") else ring.n
+            trace.append(("weight", ring.plaintext() + encode_garbage(ring, slots, nonzero), ring.plaintext()))
+
+    curve: list = []
+    peak_memory(program, curve)
+    previous = None
+    for term_id, _during, after, allocated in curve:
+        live_before = previous if previous is not None else after - allocated
+        trace.append(("op", allocated, after - live_before))
+        previous = after
+    return trace
+
+
+def gc_trigger(goal: float, marked: float, ratio: float = 61 / 64) -> float:
+    """Heap size at which Go starts a cycle (runtime/mgcpacer.go, gcControllerState.trigger).
+
+    The runtime picks goal - runway, clamped to [marked + 45/64 (goal - marked),
+    max(marked + 61/64 (goal - marked), goal - 4 MiB)]. The runway (what the program allocates
+    while marking) depends on timing; with large heaps and fast marking the runtime sits at the
+    upper bound, which is the default here (gctrace shows cycles starting at goal - 4 MiB).
+    """
+    trigger = marked + ratio * (goal - marked)
+    if ratio >= 61 / 64 and goal > _MIN_HEAP and goal - _MIN_HEAP > trigger:
+        trigger = goal - _MIN_HEAP
+    return trigger
+
+
+def simulate_gc(trace: list[tuple[str, int, int]], start_live: int, gogc: int = 100,
+                log: list | None = None, trigger_ratio: float = 61 / 64) -> tuple[int, int]:
+    """Replay a trace through Go's pacing rule; return (peak heap, number of GC cycles).
+
+    The heap holds everything allocated since the last cycle plus what the last cycle kept.
+    The goal is marked * (1 + gogc/100), at least 4 MiB; a cycle starts when the heap reaches
+    the trigger (gc_trigger) and keeps the live bytes of that moment. Allocations are spread
+    linearly over each step, so a cycle can start in the middle of a step.
+    """
+    growth = 1 + gogc / 100
+    marked = live = heap = peak = start_live
+    goal = max(_MIN_HEAP, growth * marked)
+    trigger = gc_trigger(goal, marked, trigger_ratio)
+    cycles = 0
+    for _step, allocated, live_delta in trace:
+        if allocated <= 0:
+            # Objects dying: the live bytes drop, but the heap keeps them until the next cycle.
+            live += live_delta
+            continue
+        done = 0.0  # fraction of the step's allocation already made
+        while heap + allocated * (1 - done) >= trigger:
+            done += (trigger - heap) / allocated
+            peak = max(peak, trigger)
+            marked = live + live_delta * done
+            if log is not None:
+                log.append((_step, trigger, marked))  # (step, heap when the cycle starts, live kept)
+            heap = marked
+            goal = max(_MIN_HEAP, growth * marked)
+            trigger = gc_trigger(goal, marked, trigger_ratio)
+            cycles += 1
+        heap += allocated * (1 - done)
+        live += live_delta
+        peak = max(peak, heap)
+    return int(peak), cycles
+
+
+def predict_rss(program: dict, costs: CostTable, gogc: int = 100) -> dict[str, float]:
+    """Predicted peak RSS of the generated program, with the terms it comes from (MiB)."""
+    trace = allocation_trace(program, costs)
+    peak_heap, cycles = simulate_gc(trace, costs.start_live, gogc)
+    live_peak = costs.start_live
+    live = costs.start_live
+    for _, _, d in trace:
+        live += d
+        live_peak = max(live_peak, live)
+    return {
+        "rss": (costs.start_rss + peak_heap - costs.start_live) / MB,
+        "peak_heap": peak_heap / MB,
+        "peak_live": live_peak / MB,
+        "start_rss": costs.start_rss / MB,
+        "gc_cycles": cycles,
+    }
 
 
 def load(path: str | Path) -> dict:
@@ -257,6 +465,15 @@ if __name__ == "__main__":
 
     for path in sys.argv[1:]:
         program = load(path)
-        b = peak_memory(program)
+        try:
+            b = peak_memory(program)
+        except NotImplementedError as e:
+            print(f"{Path(path).stem}: not predicted: {e}")
+            continue
         parts = ", ".join(f"{k} {v:.1f}" for k, v in b.as_mb().items() if v)
-        print(f"{Path(path).stem}: {parts} | peak at op {b.peak_index} | realloc garbage {b.realloc_garbage / MB:.1f} MB")
+        print(f"{Path(path).stem}: live peak {parts} | at op {b.peak_index}")
+        try:
+            r = predict_rss(program, default_costs(program))
+            print(f"  peak RSS {r['rss']:.1f} MB (start {r['start_rss']:.1f} + heap {r['peak_heap']:.1f}, {r['gc_cycles']} GC cycles)")
+        except (FileNotFoundError, NotImplementedError) as e:
+            print(f"  peak RSS not predicted: {e}")
