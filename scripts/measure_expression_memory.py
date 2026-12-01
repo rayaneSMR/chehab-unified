@@ -2,7 +2,8 @@
 
 For every selected expression of a dataset (one s-expression per line, optionally ":name"):
 
-  1. compile it to Lattigo with the RL pipeline (veclang_runner.generator, then veclang_runner),
+  1. compile it to Lattigo with the RL pipeline (veclang_runner.generator.write_compiler_inputs,
+     then veclang_runner),
      which also exports the program it generates (chehab-program/1);
   2. profile every parameter set that has no cost table yet (benchmarks/memory_costs), saving
      the table where the estimator looks for it (RL/fhe_rl/memory_costs);
@@ -37,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RL = ROOT / "RL"
 RUNNER_DIR = ROOT / "build" / "RL" / "veclang_runner"
 COSTS_SRC = ROOT / "benchmarks" / "memory_costs"
-sys.path.insert(0, str(RL / "fhe_rl"))
+sys.path[:0] = [str(RL / "fhe_rl"), str(RL), str(RL / "pytrs")]
 from program_memory import COSTS_DIR, MB, allocation_trace, default_costs, load, peak_bound, predict_rss, ring_of  # noqa: E402
 
 PEAK = re.compile(r"peak_ram_memory_\(MB\): ([\d.]+)")
@@ -85,31 +86,38 @@ def read_dataset(path: Path, sample: int | None, seed: int) -> list[tuple[int, s
     return rows
 
 
-def compile_expression(expr: str, work: Path, timeout: int) -> str | None:
-    """Compile with the RL pipeline into work/he/main.go and work/program.json; None or an error."""
+# veclang_runner backend argument, file it writes, line it prints once that file is written.
+BACKENDS = {"lattigo": ("1", "generated_fhe.go"), "heongpu": ("2", "generated_fhe.cu")}
+
+
+def compile_expression(expr: str, work: Path, timeout: int, backend: str = "lattigo") -> str | None:
+    """Compile with the RL pipeline into work/program.json and the program (Lattigo: work/he/main.go
+    with its go.mod; HEonGPU: work/generated_fhe.cu); None or an error."""
     (work / "expr.txt").write_text(expr + "\n")
-    env_path = f"{RL}:{RL / 'pytrs'}"
-    gen = subprocess.run([sys.executable, "-m", "veclang_runner.generator", "--veclang_expression_file",
-                          str(work / "expr.txt")], cwd=RL, capture_output=True, text=True, timeout=timeout,
-                         env={**__import__("os").environ, "PYTHONPATH": env_path})
-    (work / "generator.log").write_text(gen.stdout + gen.stderr)
-    if gen.returncode != 0:
+    # The same input files as the estimator used in training (fhe_rl/compiled_memory.py).
+    from veclang_runner.generator import write_compiler_inputs
+    try:
+        write_compiler_inputs(expr, RUNNER_DIR.parent)
+    except Exception as e:
+        (work / "generator.log").write_text(repr(e))
         return "generator failed"
-    temp = RL / "veclang_runner" / "temp"
-    shutil.copy2(temp / "fhe_io_example.txt", RUNNER_DIR / "fhe_io_example.txt")
-    for f in ("vectorized_code.txt", "inputs.txt"):
-        shutil.copy2(temp / f, RUNNER_DIR.parent / f)
-    go = RUNNER_DIR / "generated_fhe.go"
-    go.unlink(missing_ok=True)
-    run = subprocess.run([str(RUNNER_DIR / "veclang_runner"), "1", "1", "1", str(work / "program.json")],
+    shutil.move(RUNNER_DIR.parent / "fhe_io_example.txt", RUNNER_DIR / "fhe_io_example.txt")
+    arg, name = BACKENDS[backend]
+    out = RUNNER_DIR / name
+    out.unlink(missing_ok=True)
+    run = subprocess.run([str(RUNNER_DIR / "veclang_runner"), "1", "1", arg, str(work / "program.json")],
                          cwd=RUNNER_DIR, capture_output=True, text=True, timeout=timeout)
     (work / "runner.log").write_text(run.stdout + run.stderr)
-    # "lattigo_output" is printed once generated_fhe.go is written and closed. The runner then runs
-    # the compiler's statistics pass (Quantifier), which aborts on operations it does not count
+    # "<backend>_output: <file>" is printed once the program is written and closed. The runner then
+    # runs the compiler's statistics pass (Quantifier), which aborts on operations it does not count
     # ("unhandled he operation", util/quantifier.cpp): that does not affect the
     # program, so only a missing program counts as a failure.
-    if "lattigo_output: generated_fhe.go" not in run.stdout or not go.exists():
+    if f"{backend}_output: {name}" not in run.stdout or not out.exists():
         return f"veclang_runner failed (exit {run.returncode})"
+    if backend == "heongpu":
+        shutil.copy2(out, work / name)
+        return None
+    go = out
     (work / "he").mkdir(exist_ok=True)
     shutil.copy2(go, work / "he" / "main.go")
     for f in ("go.mod", "go.sum"):
