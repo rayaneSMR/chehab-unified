@@ -386,6 +386,9 @@ class CostTable:
     bootstrap_evaluator: tuple[int, int] | None = None
     bootstrap_call: tuple[int, int] | None = None
     bootstrap_call_peak: int | None = None
+    # Seconds per object or step, measured by the profiler (None for tables profiled before it
+    # timed its steps). They drive Go's forced collection every 2 minutes (FORCE_GC_PERIOD).
+    seconds: dict[str, float] | None = None
 
     @property
     def bootstrapper(self) -> tuple[int, int, int] | None:
@@ -410,6 +413,23 @@ class CostTable:
         def kept_from_formula(measured, parts, *names):
             return measured if parts is None else (measured[0], sum(parts[n] for n in names))
 
+        seconds = None
+        if "ns" in rows.get("params", {}):
+            def sec(step):
+                r = rows[step]
+                return r["ns"] / r["count"] / 1e9
+            seconds = {
+                "params": sec("params"), "keygen": sec("sk_pk"), "relin_key": sec("relin_key"),
+                "galois_key": sec("galois_keys"), "encoder": sec("encoder"),
+                "encryptor_decryptor": sec("encryptor_decryptor"), "evaluator": sec("evaluator_4keys"),
+                "weight": sec("weight_plaintexts"), "scalar_weight": sec("scalar_plaintexts"),
+                "input_ciphertext": sec("input_ciphertexts"),
+            }
+            if "bootstrap_call_timed" in rows:
+                seconds.update(bootstrap_params=sec("bootstrap_params"), bootstrap_keys=sec("bootstrap_keys"),
+                               bootstrap_evaluator=sec("bootstrap_evaluator"),
+                               bootstrap_call=sec("bootstrap_call_timed"))
+
         tables = 4 * ring.n * WORD  # the profiler's evaluator holds 4 Galois keys
         ev_alloc, ev_live = per("evaluator_4keys")
         keygen = per("sk_pk")
@@ -425,6 +445,7 @@ class CostTable:
             encryptor_decryptor=per("encryptor_decryptor"),
             evaluator_fixed=(ev_alloc - tables, ev_live - tables),
             input_ciphertext=per("input_ciphertexts"),
+            seconds=seconds,
             **({
                 "bootstrap_params": per("bootstrap_params"),
                 "bootstrap_keys": kept_from_formula(per("bootstrap_keys"), btp, "keys"),
@@ -448,9 +469,12 @@ def default_costs(program: dict) -> CostTable:
     return CostTable.from_profile(path, ring)
 
 
-def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int = 1) -> list[tuple[str, int, int]]:
-    """(step, bytes allocated, change in live bytes), in the order of the generated main(),
-    up to the end of the circuit where the RAM sampler stops."""
+def allocation_trace(program: dict, costs: CostTable,
+                     encrypt_timing_reps: int = 1) -> list[tuple[str, int, int, float]]:
+    """(step, bytes allocated, change in live bytes, seconds), in the order of the generated
+    main(), up to the end of the circuit where the RAM sampler stops. The seconds come from the
+    cost table (0 when it has none); circuit operations other than bootstraps count 0 s, since
+    they allocate almost nothing."""
     ring = ring_of(program)
     slots = slot_count(program)
     terms = program["terms"]
@@ -458,36 +482,46 @@ def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int =
     bootstraps = any(t["role"] == "op" and t["op"] == "bootstrap" for t in terms)
     if bootstraps and costs.bootstrapper is None:
         raise NotImplementedError("the cost table has no bootstrapper costs: profile a bootstrapping export")
-    trace: list[tuple[str, int, int]] = [("params", *costs.params), ("keygen", *costs.keygen),
-                                         ("relin_key", *costs.relin_key)]
-    trace += [("galois_key", *costs.galois_key)] * n_keys
-    trace.append(("keygen_dies", 0, -costs.keygen_transient))
-    trace += [("encoder", *costs.encoder), ("encryptor_decryptor", *costs.encryptor_decryptor),
-              ("evaluator", costs.evaluator_fixed[0] + n_keys * ring.n * WORD,
-               costs.evaluator_fixed[1] + n_keys * ring.n * WORD)]
+    secs = costs.seconds or {}
+
+    def ev(name, allocated, live_delta, kind=None):
+        return (name, allocated, live_delta, secs.get(kind or name, 0.0))
+
+    trace = [ev("params", *costs.params), ev("keygen", *costs.keygen), ev("relin_key", *costs.relin_key)]
+    trace += [ev("galois_key", *costs.galois_key)] * n_keys
+    trace.append(ev("keygen_dies", 0, -costs.keygen_transient))
+    trace += [ev("encoder", *costs.encoder), ev("encryptor_decryptor", *costs.encryptor_decryptor),
+              ev("evaluator", costs.evaluator_fixed[0] + n_keys * ring.n * WORD,
+                 costs.evaluator_fixed[1] + n_keys * ring.n * WORD)]
     if bootstraps:  # gen_main_go builds the bootstrapper right after the evaluator
-        trace += [("bootstrap_params", *costs.bootstrap_params), ("bootstrap_keys", *costs.bootstrap_keys),
-                  ("bootstrap_evaluator", *costs.bootstrap_evaluator)]
+        trace += [ev("bootstrap_params", *costs.bootstrap_params), ev("bootstrap_keys", *costs.bootstrap_keys),
+                  ev("bootstrap_evaluator", *costs.bootstrap_evaluator)]
 
     cipher_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "cipher"}
     plain_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"}
-    trace += [("input_ciphertext", *costs.input_ciphertext)] * len(cipher_inputs)
-    trace += [("input_plaintext", ring.plaintext() + encode_garbage(ring, slots, ring.n), ring.plaintext())] * len(plain_inputs)
+    trace += [ev("input_ciphertext", *costs.input_ciphertext)] * len(cipher_inputs)
+    trace += [ev("input_plaintext", ring.plaintext() + encode_garbage(ring, slots, ring.n), ring.plaintext(),
+                 "weight")] * len(plain_inputs)
     # The encryption timing loop encrypts every input again and keeps nothing.
-    trace += [("encrypt_timing", costs.input_ciphertext[0], 0)] * (len(cipher_inputs) * encrypt_timing_reps)
+    trace += [ev("encrypt_timing", costs.input_ciphertext[0], 0, "input_ciphertext")] * (
+        len(cipher_inputs) * encrypt_timing_reps)
 
     for t in terms:
         if t["role"] == "const":
             # A scalar constant encodes to a single non-zero coefficient.
-            nonzero = 1 if t.get("scalar") else ring.n
-            trace.append(("weight", ring.plaintext() + encode_garbage(ring, slots, nonzero), ring.plaintext()))
+            scalar = bool(t.get("scalar"))
+            nonzero = 1 if scalar else ring.n
+            trace.append(ev("weight", ring.plaintext() + encode_garbage(ring, slots, nonzero), ring.plaintext(),
+                            "scalar_weight" if scalar else "weight"))
 
+    bootstrap_ids = {t["id"] for t in terms if t["role"] == "op" and t["op"] == "bootstrap"}
     curve: list = []
     peak_memory(program, curve, costs.bootstrapper)
     previous = None
     for term_id, _during, after, allocated in curve:
         live_before = previous if previous is not None else after - allocated
-        trace.append(("op", allocated, after - live_before))
+        kind = "bootstrap_call" if term_id in bootstrap_ids else "op"
+        trace.append(ev("op", allocated, after - live_before, kind))
         previous = after
     return trace
 
@@ -506,50 +540,73 @@ def gc_trigger(goal: float, marked: float, ratio: float = 61 / 64) -> float:
     return trigger
 
 
-def simulate_gc(trace: list[tuple[str, int, int]], start_live: int, gogc: int = 100,
-                log: list | None = None, trigger_ratio: float = 61 / 64) -> tuple[int, int]:
+# runtime/proc.go: forcegcperiod. sysmon starts a cycle when none has run for this long
+# (only after a first cycle has run: gcTriggerTime tests lastgc != 0).
+FORCE_GC_PERIOD = 120.0
+
+
+def simulate_gc(trace: list[tuple], start_live: int, gogc: int = 100, log: list | None = None,
+                trigger_ratio: float = 61 / 64, force_period: float | None = FORCE_GC_PERIOD) -> tuple[int, int]:
     """Replay a trace through Go's pacing rule; return (peak heap, number of GC cycles).
 
     The heap holds everything allocated since the last cycle plus what the last cycle kept.
     The goal is marked * (1 + gogc/100), at least 4 MiB; a cycle starts when the heap reaches
-    the trigger (gc_trigger) and keeps the live bytes of that moment. Allocations are spread
-    linearly over each step, so a cycle can start in the middle of a step.
+    the trigger (gc_trigger), or when ``force_period`` seconds have passed since the last cycle
+    (Go's forced collection; events carry their duration as a 4th element), and keeps the live
+    bytes of that moment. Allocations and time are spread linearly over each event, so a cycle
+    can start in the middle of one. ``log`` receives (event, heap when the cycle starts, live
+    kept, time, forced).
     """
     growth = 1 + gogc / 100
     marked = live = heap = peak = start_live
     goal = max(_MIN_HEAP, growth * marked)
     trigger = gc_trigger(goal, marked, trigger_ratio)
     cycles = 0
-    for _step, allocated, live_delta in trace:
-        if allocated <= 0:
-            # Objects dying: the live bytes drop, but the heap keeps them until the next cycle.
-            live += live_delta
-            continue
-        done = 0.0  # fraction of the step's allocation already made
-        while heap + allocated * (1 - done) >= trigger:
-            done += (trigger - heap) / allocated
-            peak = max(peak, trigger)
-            marked = live + live_delta * done
+    now = 0.0
+    last_gc = None  # time of the last cycle
+    for event in trace:
+        name, allocated, live_delta = event[:3]
+        seconds = event[3] if len(event) > 3 else 0.0
+        done = 0.0  # fraction of the event already replayed
+        while True:
+            # Fraction of the event at which the heap reaches the trigger, and at which the
+            # forced period expires.
+            at_trigger = done + (trigger - heap) / allocated if allocated > 0 else float("inf")
+            at_force = float("inf")
+            if force_period is not None and last_gc is not None and seconds > 0:
+                at_force = (last_gc + force_period - now) / seconds
+            at = max(done, min(at_trigger, at_force))
+            if at > 1:
+                break
+            forced = at_force < at_trigger
+            heap += allocated * (at - done)
+            peak = max(peak, heap)
+            done = at
+            marked = live + live_delta * at
             if log is not None:
-                log.append((_step, trigger, marked))  # (step, heap when the cycle starts, live kept)
+                log.append((name, heap, marked, now + seconds * at, forced))
             heap = marked
             goal = max(_MIN_HEAP, growth * marked)
             trigger = gc_trigger(goal, marked, trigger_ratio)
+            last_gc = now + seconds * at
             cycles += 1
-        heap += allocated * (1 - done)
+        # Objects dying (allocated <= 0) lower the live bytes; the heap keeps them until the next cycle.
+        heap += max(allocated, 0) * (1 - done)
         live += live_delta
         peak = max(peak, heap)
+        now += seconds
     return int(peak), cycles
 
 
 def predict_rss(program: dict, costs: CostTable, gogc: int = 100) -> dict[str, float]:
     """Predicted peak RSS of the generated program, with the terms it comes from (MiB)."""
     trace = allocation_trace(program, costs)
-    peak_heap, cycles = simulate_gc(trace, costs.start_live, gogc)
+    log: list = []
+    peak_heap, cycles = simulate_gc(trace, costs.start_live, gogc, log=log)
     live_peak = costs.start_live
     live = costs.start_live
-    for _, _, d in trace:
-        live += d
+    for event in trace:
+        live += event[2]
         live_peak = max(live_peak, live)
     return {
         "rss": (costs.start_rss + peak_heap - costs.start_live) / MB,
@@ -557,6 +614,8 @@ def predict_rss(program: dict, costs: CostTable, gogc: int = 100) -> dict[str, f
         "peak_live": live_peak / MB,
         "start_rss": costs.start_rss / MB,
         "gc_cycles": cycles,
+        "forced_cycles": sum(1 for entry in log if entry[4]),
+        "seconds": sum(event[3] for event in trace),  # 0 when the cost table has no timings
     }
 
 
@@ -590,6 +649,9 @@ if __name__ == "__main__":
             if costs is None:
                 default_costs(program)  # raises FileNotFoundError with the expected path
             r = predict_rss(program, costs)
-            print(f"  peak RSS {r['rss']:.1f} MB (start {r['start_rss']:.1f} + heap {r['peak_heap']:.1f}, {r['gc_cycles']} GC cycles)")
+            timing = (f", {r['forced_cycles']} forced after 2 min, {r['seconds']:.0f} s simulated" if r["seconds"]
+                      else ", no step timings in the cost table: 2-minute forced cycles not simulated")
+            print(f"  peak RSS {r['rss']:.1f} MB (start {r['start_rss']:.1f} + heap {r['peak_heap']:.1f}, "
+                  f"{r['gc_cycles']} GC cycles{timing})")
         except (FileNotFoundError, NotImplementedError) as e:
             print(f"  peak RSS not predicted: {e}")
