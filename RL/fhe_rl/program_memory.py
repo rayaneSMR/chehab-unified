@@ -598,11 +598,67 @@ def simulate_gc(trace: list[tuple], start_live: int, gogc: int = 100, log: list 
     return int(peak), cycles
 
 
+def peak_bound(trace: list[tuple], start_live: int, gogc: int = 100,
+               force_period: float | None = FORCE_GC_PERIOD, speed: float = 1.0,
+               splits: int = 16) -> tuple[int, float]:
+    """Upper bound on the peak heap over every possible placement of the GC cycles.
+
+    simulate_gc replays one sequence of cycles; where they fall (the phase of the sawtooth)
+    depends on timing the trace does not fix. Whatever the sequence, each tooth starts at a cycle,
+    at some moment t, with the heap at the live bytes L(t), and the next cycle starts no later
+    than when the heap reaches the goal, growth * L(t), nor later than ``force_period`` seconds
+    after t (Go's forced collection). So every tooth is at most
+        min(growth * L(t), L(t) + bytes allocated in [t, t + force_period])
+    and the peak is at most the maximum of that over all t. Without step timings (or with
+    ``force_period`` None), the window runs to the end of the trace.
+
+    ``speed`` divides every duration (1.25 = a machine 25% faster than the profiled one).
+    Candidate moments are the event boundaries, plus ``splits`` points inside the events that
+    allocate more than 1/1000 of the trace. Returns (bound, the moment t of the highest tooth).
+    """
+    growth = 1 + gogc / 100
+    times, allocs, lives = [0.0], [0.0], [float(start_live)]
+    for event in trace:
+        seconds = event[3] if len(event) > 3 else 0.0
+        times.append(times[-1] + seconds / speed)
+        allocs.append(allocs[-1] + max(event[1], 0))
+        lives.append(lives[-1] + event[2])
+    n = len(trace)
+    total = allocs[-1]
+    timed = force_period is not None and times[-1] > 0
+    big = total / 1000
+
+    best, best_t = float(start_live), 0.0
+    j = 0  # last boundary at or before the end of the window; moves forward only
+    for i in range(n + 1):
+        steps = splits if i < n and allocs[i + 1] - allocs[i] > big else 1
+        for k in range(steps):
+            f = k / steps
+            t = times[i] + f * (times[i + 1] - times[i]) if i < n else times[i]
+            a = allocs[i] + f * (allocs[i + 1] - allocs[i]) if i < n else allocs[i]
+            live = lives[i] + f * (lives[i + 1] - lives[i]) if i < n else lives[i]
+            if timed:
+                end = t + force_period
+                while j < n and times[j + 1] <= end:
+                    j += 1
+                window_end = allocs[j]
+                if j < n and times[j + 1] > times[j]:
+                    window_end += (end - times[j]) / (times[j + 1] - times[j]) * (allocs[j + 1] - allocs[j])
+                window = window_end - a
+            else:
+                window = total - a
+            tooth = min(max(_MIN_HEAP, growth * live), live + window)
+            if tooth > best:
+                best, best_t = tooth, t
+    return int(best), best_t
+
+
 def predict_rss(program: dict, costs: CostTable, gogc: int = 100) -> dict[str, float]:
     """Predicted peak RSS of the generated program, with the terms it comes from (MiB)."""
     trace = allocation_trace(program, costs)
     log: list = []
     peak_heap, cycles = simulate_gc(trace, costs.start_live, gogc, log=log)
+    bound_heap, _ = peak_bound(trace, costs.start_live, gogc)
     live_peak = costs.start_live
     live = costs.start_live
     for event in trace:
@@ -611,6 +667,7 @@ def predict_rss(program: dict, costs: CostTable, gogc: int = 100) -> dict[str, f
     return {
         "rss": (costs.start_rss + peak_heap - costs.start_live) / MB,
         "peak_heap": peak_heap / MB,
+        "rss_bound": (costs.start_rss + bound_heap - costs.start_live) / MB,  # any GC phase
         "peak_live": live_peak / MB,
         "start_rss": costs.start_rss / MB,
         "gc_cycles": cycles,
@@ -653,5 +710,6 @@ if __name__ == "__main__":
                       else ", no step timings in the cost table: 2-minute forced cycles not simulated")
             print(f"  peak RSS {r['rss']:.1f} MB (start {r['start_rss']:.1f} + heap {r['peak_heap']:.1f}, "
                   f"{r['gc_cycles']} GC cycles{timing})")
+            print(f"  peak RSS bound over every GC phase {r['rss_bound']:.1f} MB")
         except (FileNotFoundError, NotImplementedError) as e:
             print(f"  peak RSS not predicted: {e}")
