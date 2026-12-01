@@ -788,11 +788,15 @@ void gen_op_terms_go(
     }
     else if (term->op_code().type() == ir::OpCode::Type::bootstrap)
     {
-      os << "\t";
-      gen_cipher_var_id_go(term_object_id, os);
-      os << ", _ = bootstrapper.Bootstrap(";
+      // A failed bootstrap returns a nil ciphertext: stop here with its error rather than
+      // crash at the next operation.
+      os << "\tif bootstrapped, err := bootstrapper.Bootstrap(";
       gen_cipher_var_id_go(operands_ctxt_objects_ids[0], os);
-      os << ")\n";
+      os << "); err != nil {\n";
+      os << "\t\tpanic(fmt.Errorf(\"bootstrap of term " << term->id() << " failed: %w\", err))\n";
+      os << "\t} else {\n\t\t";
+      gen_cipher_var_id_go(term_object_id, os);
+      os << " = bootstrapped\n\t}\n";
     }
     else if (term->op_code().type() == ir::OpCode::Type::negate)
     {
