@@ -1,0 +1,17 @@
+{"step": "start", "live": 363488, "rss": 10973184}
+{"step": "params", "count": 1, "allocated": 21692688, "live_delta": 14699432, "live": 15062920, "rss": 26247168}
+{"step": "sk_pk", "count": 1, "allocated": 84796768, "live_delta": 53096664, "live": 68163128, "rss": 62095360}
+{"step": "relin_key", "count": 1, "allocated": 58730896, "live_delta": 58721776, "live": 126888448, "rss": 125272064}
+{"step": "galois_keys_first", "count": 4, "allocated": 237023664, "live_delta": 234890768, "live": 361782312, "rss": 362639360}
+{"step": "galois_keys", "count": 4, "allocated": 237022240, "live_delta": 234893264, "live": 596679136, "rss": 598036480}
+{"step": "encoder", "count": 1, "allocated": 9184352, "live_delta": 9180344, "live": 605863040, "rss": 602230784}
+{"step": "encryptor_decryptor", "count": 1, "allocated": 36891880, "live_delta": 36843984, "live": 642710584, "rss": 602230784}
+{"step": "evaluator_4keys", "count": 1, "allocated": 184423376, "live_delta": 184331280, "live": 827045424, "rss": 611065856}
+{"step": "evaluator_8keys", "count": 1, "allocated": 186520560, "live_delta": 186428432, "live": 1013477416, "rss": 621776896}
+{"step": "weight_plaintexts", "count": 20, "allocated": 623915040, "live_delta": 115348904, "live": 1128829880, "rss": 1263218688}
+{"step": "input_ciphertexts", "count": 4, "allocated": 173037088, "live_delta": 46136648, "live": 1174970344, "rss": 1280438272}
+{"step": "bootstrap_params", "count": 1, "allocated": 53471632, "live_delta": 35668928, "live": 1210643088, "rss": 1229697024}
+{"step": "bootstrap_keys", "count": 1, "allocated": 7792371616, "live_delta": 7273289256, "live": 8483935904, "rss": 8374083584}
+{"step": "bootstrap_evaluator", "count": 1, "allocated": 14797631632, "live_delta": 4068551464, "live": 12552491184, "rss": 16855375872}
+{"step": "bootstrap_call_peak", "live_before": 12552495000, "peak_heap": 12958999688, "peak_above_before": 406504688}
+{"step": "bootstrap_call", "count": 1, "allocated": 1499277096, "live_delta": 30423768, "live": 12582918768, "rss": 13754171392}
