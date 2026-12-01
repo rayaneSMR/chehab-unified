@@ -15,3 +15,4 @@
 {"step": "bootstrap_evaluator", "count": 1, "allocated": 14797631632, "live_delta": 4068551464, "live": 12552491184, "rss": 16855375872}
 {"step": "bootstrap_call_peak", "live_before": 12552495000, "peak_heap": 12958999688, "peak_above_before": 406504688}
 {"step": "bootstrap_call", "count": 1, "allocated": 1499277096, "live_delta": 30423768, "live": 12582918768, "rss": 13754171392}
+{"c2s":{"22/7":15,"23/7":31,"24/7":31,"25/7":16},"dense_to_sparse":{"25/7":8},"galois":{"25/7":384},"galois_count":48,"log_n":16,"p":8,"q":26,"relin":{"25/7":8},"s2c":{"11/7":32,"12/7":63,"13/7":63},"slots":15,"sparse_to_dense":{"25/7":8},"step":"bootstrap_structure"}
