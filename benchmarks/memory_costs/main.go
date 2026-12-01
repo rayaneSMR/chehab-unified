@@ -47,6 +47,7 @@ type export struct {
 }
 
 var last runtime.MemStats
+var lastTime time.Time // end of the previous step
 
 func rss() uint64 {
 	data, _ := os.ReadFile("/proc/self/statm")
@@ -55,14 +56,18 @@ func rss() uint64 {
 	return v * uint64(os.Getpagesize())
 }
 
-// step reports the bytes allocated since the previous step and the change in live bytes.
+// step reports the bytes allocated since the previous step, the change in live bytes and the
+// time the step took (ns, before the forced GC), which the GC simulation needs for Go's
+// 2-minute forced collection.
 func step(name string, count int) {
+	ns := time.Since(lastTime).Nanoseconds()
 	runtime.GC()
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	fmt.Printf("{\"step\": %q, \"count\": %d, \"allocated\": %d, \"live_delta\": %d, \"live\": %d, \"rss\": %d}\n",
-		name, count, m.TotalAlloc-last.TotalAlloc, int64(m.HeapAlloc)-int64(last.HeapAlloc), m.HeapAlloc, rss())
+	fmt.Printf("{\"step\": %q, \"count\": %d, \"allocated\": %d, \"live_delta\": %d, \"live\": %d, \"rss\": %d, \"ns\": %d}\n",
+		name, count, m.TotalAlloc-last.TotalAlloc, int64(m.HeapAlloc)-int64(last.HeapAlloc), m.HeapAlloc, rss(), ns)
 	runtime.ReadMemStats(&last) // exclude ReadMemStats' own allocations from the next step
+	lastTime = time.Now()
 }
 
 // polys counts ring.Poly rows: "levelQ/levelP" -> number of QP polynomials at those levels.
@@ -149,6 +154,7 @@ func main() {
 	runtime.GC()
 	runtime.ReadMemStats(&last)
 	fmt.Printf("{\"step\": \"start\", \"live\": %d, \"rss\": %d}\n", last.HeapAlloc, rss())
+	lastTime = time.Now()
 
 	lit := hefloat.ParametersLiteral{LogN: p.LogN, LogQ: p.LogQ, LogP: p.LogP, LogDefaultScale: p.LogScale}
 	if p.RingType == "conjugate_invariant" {
@@ -209,6 +215,20 @@ func main() {
 		encoder.Encode(values, pts[i])
 	}
 	step("weight_plaintexts", nConst)
+
+	// Scalar constants, written as in the generated code (every slot set to the same value),
+	// encode to a single non-zero coefficient: only their time is used (their bytes follow the
+	// formula).
+	scalars := make([]*rlwe.Plaintext, nConst)
+	for i := range scalars {
+		scalars[i] = hefloat.NewPlaintext(params, params.MaxLevel())
+		values := make([]float64, slots)
+		for j := range values {
+			values[j] = float64(i+1) / 17.0
+		}
+		encoder.Encode(values, scalars[i])
+	}
+	step("scalar_plaintexts", nConst)
 
 	cts := make([]*rlwe.Ciphertext, 4)
 	for i := range cts {
@@ -277,9 +297,16 @@ func main() {
 		fmt.Printf("{\"step\": \"bootstrap_call_peak\", \"live_before\": %d, \"peak_heap\": %d, \"peak_above_before\": %d}\n",
 			liveBefore, peak, int64(peak)-int64(liveBefore))
 		step("bootstrap_call", 1)
+		// The call above ran with GOGC=1, which slows it down: time a second call at GOGC=100.
+		out2, err := btp.Bootstrap(cts[1])
+		if err != nil {
+			panic(err)
+		}
+		step("bootstrap_call_timed", 1)
+		runtime.KeepAlive(out2)
 		runtime.KeepAlive(out)
 		runtime.KeepAlive(btp)
 		structure(btpParams, btpKeys, btp)
 	}
-	runtime.KeepAlive([]any{kgen, eval4, sk, pk, rlk, gks, encoder, enc, dec, eval, pts, cts})
+	runtime.KeepAlive([]any{kgen, eval4, sk, pk, rlk, gks, encoder, enc, dec, eval, pts, scalars, cts})
 }
