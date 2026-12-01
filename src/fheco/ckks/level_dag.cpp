@@ -41,7 +41,22 @@ int LevelDAG::estimate_term_depth(const ir::Term* term) const
   
   if (op_type == ir::OpCode::Type::square)
     return 1;
-  
+
+  // The rescales and mod_switches inserted by CKKSScaleManager consume a level too. Both code
+  // generators rescale a cipher x cipher product right after it, and the HEonGPU one then skips
+  // an explicit rescale of that product, so such a rescale costs nothing more.
+  if (op_type == ir::OpCode::Type::rescale)
+  {
+    const auto *operand = term->operands()[0];
+    const auto operand_type = operand->is_operation() ? operand->op_code().type() : ir::OpCode::Type::nop;
+    const bool rescaled_product = operand_type == ir::OpCode::Type::square ||
+      (operand_type == ir::OpCode::Type::mul && operand->operands()[0]->type() == ir::Term::Type::cipher &&
+       operand->operands()[1]->type() == ir::Term::Type::cipher);
+    return rescaled_product ? 0 : 1;
+  }
+  if (op_type == ir::OpCode::Type::mod_switch)
+    return 1;
+
   // Other operations don't consume levels
   return 0;
 }
@@ -624,8 +639,13 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
     int output_level = min_operand_level - local_depth;
     
     // Bootstrap when a level-consuming op would reach level 0 (or below)
-    // AND there are more level-consuming operations remaining
-    if (is_level_consuming && output_level < 1 && has_more_ops && lowest_operand != nullptr)
+    // AND there are more level-consuming operations remaining. A rescale or mod_switch may
+    // reach level 0: the bootstrap then comes before the next product, on the rescaled
+    // ciphertext at level 0, which is what the bootstrapping circuit starts from.
+    const auto op_type = term->op_code().type();
+    const int min_output_level =
+      op_type == ir::OpCode::Type::rescale || op_type == ir::OpCode::Type::mod_switch ? 0 : 1;
+    if (is_level_consuming && output_level < min_output_level && has_more_ops && lowest_operand != nullptr)
     {
       bootstrap_locations_.push_back(lowest_operand->id());
       ++total_bootstraps_;
