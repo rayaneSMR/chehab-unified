@@ -151,12 +151,13 @@ def term_levels(program: dict, ring: Ring) -> dict[int, int]:
 
 
 def peak_memory(program: dict, curve: list | None = None,
-                bootstrapper: tuple[int, int] | None = None) -> Breakdown:
+                bootstrapper: tuple[int, int, int] | None = None) -> Breakdown:
     """Peak live bytes of the program, by component.
 
-    ``bootstrapper`` is (bytes the bootstrapping evaluator keeps: keys, DFT matrices, buffers;
-    bytes live inside one Bootstrap call), measured by the cost profiler. Without it a program
-    that bootstraps gets 0 for both, and the result lists them in ``missing``.
+    ``bootstrapper`` is (bytes the bootstrapper keeps: parameters, keys, DFT matrices, buffers;
+    bytes live inside one Bootstrap call above what was live before it; bytes one call
+    allocates), measured by the cost profiler. Without it a program that bootstraps gets 0 for
+    them, and the result lists them in ``missing``.
 
     If ``curve`` is a list, it receives one ``(term_id, bytes_during, bytes_after, allocated)``
     per operation: the live bytes while the operation runs, once its dead buffers are freed,
@@ -178,7 +179,7 @@ def peak_memory(program: dict, curve: list | None = None,
     missing = []
     if n_bootstraps and bootstrapper is None:
         missing = ["bootstrapper", "bootstrap_call"]
-    btp_static, btp_call = bootstrapper if n_bootstraps and bootstrapper else (0, 0)
+    btp_static, btp_call, btp_alloc = bootstrapper if n_bootstraps and bootstrapper else (0, 0, 0)
     if n_bootstraps:
         static["bootstrapper"] = btp_static
 
@@ -232,7 +233,7 @@ def peak_memory(program: dict, curve: list | None = None,
             # `ctX, _ = bootstrapper.Bootstrap(ctY)` binds ctX to a new ciphertext: the buffer it
             # held before becomes garbage, whatever its level.
             size = ring.ciphertext(ring.max_level + S2C_DEPTH)
-            allocated += size
+            allocated += max(btp_alloc, size)  # the call's allocations include its output
             if prev is not None:
                 garbage += ring.ciphertext(prev)
                 size -= ring.ciphertext(prev)
@@ -260,7 +261,8 @@ def peak_memory(program: dict, curve: list | None = None,
             transient = ring.ciphertext(lv)  # NegNew allocates a fresh ciphertext
         elif t["op"] == "bootstrap":
             transient = btp_call
-        allocated += transient
+        if t["op"] != "bootstrap":  # a call's temporaries are already in its allocations
+            allocated += transient
 
         comps = dict(static)
         comps["input_ciphertexts"] = live_inputs
@@ -342,6 +344,22 @@ class CostTable:
     encryptor_decryptor: tuple[int, int]
     evaluator_fixed: tuple[int, int]  # without the per-key automorphism index
     input_ciphertext: tuple[int, int]
+    # Bootstrapper (absent for parameter sets profiled without bootstrapping): what creating its
+    # parameters, keys and evaluator costs, and per Bootstrap call (allocated, kept) and the
+    # live peak inside the call above what was live before it.
+    bootstrap_params: tuple[int, int] | None = None
+    bootstrap_keys: tuple[int, int] | None = None
+    bootstrap_evaluator: tuple[int, int] | None = None
+    bootstrap_call: tuple[int, int] | None = None
+    bootstrap_call_peak: int | None = None
+
+    @property
+    def bootstrapper(self) -> tuple[int, int, int] | None:
+        """(bytes kept, live peak of a call, bytes a call allocates), as peak_memory takes it."""
+        if self.bootstrap_keys is None:
+            return None
+        kept = self.bootstrap_params[1] + self.bootstrap_keys[1] + self.bootstrap_evaluator[1]
+        return kept, self.bootstrap_call_peak, self.bootstrap_call[0]
 
     @classmethod
     def from_profile(cls, path: str | Path, ring: Ring) -> "CostTable":
@@ -366,6 +384,13 @@ class CostTable:
             encryptor_decryptor=per("encryptor_decryptor"),
             evaluator_fixed=(ev_alloc - tables, ev_live - tables),
             input_ciphertext=per("input_ciphertexts"),
+            **({
+                "bootstrap_params": per("bootstrap_params"),
+                "bootstrap_keys": per("bootstrap_keys"),
+                "bootstrap_evaluator": per("bootstrap_evaluator"),
+                "bootstrap_call": per("bootstrap_call"),
+                "bootstrap_call_peak": rows["bootstrap_call_peak"]["peak_above_before"],
+            } if "bootstrap_call_peak" in rows else {}),
         )
 
 
@@ -389,8 +414,9 @@ def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int =
     slots = slot_count(program)
     terms = program["terms"]
     n_keys = len(program["rotation_steps"])
-    if any(t["role"] == "op" and t["op"] == "bootstrap" for t in terms):
-        raise NotImplementedError("the bootstrapper's setup and call costs are not in the cost table yet")
+    bootstraps = any(t["role"] == "op" and t["op"] == "bootstrap" for t in terms)
+    if bootstraps and costs.bootstrapper is None:
+        raise NotImplementedError("the cost table has no bootstrapper costs: profile a bootstrapping export")
     trace: list[tuple[str, int, int]] = [("params", *costs.params), ("keygen", *costs.keygen),
                                          ("relin_key", *costs.relin_key)]
     trace += [("galois_key", *costs.galois_key)] * n_keys
@@ -398,6 +424,9 @@ def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int =
     trace += [("encoder", *costs.encoder), ("encryptor_decryptor", *costs.encryptor_decryptor),
               ("evaluator", costs.evaluator_fixed[0] + n_keys * ring.n * WORD,
                costs.evaluator_fixed[1] + n_keys * ring.n * WORD)]
+    if bootstraps:  # gen_main_go builds the bootstrapper right after the evaluator
+        trace += [("bootstrap_params", *costs.bootstrap_params), ("bootstrap_keys", *costs.bootstrap_keys),
+                  ("bootstrap_evaluator", *costs.bootstrap_evaluator)]
 
     cipher_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "cipher"}
     plain_inputs = {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"}
@@ -413,7 +442,7 @@ def allocation_trace(program: dict, costs: CostTable, encrypt_timing_reps: int =
             trace.append(("weight", ring.plaintext() + encode_garbage(ring, slots, nonzero), ring.plaintext()))
 
     curve: list = []
-    peak_memory(program, curve)
+    peak_memory(program, curve, costs.bootstrapper)
     previous = None
     for term_id, _during, after, allocated in curve:
         live_before = previous if previous is not None else after - allocated
@@ -504,7 +533,11 @@ if __name__ == "__main__":
     for path in sys.argv[1:]:
         program = load(path)
         try:
-            b = peak_memory(program)
+            costs = default_costs(program)
+        except FileNotFoundError:
+            costs = None
+        try:
+            b = peak_memory(program, bootstrapper=costs.bootstrapper if costs else None)
         except NotImplementedError as e:
             print(f"{Path(path).stem}: not predicted: {e}")
             continue
@@ -513,7 +546,9 @@ if __name__ == "__main__":
         if b.missing:
             print(f"  live peak excludes {', '.join(b.missing)} (no cost measured yet)")
         try:
-            r = predict_rss(program, default_costs(program))
+            if costs is None:
+                default_costs(program)  # raises FileNotFoundError with the expected path
+            r = predict_rss(program, costs)
             print(f"  peak RSS {r['rss']:.1f} MB (start {r['start_rss']:.1f} + heap {r['peak_heap']:.1f}, {r['gc_cycles']} GC cycles)")
         except (FileNotFoundError, NotImplementedError) as e:
             print(f"  peak RSS not predicted: {e}")
