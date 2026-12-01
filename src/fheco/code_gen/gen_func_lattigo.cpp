@@ -10,6 +10,7 @@
 #include <iostream>
 #include <iterator>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -23,11 +24,6 @@ namespace fheco::code_gen::lattigo
 
 namespace
 {
-
-string reference_name(size_t term_id)
-{
-  return "ref_" + to_string(term_id);
-}
 
 bool can_generate_primitive_reference(const shared_ptr<ir::Func> &func)
 {
@@ -79,30 +75,62 @@ bool can_generate_primitive_reference(const shared_ptr<ir::Func> &func)
   return true;
 }
 
-void gen_primitive_reference_go(const shared_ptr<ir::Func> &func, ostream &os)
+// Writes the plain (unencrypted) reference of the circuit, used to check the precision of the
+// decrypted outputs. The values live in a table `ref` instead of one local per term, so that the
+// statements can be split into functions of at most ~max_chunk_lines lines (written to `funcs`,
+// after main): the Go compiler's time grows much faster than linearly with the size of a
+// function. A value is dropped (ref[k] = nil) after its last use, as Go does for a local.
+void gen_primitive_reference_go(const shared_ptr<ir::Func> &func, ostream &os, ostream &funcs)
 {
+  constexpr size_t max_chunk_lines = 4000;
   unordered_map<size_t, string> references;
+  size_t n_refs = 0;
+  auto new_ref = [&](size_t id) {
+    auto ref = "ref[" + to_string(n_refs++) + "]";
+    references.emplace(id, ref);
+    return ref;
+  };
+
+  // Last operation reading each term; outputs are kept to the end.
+  unordered_map<size_t, const ir::Term *> last_use;
+  for (const auto *term : func->get_top_sorted_terms())
+    if (term->is_operation())
+      for (const auto &operand : term->operands())
+        last_use[operand->id()] = term;
+  for (const auto &output : func->data_flow().outputs_info())
+    last_use.erase(output.first->id());
+
+  size_t n_chunks = 0;
+  size_t chunk_lines = max_chunk_lines;
+  auto emit = [&](const string &stmt) {
+    if (chunk_lines >= max_chunk_lines)
+    {
+      if (n_chunks)
+        funcs << "}\n\n";
+      funcs << "func reference_" << n_chunks++ << "(ref [][]float64, values []float64) {\n";
+      funcs << "\t_ = values\n";
+      chunk_lines = 0;
+    }
+    funcs << stmt;
+    chunk_lines += std::count(stmt.begin(), stmt.end(), '\n');
+  };
+
   for (const auto &input : func->data_flow().inputs_info())
   {
     if (input.first->type() != ir::Term::Type::cipher)
       continue;
-    const auto id = input.first->id();
-    const auto ref = reference_name(id);
-    references.emplace(id, ref);
-    os << "\t" << ref << " := append([]float64(nil), values...)\n";
+    emit("\t" + new_ref(input.first->id()) + " = append([]float64(nil), values...)\n");
   }
 
   for (const auto &constant : func->data_flow().constants_info())
   {
-    const auto id = constant.first->id();
-    const auto ref = reference_name(id);
-    references.emplace(id, ref);
-    os << "\t" << ref << " := make([]float64, len(values))\n";
+    const auto ref = new_ref(constant.first->id());
+    ostringstream stmt;
+    stmt << "\t" << ref << " = make([]float64, len(values))\n";
     if (constant.second.is_scalar_)
     {
       double scalar_val = !constant.second.float_val_.empty() ? constant.second.float_val_[0] : static_cast<double>(constant.second.val_[0]);
-      os << "\tfor i := range " << ref << " { " << ref << "[i] = "
-         << scalar_val << " }\n";
+      stmt << "\tfor i := range " << ref << " { " << ref << "[i] = " << scalar_val << " }\n";
     }
     else
     {
@@ -120,21 +148,22 @@ void gen_primitive_reference_go(const shared_ptr<ir::Func> &func, ostream &os)
         {
           double v = has_float ? constant.second.float_val_[index] : static_cast<double>(constant.second.val_[index]);
           if (v != 0.0)
-            os << "\t" << ref << "[" << index << "] = " << v << "\n";
+            stmt << "\t" << ref << "[" << index << "] = " << v << "\n";
         }
       }
       else
       {
-        os << "\tcopy(" << ref << ", []float64{";
+        stmt << "\tcopy(" << ref << ", []float64{";
         for (size_t index = 0; index < vec_size; ++index)
         {
-          if (index) os << ", ";
+          if (index) stmt << ", ";
           double v = has_float ? constant.second.float_val_[index] : static_cast<double>(constant.second.val_[index]);
-          os << v;
+          stmt << v;
         }
-        os << "})\n";
+        stmt << "})\n";
       }
     }
+    emit(stmt.str());
   }
 
   for (const auto *term : func->get_top_sorted_terms())
@@ -142,54 +171,71 @@ void gen_primitive_reference_go(const shared_ptr<ir::Func> &func, ostream &os)
     if (!term->is_operation())
       continue;
 
-    const auto ref = reference_name(term->id());
     const auto operand = references.at(term->operands()[0]->id());
-    references.emplace(term->id(), ref);
     const auto type = term->op_code().type();
+    ostringstream stmt;
     if (type == ir::OpCode::Type::encrypt || type == ir::OpCode::Type::mod_switch ||
         type == ir::OpCode::Type::relin || type == ir::OpCode::Type::rescale ||
         type == ir::OpCode::Type::bootstrap)
     {
-      os << "\t" << ref << " := " << operand << "\n";
+      const auto ref = new_ref(term->id());
+      stmt << "\t" << ref << " = " << operand << "\n";
     }
     else if (type == ir::OpCode::Type::rotate)
     {
-      os << "\t" << ref << " := make([]float64, len(" << operand << "))\n";
-      os << "\tfor i := range " << ref << " { " << ref << "[i] = " << operand
-         << "[(i + " << term->op_code().steps() << " + len(" << operand << ")) % len(" << operand << ")] }\n";
+      const auto ref = new_ref(term->id());
+      stmt << "\t" << ref << " = make([]float64, len(" << operand << "))\n";
+      stmt << "\tfor i := range " << ref << " { " << ref << "[i] = " << operand
+           << "[(i + " << term->op_code().steps() << " + len(" << operand << ")) % len(" << operand << ")] }\n";
     }
     else if (type == ir::OpCode::Type::SumVec)
     {
-      os << "\t" << ref << " := append([]float64(nil), " << operand << "...)\n";
+      const auto ref = new_ref(term->id());
+      stmt << "\t" << ref << " = append([]float64(nil), " << operand << "...)\n";
       for (int step = term->op_code().size() / 2; step >= 1; step /= 2)
       {
-        os << "\t{ next := make([]float64, len(" << ref << ")); for i := range next { next[i] = "
-           << ref << "[i] + " << ref << "[(i + " << step << ") % len(" << ref << ")] }; "
-           << ref << " = next }\n";
+        stmt << "\t{ next := make([]float64, len(" << ref << ")); for i := range next { next[i] = "
+             << ref << "[i] + " << ref << "[(i + " << step << ") % len(" << ref << ")] }; "
+             << ref << " = next }\n";
       }
     }
     else
     {
-      os << "\t" << ref << " := make([]float64, len(" << operand << "))\n";
+      const auto operand2 = type == ir::OpCode::Type::negate || type == ir::OpCode::Type::square
+        ? string() : references.at(term->operands()[1]->id());
+      const auto ref = new_ref(term->id());
+      stmt << "\t" << ref << " = make([]float64, len(" << operand << "))\n";
       if (type == ir::OpCode::Type::negate)
       {
-        os << "\tfor i := range " << ref << " { " << ref << "[i] = -" << operand << "[i] }\n";
+        stmt << "\tfor i := range " << ref << " { " << ref << "[i] = -" << operand << "[i] }\n";
       }
       else if (type == ir::OpCode::Type::square)
       {
-        os << "\tfor i := range " << ref << " { " << ref << "[i] = " << operand << "[i] * " << operand << "[i] }\n";
+        stmt << "\tfor i := range " << ref << " { " << ref << "[i] = " << operand << "[i] * " << operand << "[i] }\n";
       }
       else
       {
-        const auto operand2 = references.at(term->operands()[1]->id());
         const char *op = type == ir::OpCode::Type::add ? "+" :
           type == ir::OpCode::Type::sub ? "-" : "*";
-        os << "\tfor i := range " << ref << " { " << ref << "[i] = " << operand
-           << "[i] " << op << " " << operand2 << "[i] }\n";
+        stmt << "\tfor i := range " << ref << " { " << ref << "[i] = " << operand
+             << "[i] " << op << " " << operand2 << "[i] }\n";
       }
     }
+    unordered_set<size_t> dropped;
+    for (const auto &operand_term : term->operands())
+    {
+      auto it = last_use.find(operand_term->id());
+      if (it != last_use.end() && it->second == term && dropped.insert(operand_term->id()).second)
+        stmt << "\t" << references.at(operand_term->id()) << " = nil\n";
+    }
+    emit(stmt.str());
   }
+  if (n_chunks)
+    funcs << "}\n\n";
 
+  os << "\tref := make([][]float64, " << n_refs << ")\n";
+  for (size_t i = 0; i < n_chunks; ++i)
+    os << "\treference_" << i << "(ref, values)\n";
   os << "\texpectedOutputs := make(map[string][]float64)\n";
   for (const auto &output : func->data_flow().outputs_info())
   {
@@ -336,15 +382,31 @@ void gen_const_terms_go(
   }
   os << ")\n\n";
 
-  os << "func init_constants(params hefloat.Parameters, encoder *hefloat.Encoder) {\n";
-  os << "\tslotCount := params.MaxSlots()\n";
-  os << "\t_ = slotCount\n";
-  
+  // The constants are encoded by chunk functions of at most ~max_chunk_lines lines, called in
+  // order by init_constants: the Go compiler's time grows much faster than linearly with the
+  // size of a function, and one function for thousands of constants takes hours to compile.
+  // The objects and their encoding order are unchanged.
+  constexpr size_t max_chunk_lines = 4000;
+  size_t n_chunks = 0;
+  size_t chunk_lines = 0;
+  auto open_chunk = [&]() {
+    os << "func init_constants_" << n_chunks++ << "(params hefloat.Parameters, encoder *hefloat.Encoder) {\n";
+    os << "\tslotCount := params.MaxSlots()\n";
+    os << "\t_ = slotCount\n";
+    chunk_lines = 0;
+  };
+  open_chunk();
+
   for (const auto &const_info : const_terms_info)
   {
     auto term = const_info.first;
     auto object_id = term->id();
-    
+
+    if (chunk_lines >= max_chunk_lines)
+    {
+      os << "}\n\n";
+      open_chunk();
+    }
     os << "\t";
     gen_plain_var_id_go(object_id, os);
     os << " = hefloat.NewPlaintext(params, params.MaxLevel())\n";
@@ -384,6 +446,7 @@ void gen_const_terms_go(
             os << "\t\tvalues[" << i << "] = float64(" << v << ")\n";
           }
         }
+        chunk_lines += nz;
       }
       else
       {
@@ -401,7 +464,13 @@ void gen_const_terms_go(
       os << ")\n";
       os << "\t}\n";
     }
+    chunk_lines += 6;
   }
+  os << "}\n\n";
+
+  os << "func init_constants(params hefloat.Parameters, encoder *hefloat.Encoder) {\n";
+  for (size_t i = 0; i < n_chunks; ++i)
+    os << "\tinit_constants_" << i << "(params, encoder)\n";
   os << "}\n\n";
 }
 
@@ -1156,9 +1225,10 @@ func (s *RamMemSampler) Stop() {
 	sampler.Stop()
 	peakRAMBytes := sampler.peakUsed.Load()
 )";
+  ostringstream reference_funcs;
   if (can_generate_primitive_reference(func))
   {
-    gen_primitive_reference_go(func, os);
+    gen_primitive_reference_go(func, os, reference_funcs);
     os << "\tprecisionChecked = true\n";
   }
   else
@@ -1209,6 +1279,7 @@ func (s *RamMemSampler) Stop() {
 	fmt.Printf("peak_ram_memory_(MB): %f\n", float64(peakRAMBytes)/(1024.0*1024.0))
 }
 )";
+  os << "\n" << reference_funcs.str();
 }
 
 } // namespace fheco::code_gen::lattigo
