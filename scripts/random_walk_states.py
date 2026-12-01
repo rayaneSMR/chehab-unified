@@ -10,8 +10,8 @@ family uniformly among the families with at least one match (normal rewrites, ve
 vectorize with rotation, de-rotate), then a rule of that family, then one of its first
 --max_positions matches, as the environment's action space allows. Picking a family first keeps
 the walk from being dominated by identity rewrites (a -> a*1, a -> a+0), which match almost
-everywhere. Matches inside the step of a rotation are skipped (see in_rotation_step). The walk
-keeps the states after the steps listed in --keep (0 is the source).
+everywhere. The walk keeps
+the states after the steps listed in --keep (0 is the source).
 
 Output: one "expression:name" line per kept state, the name being <source>_s<step>.
 
@@ -33,16 +33,6 @@ from measure_expression_memory import read_dataset  # noqa: E402
 FAMILY = {"vectorize-flexible": "vectorize", "vectorize-rotation-flexible": "vectorize-rotation"}
 
 
-def in_rotation_step(tree, path) -> bool:
-    """Whether the path goes through the step (second argument) of a rotation (<< x k)."""
-    node = tree
-    for i in path:
-        if getattr(node, "op", None) == "<<" and i == 1:
-            return True
-        node = node.args[i]
-    return False
-
-
 def walk(expr: str, rules: dict, steps: int, keep: set[int], max_positions: int, rng: random.Random):
     """[(step, expression)] of the kept states; stops early when no rule matches."""
     from fhe_rl.env_unified import expr_to_str
@@ -58,9 +48,6 @@ def walk(expr: str, rules: dict, steps: int, keep: set[int], max_positions: int,
                 continue
             try:
                 matches = rule.find_matching_subexpressions(tree)[:max_positions]
-                # The environment also lets rules rewrite the constant step of a rotation, e.g.
-                # (<< x 1) -> (<< x (* 1 1)), which the compiler cannot handle (it never returns).
-                matches = [m for m in matches if not in_rotation_step(tree, m[0])]
             except Exception:
                 continue
             if matches:
