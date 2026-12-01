@@ -22,7 +22,7 @@
 set -eo pipefail
 
 # Go is not on the compute nodes' default PATH (same setup as run_ckks_dnn_benchmarks.sbatch).
-module load gcc 2>/dev/null || true
+# No `module load gcc`: build/ is configured with conda's compiler, which then cannot find cc1plus.
 module load go 2>/dev/null || true
 export PATH="/share/apps/NYUAD5/go/1.25.4/bin:$PATH"
 command -v go >/dev/null || { echo "go not found" >&2; exit 1; }
