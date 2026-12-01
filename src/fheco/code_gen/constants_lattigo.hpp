@@ -66,6 +66,9 @@ import (
 	"github.com/tuneinsight/lattigo/v5/ring/ringqp"
 )
 
+// ringqp is used by the hoisted rotations, which a program may not have.
+var _ ringqp.Poly
+
 )"};
 
 constexpr std::string_view go_file_header_ring{
@@ -87,6 +90,9 @@ import (
 	"github.com/tuneinsight/lattigo/v5/ring"
 	"github.com/tuneinsight/lattigo/v5/ring/ringqp"
 )
+
+// ringqp is used by the hoisted rotations, which a program may not have.
+var _ ringqp.Poly
 
 )"};
 
