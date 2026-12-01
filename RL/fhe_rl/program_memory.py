@@ -104,6 +104,40 @@ def ring_of(program: dict) -> Ring:
     return Ring(params["log_n"], len(params["log_q"]), len(params["log_p"]))
 
 
+def bootstrapper_bytes(structure: dict) -> dict[str, int]:
+    """Bytes the bootstrapper keeps, from the structure the cost profiler prints
+    (``bootstrap_structure``: the QP polynomials of each key and DFT matrix, by level).
+
+    A QP polynomial at levels (lq, lp) holds lq + 1 + lp + 1 rows of N uint64. The keys are the
+    Galois keys (the conjugation key among them), the relinearization key and the encapsulation
+    keys (bootstrapping.EvaluationKeys). The DFT matrices are the diagonals of the
+    CoeffsToSlots and SlotsToCoeffs linear transformations (he.NewLinearTransformation). The
+    bootstrapper also builds a CKKS evaluator on the bootstrapping ring
+    (bootstrapping.NewEvaluator), sized like ``static_bytes``' evaluator buffers and automorphism
+    indexes; its small DFT, Mod1 and polynomial evaluators are not counted.
+    """
+    n = 1 << structure["log_n"]
+
+    def size(polys: dict | None) -> int:
+        if not polys:
+            return 0
+        total = 0
+        for levels, count in polys.items():
+            lq, lp = map(int, levels.split("/"))
+            total += count * (lq + 1 + lp + 1) * n * WORD
+        return total
+
+    key_kinds = ("galois", "relin", "dense_to_sparse", "sparse_to_dense", "n1_to_n2", "n2_to_n1",
+                 "real_to_cmplx", "cmplx_to_real")
+    boot = Ring(structure["log_n"], structure["q"], structure["p"])
+    evaluator = static_bytes(boot, structure["galois_count"])
+    return {
+        "keys": sum(size(structure.get(k)) for k in key_kinds),
+        "dft_matrices": size(structure["c2s"]) + size(structure["s2c"]),
+        "evaluator": evaluator["evaluator_buffers"] + evaluator["automorphism_index"],
+    }
+
+
 def static_bytes(ring: Ring, n_rotation_keys: int) -> dict[str, int]:
     """Objects created before the circuit runs, whatever the program."""
     return {
@@ -369,6 +403,13 @@ class CostTable:
             r = rows[step]
             return r["allocated"] // r["count"], r["live_delta"] // r["count"]
 
+        # The bootstrapper's kept bytes come from the formula when the profile has its structure;
+        # the measured allocations stay, as they hold the garbage the GC simulation needs.
+        btp = bootstrapper_bytes(rows["bootstrap_structure"]) if "bootstrap_structure" in rows else None
+
+        def kept_from_formula(measured, parts, *names):
+            return measured if parts is None else (measured[0], sum(parts[n] for n in names))
+
         tables = 4 * ring.n * WORD  # the profiler's evaluator holds 4 Galois keys
         ev_alloc, ev_live = per("evaluator_4keys")
         keygen = per("sk_pk")
@@ -386,8 +427,8 @@ class CostTable:
             input_ciphertext=per("input_ciphertexts"),
             **({
                 "bootstrap_params": per("bootstrap_params"),
-                "bootstrap_keys": per("bootstrap_keys"),
-                "bootstrap_evaluator": per("bootstrap_evaluator"),
+                "bootstrap_keys": kept_from_formula(per("bootstrap_keys"), btp, "keys"),
+                "bootstrap_evaluator": kept_from_formula(per("bootstrap_evaluator"), btp, "dft_matrices", "evaluator"),
                 "bootstrap_call": per("bootstrap_call"),
                 "bootstrap_call_peak": rows["bootstrap_call_peak"]["peak_above_before"],
             } if "bootstrap_call_peak" in rows else {}),
