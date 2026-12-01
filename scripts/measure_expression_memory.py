@@ -42,17 +42,44 @@ from program_memory import COSTS_DIR, MB, allocation_trace, default_costs, load,
 
 PEAK = re.compile(r"peak_ram_memory_\(MB\): ([\d.]+)")
 HAMMING = re.compile(r"ring\.Ternary\{H: (\d+)\}")
+TOKEN = re.compile(r"\(|\)|[^\s()]+")
+# Arity of the scalar operators in the CHEHAB benchmarks; the LLM-generated training set also has
+# lines with unbalanced parentheses or other arities, which are not programs (one crashes the compiler).
+ARITY = {"+": {2}, "*": {2}, "-": {1, 2}}
+
+
+def well_formed(expr: str) -> bool:
+    """Balanced parentheses, every node has an operator, and +, *, - have their arity."""
+    stack = []
+    tokens = TOKEN.findall(expr)
+    for k, t in enumerate(tokens):
+        if t == "(":
+            if k + 1 == len(tokens) or tokens[k + 1] in "()":
+                return False
+            stack.append([tokens[k + 1], -1])
+        elif t == ")":
+            if not stack:
+                return False
+            op, n = stack.pop()
+            if n not in ARITY.get(op, {n}):
+                return False
+            if stack:
+                stack[-1][1] += 1
+        elif stack:
+            stack[-1][1] += 1
+    return not stack and bool(tokens)
 
 
 def read_dataset(path: Path, sample: int | None, seed: int) -> list[tuple[int, str, str]]:
-    """(line index, name, expression) of the selected lines."""
+    """(line index, name, expression) of the selected well-formed lines."""
     rows = []
     for i, line in enumerate(path.read_text().splitlines()):
         line = line.strip()
         if not line:
             continue
         expr, name = line.rsplit(":", 1) if ":" in line else (line, "")
-        rows.append((i, name.strip() or f"{path.stem}_{i}", expr.strip()))
+        if well_formed(expr):
+            rows.append((i, name.strip() or f"{path.stem}_{i}", expr.strip()))
     if sample and sample < len(rows):
         rows = sorted(random.Random(seed).sample(rows, sample))
     return rows
@@ -77,7 +104,11 @@ def compile_expression(expr: str, work: Path, timeout: int) -> str | None:
     run = subprocess.run([str(RUNNER_DIR / "veclang_runner"), "1", "1", "1", str(work / "program.json")],
                          cwd=RUNNER_DIR, capture_output=True, text=True, timeout=timeout)
     (work / "runner.log").write_text(run.stdout + run.stderr)
-    if run.returncode != 0 or not go.exists():
+    # "lattigo_output" is printed once generated_fhe.go is written and closed. The runner then runs
+    # the compiler's statistics pass (Quantifier), which aborts on operations it does not count
+    # ("unhandled he operation", util/quantifier.cpp): that does not affect the
+    # program, so only a missing program counts as a failure.
+    if "lattigo_output: generated_fhe.go" not in run.stdout or not go.exists():
         return f"veclang_runner failed (exit {run.returncode})"
     (work / "he").mkdir(exist_ok=True)
     shutil.copy2(go, work / "he" / "main.go")
@@ -98,7 +129,9 @@ def main():
     parser.add_argument("--sample", type=int, help="random sample of this many lines (default: all)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--timeout", type=int, default=1800, help="seconds per compilation, build or run")
+    parser.add_argument("--timeout", type=int, default=1800, help="seconds per build or run")
+    parser.add_argument("--compile_timeout", type=int, default=300,
+                        help="seconds per compilation (a few seconds normally; some inputs make it loop)")
     args = parser.parse_args()
 
     out = Path(args.out).resolve()
@@ -115,7 +148,7 @@ def main():
         work = out / str(i)
         work.mkdir(exist_ok=True)
         try:
-            error = compile_expression(expr, work, args.timeout)
+            error = compile_expression(expr, work, args.compile_timeout)
         except subprocess.TimeoutExpired:
             error = "compilation timed out"
         print(f"[compile] {i} {name}: {error or 'ok'}", flush=True)

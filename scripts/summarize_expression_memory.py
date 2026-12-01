@@ -78,6 +78,35 @@ def summarize(out: Path, quiet: bool):
     print(f"  Kendall tau, prediction vs measured: {kendall_tau([r['pred'] for r in rows], [r['measured'] for r in rows]):.3f}"
           f" (bound {kendall_tau([r['bound'] for r in rows], [r['measured'] for r in rows]):.3f}, "
           f"live peak {kendall_tau([float(r['p']['live_peak_MB']) for r in rows], [r['measured'] for r in rows]):.3f})")
+    rewrite_ranking(rows)
+
+
+def rewrite_ranking(rows):
+    """Order of rewrites of the same source (names <source>_s<step>, scripts/random_walk_states.py).
+
+    Only pairs whose measured ranges (min-max over the runs) do not overlap are counted: the
+    order of the others is within the run-to-run variation, so no estimator can get it right."""
+    groups = defaultdict(list)
+    for r in rows:
+        source, sep, step = r["p"]["name"].rpartition("_s")
+        if sep and step.isdigit():
+            groups[source].append(r)
+    pairs = Counter()
+    for group in groups.values():
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                lo, hi = sorted((a, b), key=lambda r: r["measured"])
+                if lo["hi"] >= hi["lo"]:
+                    pairs["within noise"] += 1
+                    continue
+                for key in ("pred", "bound"):
+                    pairs[key, "right" if lo[key] < hi[key] else "wrong"] += 1
+    if not groups:
+        return
+    separated = pairs["pred", "right"] + pairs["pred", "wrong"]
+    print(f"  rewrites of one source: {len(groups)} sources, {separated + pairs['within noise']} pairs, "
+          f"{separated} separated by more than the run-to-run variation; ordered right by the prediction "
+          f"{pairs['pred', 'right']}, by the bound {pairs['bound', 'right']}")
 
 
 def main():

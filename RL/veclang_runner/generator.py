@@ -5,7 +5,7 @@ import sys
 from argparse import ArgumentParser
 from pathlib import Path
 from pytrs import parse_sexpr, Expr, Var, Op
-from fhe_rl.utils import load_expressions, calc_vec_sizes
+from fhe_rl.utils import calc_vec_sizes
 
 
 GENERATION_FOLDER = Path("veclang_runner", "temp")
@@ -38,7 +38,11 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
     expression_file = Path(args.veclang_expression_file)
-    expressions = load_expressions(expression_file)
+    # Compile the first expression of the file as written. The training loader (load_expressions)
+    # would also drop vector sizes outside its training set and every expression not rooted at Vec,
+    # such as the rewritten states (VecAdd, <<) the agent produces.
+    expressions = [line.split(":")[0].strip() for line in expression_file.read_text().splitlines()
+                   if line.split(":")[0].strip()]
 
     print(f"[generator] num expressions: {len(expressions)}", flush=True)
     if not expressions:
