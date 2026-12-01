@@ -109,8 +109,12 @@ import (
 	"github.com/tuneinsight/lattigo/v5/he/hefloat"
 	"github.com/tuneinsight/lattigo/v5/he/hefloat/bootstrapping"
 	"github.com/tuneinsight/lattigo/v5/ring"
+	"github.com/tuneinsight/lattigo/v5/ring/ringqp"
 	"github.com/tuneinsight/lattigo/v5/utils"
 )
+
+// ringqp is used by the hoisted rotations, which a program may not have.
+var _ ringqp.Poly
 
 // Global bootstrapper (will be initialized in main)
 var bootstrapper *bootstrapping.Evaluator
