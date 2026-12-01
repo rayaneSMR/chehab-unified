@@ -802,9 +802,11 @@ void gen_op_terms_go(
     {
       os << "\t";
       gen_cipher_var_id_go(term_object_id, os);
-      os << ", _ = eval.NegNew(";
+      // Lattigo v5 has no NegNew. Multiplying by the integer -1 is exact: no level consumed,
+      // scale unchanged (ckks Evaluator.Mul), and one new ciphertext at the operand's level.
+      os << ", _ = eval.MulNew(";
       gen_cipher_var_id_go(operands_ctxt_objects_ids[0], os);
-      os << ")\n";
+      os << ", -1)\n";
     }
     else
     {
