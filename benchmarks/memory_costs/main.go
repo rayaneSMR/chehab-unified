@@ -29,6 +29,7 @@ import (
 	"github.com/tuneinsight/lattigo/v5/he/hefloat"
 	"github.com/tuneinsight/lattigo/v5/he/hefloat/bootstrapping"
 	"github.com/tuneinsight/lattigo/v5/ring"
+	"github.com/tuneinsight/lattigo/v5/ring/ringqp"
 	"github.com/tuneinsight/lattigo/v5/utils"
 )
 
@@ -62,6 +63,72 @@ func step(name string, count int) {
 	fmt.Printf("{\"step\": %q, \"count\": %d, \"allocated\": %d, \"live_delta\": %d, \"live\": %d, \"rss\": %d}\n",
 		name, count, m.TotalAlloc-last.TotalAlloc, int64(m.HeapAlloc)-int64(last.HeapAlloc), m.HeapAlloc, rss())
 	runtime.ReadMemStats(&last) // exclude ReadMemStats' own allocations from the next step
+}
+
+// polys counts ring.Poly rows: "levelQ/levelP" -> number of QP polynomials at those levels.
+type polys map[string]int
+
+func (c polys) add(p ringqp.Poly) {
+	c[fmt.Sprintf("%d/%d", p.LevelQ(), p.LevelP())]++
+}
+
+func (c polys) gadget(g *rlwe.GadgetCiphertext) {
+	for _, row := range g.Value {
+		for _, v := range row {
+			for _, p := range v {
+				c.add(p)
+			}
+		}
+	}
+}
+
+// structure prints what the bootstrapper's keys and DFT matrices are made of (QP polynomials
+// and their levels), so that their size can be computed from the parameters and checked
+// against the measured bytes. It runs after the measurements and does not change them.
+func structure(btpParams bootstrapping.Parameters, keys *bootstrapping.EvaluationKeys, btp *bootstrapping.Evaluator) {
+	bp := btpParams.BootstrappingParameters
+	out := map[string]any{
+		"step":   "bootstrap_structure",
+		"log_n":  bp.LogN(),
+		"q":      bp.QCount(),
+		"p":      bp.PCount(),
+		"slots":  btpParams.LogMaxSlots(),
+		"c2s":    nil,
+		"s2c":    nil,
+		"galois": nil,
+	}
+	gal := polys{}
+	for _, gk := range keys.GaloisKeys {
+		gal.gadget(&gk.GadgetCiphertext)
+	}
+	out["galois"], out["galois_count"] = gal, len(keys.GaloisKeys)
+	if keys.RelinearizationKey != nil {
+		rlk := polys{}
+		rlk.gadget(&keys.RelinearizationKey.GadgetCiphertext)
+		out["relin"] = rlk
+	}
+	for name, evk := range map[string]*rlwe.EvaluationKey{
+		"dense_to_sparse": keys.EvkDenseToSparse, "sparse_to_dense": keys.EvkSparseToDense,
+		"n1_to_n2": keys.EvkN1ToN2, "n2_to_n1": keys.EvkN2ToN1,
+		"real_to_cmplx": keys.EvkRealToCmplx, "cmplx_to_real": keys.EvkCmplxToReal} {
+		if evk != nil {
+			c := polys{}
+			c.gadget(&evk.GadgetCiphertext)
+			out[name] = c
+		}
+	}
+	for name, m := range map[string][]hefloat.LinearTransformation{
+		"c2s": btp.C2SDFTMatrix.Matrices, "s2c": btp.S2CDFTMatrix.Matrices} {
+		c := polys{}
+		for _, lt := range m {
+			for _, p := range lt.Vec {
+				c.add(p)
+			}
+		}
+		out[name] = c
+	}
+	b, _ := json.Marshal(out)
+	fmt.Println(string(b))
 }
 
 func main() {
@@ -212,6 +279,7 @@ func main() {
 		step("bootstrap_call", 1)
 		runtime.KeepAlive(out)
 		runtime.KeepAlive(btp)
+		structure(btpParams, btpKeys, btp)
 	}
 	runtime.KeepAlive([]any{kgen, eval4, sk, pk, rlk, gks, encoder, enc, dec, eval, pts, cts})
 }
