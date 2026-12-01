@@ -1,4 +1,5 @@
 #include "fheco/fheco.hpp"
+#include "fheco/code_gen/program_export.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -36,6 +37,10 @@ int main(int argc, char **argv)
   // argv[3]: backend selection — 0 = SEAL (default), 1 = Lattigo/CKKS
   int backend = 0;
   if (argc > 3) backend = stoi(argv[3]);
+
+  // argv[4]: optional path where the Lattigo generator also writes the program it emits (JSON,
+  // one entry per term), for the peak-memory analysis (RL/fhe_rl/program_memory.py)
+  if (argc > 4) fheco::code_gen::ProgramExport::set_path(argv[4]);
 
   // Diagnostic: check input files exist and have content
   {
