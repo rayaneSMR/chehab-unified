@@ -1,0 +1,20 @@
+{"step": "start", "live": 354760, "rss": 8953856}
+{"step": "params", "count": 1, "allocated": 23218552, "live_delta": 15753016, "live": 16107776, "rss": 28454912, "ns": 51670309}
+{"step": "sk_pk", "count": 1, "allocated": 89515568, "live_delta": 56245872, "live": 72357464, "rss": 64737280, "ns": 168675392}
+{"step": "relin_key", "count": 1, "allocated": 110117560, "live_delta": 110102880, "live": 182464160, "rss": 186593280, "ns": 801501289}
+{"step": "galois_keys_first", "count": 4, "allocated": 442570496, "live_delta": 440423192, "live": 622891168, "rss": 629825536, "ns": 3181457607}
+{"step": "galois_keys", "count": 4, "allocated": 442568896, "live_delta": 440424608, "live": 1063319608, "rss": 1070903296, "ns": 3179662397}
+{"step": "encoder", "count": 1, "allocated": 10232960, "live_delta": 10229416, "live": 1073552152, "rss": 1075097600, "ns": 1366642}
+{"step": "encryptor_decryptor", "count": 1, "allocated": 39510736, "live_delta": 39464232, "live": 1113019512, "rss": 1075097600, "ns": 577617}
+{"step": "evaluator_4keys", "count": 1, "allocated": 217948336, "live_delta": 217877088, "live": 1330900432, "rss": 1083887616, "ns": 5332678}
+{"step": "evaluator_8keys", "count": 1, "allocated": 220045520, "live_delta": 219974240, "live": 1550878504, "rss": 1094696960, "ns": 7755560}
+{"step": "weight_plaintexts", "count": 20, "allocated": 707800800, "live_delta": 136320792, "live": 1687203128, "rss": 1825472512, "ns": 982967400}
+{"step": "scalar_plaintexts", "count": 20, "allocated": 141587040, "live_delta": 136321512, "live": 1823527768, "rss": 1825472512, "ns": 925805903}
+{"step": "input_ciphertexts", "count": 4, "allocated": 198204480, "live_delta": 54525384, "live": 1878056984, "rss": 1746259968, "ns": 911176203}
+{"step": "bootstrap_params", "count": 1, "allocated": 50289664, "live_delta": 33571152, "live": 1911631968, "rss": 1746411520, "ns": 108696772}
+{"step": "bootstrap_keys", "count": 1, "allocated": 12565446520, "live_delta": 11979552480, "live": 13891188280, "rss": 13811023872, "ns": 82937203850}
+{"step": "bootstrap_evaluator", "count": 1, "allocated": 14268585400, "live_delta": 3812293680, "live": 17703485792, "rss": 27218137088, "ns": 47704407864}
+{"step": "bootstrap_call_peak", "live_before": 17703489624, "peak_heap": 18198107952, "peak_above_before": 494618328}
+{"step": "bootstrap_call", "count": 1, "allocated": 1508082272, "live_delta": 32517264, "live": 17736006888, "rss": 18673717248, "ns": 38232891196}
+{"step": "bootstrap_call_timed", "count": 1, "allocated": 1508054344, "live_delta": 32503944, "live": 17768514664, "rss": 19717279744, "ns": 38176952282}
+{"c2s":{"24/3":15,"25/3":31,"26/3":31,"27/3":16},"dense_to_sparse":{"27/3":14},"galois":{"27/3":672},"galois_count":48,"log_n":16,"p":4,"q":28,"relin":{"27/3":14},"s2c":{"13/3":32,"14/3":63,"15/3":63},"slots":15,"sparse_to_dense":{"27/3":14},"step":"bootstrap_structure"}

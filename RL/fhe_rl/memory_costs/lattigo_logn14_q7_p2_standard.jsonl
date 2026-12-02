@@ -1,0 +1,13 @@
+{"step": "start", "live": 359384, "rss": 8941568}
+{"step": "params", "count": 1, "allocated": 7107736, "live_delta": 2374280, "live": 2733664, "rss": 11837440, "ns": 18366165}
+{"step": "sk_pk", "count": 1, "allocated": 13645656, "live_delta": 8562480, "live": 11299704, "rss": 18128896, "ns": 23829598}
+{"step": "relin_key", "count": 1, "allocated": 9445888, "live_delta": 9437536, "live": 20740800, "rss": 28614656, "ns": 71620401}
+{"step": "galois_keys_first", "count": 4, "allocated": 38310960, "live_delta": 37753312, "live": 58497928, "rss": 66363392, "ns": 284414542}
+{"step": "galois_keys", "count": 4, "allocated": 38309440, "live_delta": 37756336, "live": 96258080, "rss": 106348544, "ns": 284281353}
+{"step": "encoder", "count": 1, "allocated": 1778672, "live_delta": 1774440, "live": 98036336, "rss": 106348544, "ns": 294973}
+{"step": "encryptor_decryptor", "count": 1, "allocated": 5958976, "live_delta": 5936024, "live": 103975920, "rss": 106348544, "ns": 263414}
+{"step": "evaluator_4keys", "count": 1, "allocated": 25411864, "live_delta": 25381064, "live": 129360800, "rss": 112640000, "ns": 1807141}
+{"step": "evaluator_8keys", "count": 1, "allocated": 25936280, "live_delta": 25906024, "live": 155269936, "rss": 117022720, "ns": 2163680}
+{"step": "weight_plaintexts", "count": 20, "allocated": 98316960, "live_delta": 18353128, "live": 173626880, "rss": 219684864, "ns": 118046892}
+{"step": "scalar_plaintexts", "count": 20, "allocated": 19683360, "live_delta": 18353144, "live": 191983840, "rss": 219684864, "ns": 56083635}
+{"step": "input_ciphertexts", "count": 4, "allocated": 27087280, "live_delta": 7343816, "live": 199331472, "rss": 206323712, "ns": 103446293}
