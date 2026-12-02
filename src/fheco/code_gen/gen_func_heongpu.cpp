@@ -241,6 +241,22 @@ void gen_func_heongpu(
   }
   os << "};\n}\n\n";
 
+  if (scheme == 1)
+  {
+    // HEonGPU combines two CKKS operands only at the same depth (Lattigo aligns them itself). The
+    // result x is dropped in place, since it is overwritten; the other operand through a copy,
+    // since it may be used again at its own level.
+    os << "template <typename Operand, typename Op>\n";
+    os << "void at_same_level(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, "
+          "Operand& y, Op op) {\n";
+    os << "    while (x.depth() < y.depth()) ops.mod_drop_inplace(x);\n";
+    os << "    if (y.depth() == x.depth()) { op(x, y); return; }\n";
+    os << "    Operand aligned = y;\n";
+    os << "    while (aligned.depth() < x.depth()) ops.mod_drop_inplace(aligned);\n";
+    os << "    op(x, aligned);\n";
+    os << "}\n\n";
+  }
+
   // Generate the main computation function signature
   os << "void " << func_name << "(\n";
   os << "    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>>& encryptedInputs,\n";
@@ -904,15 +920,25 @@ void gen_term_eval(
         gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
         os << ";\n";
     }
-    os << "    ops." << op_name << "_inplace(";
-    gen_cipher_var_id(term_object_id, os);
-    os << ", ";
-    
     auto operand1 = term->operands()[1];
-    if (operand1->type() == ir::Term::Type::cipher) gen_cipher_var_id(operands_ctxt_objects_ids[1], os);
-    else gen_plain_var_id(operand1->id(), os);
-    
-    os << ");\n";
+    if (scheme == 1)
+    {
+      os << "    at_same_level(ops, ";
+      gen_cipher_var_id(term_object_id, os);
+      os << ", ";
+      if (operand1->type() == ir::Term::Type::cipher) gen_cipher_var_id(operands_ctxt_objects_ids[1], os);
+      else gen_plain_var_id(operand1->id(), os);
+      os << ", [&](auto& a, auto& b) { ops." << op_name << "_inplace(a, b); });\n";
+    }
+    else
+    {
+      os << "    ops." << op_name << "_inplace(";
+      gen_cipher_var_id(term_object_id, os);
+      os << ", ";
+      if (operand1->type() == ir::Term::Type::cipher) gen_cipher_var_id(operands_ctxt_objects_ids[1], os);
+      else gen_plain_var_id(operand1->id(), os);
+      os << ");\n";
+    }
 
     if (scheme == 1 && op_name == "multiply_plain") {
         os << "    ops.rescale_inplace(";
