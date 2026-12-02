@@ -644,7 +644,8 @@ class fheEnvUnified(gym.Env):
             if rule_obj.lhs.match(node) is not None:
                 matches.append((path.copy(), node))
             if isinstance(node, Op):
-                if any(r.lhs.match(node) is not None for r in rule_obj.rotation_rules):
+                # Never into the step of a rotation (<< x k), as in pytrs.
+                if node.op == "<<" or any(r.lhs.match(node) is not None for r in rule_obj.rotation_rules):
                     queue.append((path + [0], node.args[0]))
                 else:
                     for i, child in enumerate(node.args):

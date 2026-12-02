@@ -559,7 +559,9 @@ class RewriteRule:
                     for rule in self.rotation_rules:
                         if rule.lhs.match(node) is not None:
                             rotation = True
-                    if not rotation:
+                    # The step of a rotation (<< x k) is a literal: no rule may rewrite it,
+                    # e.g. (<< x 1) -> (<< x (* 1 1)), which the compiler cannot compile.
+                    if not rotation and node.op != "<<":
                         for i, child in enumerate(node.args):
                             queue.append((cur_path + [i], child))
                     else:
