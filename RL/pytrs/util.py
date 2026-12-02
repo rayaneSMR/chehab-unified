@@ -182,3 +182,19 @@ def vector_mul(a: List[Any], b: List[Any]) -> List[Any]:
 
 def vector_neg(a: List[Any]) -> List[Any]:
     return evaluate_expr(Op("VecNeg", [Const(a) if not isinstance(a, Expr) else a]), {})
+
+
+def calc_vec_sizes(expr: Expr) -> List[int]:
+    """Number of elements of each Vec of the expression, outermost first (not inside a Vec)."""
+    vec_sizes = []
+
+    def rec(node: Expr):
+        if isinstance(node, Op):
+            if node.op == "Vec":
+                vec_sizes.append(len(node.args))
+            else:
+                for arg in node.args:
+                    rec(arg)
+
+    rec(expr)
+    return vec_sizes

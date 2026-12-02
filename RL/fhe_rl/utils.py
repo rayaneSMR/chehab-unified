@@ -1,7 +1,7 @@
 from pytrs import (
     create_rules as _create_rules, parse_sexpr,
     Expr, Const, Var, Op, VARIABLE_RANGE, CONST_OFFSET,
-    PAREN_CLOSE, PAREN_OPEN, node_to_id
+    PAREN_CLOSE, PAREN_OPEN, node_to_id, calc_vec_sizes
 )
 import torch
 import torch.nn as nn
@@ -329,17 +329,3 @@ def predict_method(
         actions, _, _ = self.forward(obs, deterministic=deterministic)
         return actions.cpu().numpy(), state
 
-def calc_vec_sizes(expr:Expr):
-    vec_sizes=[]
-    def rec(node:Expr):
-        if isinstance(node, (Const, Var)):
-            return
-        if isinstance(node, Op):
-            if node.op == "Vec":
-                vec_sizes.append(len(node.args))
-            else:
-                for arg in node.args:
-                    rec(arg)
-            
-    rec(expr)
-    return vec_sizes

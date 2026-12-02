@@ -11,5 +11,5 @@ from cost import calculate_cost, get_multiplicative_depth, get_normal_depth,rota
 from noise_estimator import NoiseEstimator
 from parser import parse_sexpr,tokenize
 from veclang import ALL_OPS
-from util import evaluate_expr, generate_random_assignments
+from util import evaluate_expr, generate_random_assignments, calc_vec_sizes
 Expr.__str__ = expr_to_str

@@ -4,8 +4,7 @@ import random
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
-from pytrs import parse_sexpr, Expr, Var, Op
-from fhe_rl.utils import calc_vec_sizes
+from pytrs import parse_sexpr, Expr, Var, Op, calc_vec_sizes
 
 
 GENERATION_FOLDER = Path("veclang_runner", "temp")
