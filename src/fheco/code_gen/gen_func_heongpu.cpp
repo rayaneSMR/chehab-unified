@@ -394,9 +394,13 @@ void gen_func_heongpu(
   os << "    auto t_keys_end = std::chrono::high_resolution_clock::now();\n";
   os << "    double keys_elapsed = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(t_keys_end - t_keys_start).count();\n\n";
 
-  os << "    std::ostringstream key_stream(std::ios::binary);\n";
-  os << "    galois_keys.save(key_stream);\n";
-  os << "    size_t galois_keys_total_size = key_stream.str().size();\n";
+  // Without rotations the Galois keys are not generated, and HEonGPU refuses to serialize them.
+  os << "    size_t galois_keys_total_size = 0;\n";
+  os << "    if (!rotations.empty()) {\n";
+  os << "        std::ostringstream key_stream(std::ios::binary);\n";
+  os << "        galois_keys.save(key_stream);\n";
+  os << "        galois_keys_total_size = key_stream.str().size();\n";
+  os << "    }\n";
   os << "    std::cout << \"rotation_keys_size_(MB): \"\n";
   os << "              << galois_keys_total_size / (1024.0 * 1024.0) << \"\\n\\n\";\n\n";
 
