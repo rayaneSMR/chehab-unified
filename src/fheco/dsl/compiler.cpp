@@ -2030,13 +2030,15 @@ void Compiler::format_vectorized_code(const std::shared_ptr<ir::Func> &func, boo
     string label = new_input_info.first;
     if (label.substr(0, 1) == "c")
     {
+      // The constructor registers the input; registering it again made a second input term
+      // with the same label, which the generator bound to the same ciphertext (and reused).
       Ciphertext cipher(label);
-      func->init_input(cipher, move(label));
     }
     else
     {
+      // The constructor registers the input; registering it again made a second input term
+      // with the same label, which the generator bound to the same ciphertext (and reused).
       Plaintext plain(label);
-      func->init_input(plain, move(label));
     }
   }
   for (auto new_output_label : outputs)
