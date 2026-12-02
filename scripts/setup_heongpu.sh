@@ -71,14 +71,23 @@ missing=()
 [ -f "${CONDA_PREFIX}/include/gmp.h" ]    || missing+=("gmp")
 [ -f "${CONDA_PREFIX}/include/NTL/ZZ.h" ] || missing+=("ntl")
 [ -x "${HOST_CXX}" ]                      || missing+=("gxx_linux-64=12")
+# nvcc links every program with the static runtime; HEonGPU and the benchmarks use cuRAND;
+# the driver stub lets programs link on a node without a GPU.
+[ -f "${CONDA_PREFIX}/lib/libcudart_static.a" ] || missing+=("cuda-cudart-static")
+[ -f "${CONDA_PREFIX}/lib/libcurand.so" ]       || missing+=("libcurand-dev")
+[ -f "${CONDA_PREFIX}/lib/stubs/libcuda.so" ]   || missing+=("cuda-driver-dev")
+# RMM, which HEonGPU downloads while configuring, needs CMake 3.30.4 or newer.
+CMAKE_VERSION="$(cmake --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)"
+[ "$(printf '%s\n' 3.30.4 "${CMAKE_VERSION:-0}" | sort -V | head -1)" = 3.30.4 ] || missing+=("cmake>=3.30.4 (found ${CMAKE_VERSION:-none})")
 
 if [ ${#missing[@]} -gt 0 ]; then
     echo "ERROR: missing packages in env '${ENV_NAME}': ${missing[*]}"
     echo ""
     echo "Install them with (adjust the CUDA label/version to match your env):"
-    echo "  conda install -n ${ENV_NAME} -c \"nvidia/label/cuda-12.4.1\" \\"
-    echo "      cuda-nvcc=12.4 cuda-cudart-dev=12.4 cuda-cccl=12.4"
-    echo "  conda install -n ${ENV_NAME} -c conda-forge gmp ntl cmake \"gxx_linux-64=12\""
+    echo "  conda install -n ${ENV_NAME} -c \"nvidia/label/cuda-12.4.1\" -c conda-forge \\"
+    echo "      cuda-nvcc=12.4 cuda-cudart-dev=12.4 cuda-cccl=12.4 cuda-cudart-static=12.4 \\"
+    echo "      cuda-driver-dev=12.4 libcurand-dev ntl"
+    echo "  conda install -n ${ENV_NAME} -c conda-forge gmp \"cmake>=3.30.4,<4\" \"gxx_linux-64=12\""
     exit 1
 fi
 
