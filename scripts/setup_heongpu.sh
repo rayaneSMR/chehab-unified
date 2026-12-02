@@ -10,7 +10,9 @@ ENV_NAME="${ENV_NAME:-chehabEnv}"
 INSTALL_PREFIX="${INSTALL_PREFIX:-${HOME}/local/heongpu-conda}"
 BUILD_DIR="/tmp/${USER}_heongpu_build"
 HEONGPU_REPO="https://github.com/Alisah-Ozcan/HEonGPU.git"
-HEONGPU_BRANCH="main"
+# The version the generated programs and benchmarks/*/heongpu/CMakeLists.txt are written for
+# (include/HEonGPU-1.1). main is HEonGPU 2.x, which needs CMake 4 and CUDA 12.8.
+HEONGPU_BRANCH="${HEONGPU_BRANCH:-v1.1.4}"
 CUDA_ARCH="${CUDA_ARCH:-80}"      # 80 = A100; override: CUDA_ARCH=90 ./script.sh
 JOBS="${JOBS:-$(nproc)}"
 

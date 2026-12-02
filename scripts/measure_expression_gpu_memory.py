@@ -17,8 +17,8 @@ with the export, the CUDA source and the logs of each expression in <out>/<index
 
     python3 scripts/measure_expression_gpu_memory.py <states.txt> --out <dir>
 
-Needs a GPU node, CUDA, and HEonGPU installed in $HEONGPU_DIR (default ~/local/heongpu, see
-scripts/setup_heongpu.sh), plus the RL Python environment for the compilation.
+Needs a GPU node, the chehabEnv conda environment activated (Python, and the CUDA toolchain the
+programs are built with; no `module load cuda`), and HEonGPU 1.1 installed by scripts/setup_heongpu.sh.
 """
 
 from __future__ import annotations
@@ -39,42 +39,10 @@ from measure_expression_memory import RUNNER_DIR, compile_expression, read_datas
 
 PEAK = re.compile(r"peak_gpu_memory_\(MB\): ([\d.]+)")
 
-# Same build as run_morl_heongpu_ckks_benchmarks.py (paths of the cluster's HEonGPU, NTL and GMP).
-CMAKE = """cmake_minimum_required(VERSION 3.18)
-project(generated_fhe LANGUAGES CXX CUDA)
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CUDA_STANDARD 17)
-if(DEFINED ENV{HEONGPU_DIR})
-    set(HEONGPU_DIR $ENV{HEONGPU_DIR})
-else()
-    set(HEONGPU_DIR "$ENV{HOME}/local/heongpu")
-endif()
-set(NTL_DIR "$ENV{HOME}/local/ntl")
-set(GMP_DIR "/share/apps/NYUAD6/spack/spack-0.23.0/opt/spack/linux-rocky8-zen/gcc-8.5.0/gmp-6.3.0-zims4vx7m6ggtn3ava2r2ksidghaly5v")
-list(APPEND CMAKE_PREFIX_PATH "${HEONGPU_DIR}")
-find_package(CUDAToolkit REQUIRED)
-find_package(Threads REQUIRED)
-find_package(OpenSSL REQUIRED)
-find_package(ZLIB REQUIRED)
-find_package(rmm QUIET CONFIG)
-add_executable(generated_fhe generated_fhe.cu)
-target_include_directories(generated_fhe BEFORE PRIVATE "${HEONGPU_DIR}/include")
-target_include_directories(generated_fhe PRIVATE "${HEONGPU_DIR}/include/HEonGPU-1.1"
-    "${HEONGPU_DIR}/include/GPUFFT-1.0" "${HEONGPU_DIR}/include/GPUNTT-1.0"
-    "${HEONGPU_DIR}/include/RNGonGPU-1.0" "${NTL_DIR}/include" "${GMP_DIR}/include")
-target_link_libraries(generated_fhe PRIVATE "${HEONGPU_DIR}/lib/libheongpu.a"
-    "${HEONGPU_DIR}/lib64/libfft-1.0.a" "${HEONGPU_DIR}/lib64/libntt-1.0.a" "${HEONGPU_DIR}/lib64/librngongpu-1.0.a")
-if(rmm_FOUND)
-    target_link_libraries(generated_fhe PRIVATE rmm::rmm)
-else()
-    target_link_libraries(generated_fhe PRIVATE "${HEONGPU_DIR}/lib64/librmm.so" "${HEONGPU_DIR}/lib64/librapids_logger.so")
-endif()
-target_link_libraries(generated_fhe PRIVATE "${NTL_DIR}/lib/libntl.so" "${GMP_DIR}/lib/libgmp.so"
-    CUDA::cudart Threads::Threads OpenSSL::Crypto OpenSSL::SSL ZLIB::ZLIB)
-target_compile_definitions(generated_fhe PRIVATE LIBCUDACXX_ENABLE_EXPERIMENTAL_MEMORY_RESOURCE)
-set_target_properties(generated_fhe PROPERTIES CUDA_ARCHITECTURES "$ENV{CUDA_ARCH}"
-    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
-"""
+# The build of the HEonGPU benchmarks (identical in every benchmarks/*/heongpu): conda's nvcc and
+# g++, NTL and GMP from conda, HEonGPU 1.1 in $HEONGPU_DIR (default ~/local/heongpu-conda, installed
+# by scripts/setup_heongpu.sh), run paths set so that the program finds librmm without LD_LIBRARY_PATH.
+CMAKE = Path(__file__).resolve().parent.parent / "benchmarks" / "box_blur" / "heongpu" / "CMakeLists.txt"
 
 
 def structure(program: dict) -> dict:
@@ -96,7 +64,7 @@ def main():
     parser.add_argument("--compile_timeout", type=int, default=300)
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per build or run")
     args = parser.parse_args()
-    os.environ.setdefault("CUDA_ARCH", "70")
+    os.environ.setdefault("CUDA_ARCH", "80")
 
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -104,7 +72,7 @@ def main():
     fcntl.flock(lock, fcntl.LOCK_EX)
     project = out / "cuda_project"
     project.mkdir(exist_ok=True)
-    (project / "CMakeLists.txt").write_text(CMAKE)
+    shutil.copy2(CMAKE, project / "CMakeLists.txt")
     configured = False
 
     rows = read_dataset(Path(args.dataset), args.sample, args.seed)
@@ -128,7 +96,8 @@ def main():
                 shutil.copy2(work / "generated_fhe.cu", project / "generated_fhe.cu")
                 start = time.time()
                 if not configured:
-                    cfg = subprocess.run(["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release"],
+                    cfg = subprocess.run(["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release",
+                                          f"-DCMAKE_CUDA_ARCHITECTURES={os.environ['CUDA_ARCH']}"],
                                          cwd=project, capture_output=True, text=True)
                     (out / "cmake_configure.log").write_text(cfg.stdout + cfg.stderr)
                     if cfg.returncode != 0:
