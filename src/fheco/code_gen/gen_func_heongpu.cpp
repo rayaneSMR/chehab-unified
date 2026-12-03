@@ -907,11 +907,45 @@ void gen_term_eval(
   {
     auto op_type = ir::OpType{term->op_code().type(), std::move(operands_types)};
     auto op_it = operation_mapping.find(op_type);
-    if (op_it == operation_mapping.end()) {
-        os << "    // WARNING: Unsupported op\n";
-        return;
-    }
+    if (op_it == operation_mapping.end())
+      // Skipping it (e.g. bootstrap) would generate a program that computes something else.
+      throw logic_error("HEonGPU code generation: unsupported operation " + term->op_code().str_repr());
     string op_name(op_it->second);
+
+    auto operand1 = term->operands()[1];
+    // The result goes into the buffer of the 2nd operand (dead after this term): copying the 1st
+    // operand into that buffer first would overwrite the 2nd. For + and * the operands are swapped;
+    // a - b is computed as (-b) + a.
+    if (operand1->type() == ir::Term::Type::cipher && term_object_id == operands_ctxt_objects_ids[1] &&
+        term_object_id != operands_ctxt_objects_ids[0])
+    {
+      if (op_name == "sub")
+      {
+        os << "    ops.negate_inplace(";
+        gen_cipher_var_id(term_object_id, os);
+        os << ");\n";
+        op_name = "add";
+      }
+      else if (op_name != "add" && op_name != "multiply")
+        throw logic_error("HEonGPU code generation: result written into the buffer of the 2nd operand of " + op_name);
+      if (scheme == 1)
+      {
+        os << "    at_same_level(ops, ";
+        gen_cipher_var_id(term_object_id, os);
+        os << ", ";
+        gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
+        os << ", [&](auto& a, auto& b) { ops." << op_name << "_inplace(a, b); });\n";
+      }
+      else
+      {
+        os << "    ops." << op_name << "_inplace(";
+        gen_cipher_var_id(term_object_id, os);
+        os << ", ";
+        gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
+        os << ");\n";
+      }
+      return;
+    }
 
     if (term_object_id != operands_ctxt_objects_ids[0]) {
         os << "    ";
@@ -920,7 +954,6 @@ void gen_term_eval(
         gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
         os << ";\n";
     }
-    auto operand1 = term->operands()[1];
     if (scheme == 1)
     {
       os << "    at_same_level(ops, ";
