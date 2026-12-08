@@ -1,7 +1,9 @@
 #!/bin/bash
 #SBATCH -p nvidia
 #SBATCH -q c2
-#SBATCH --gres=gpu:1
+# A100 only: HEonGPU and the programs are built for it (CUDA_ARCH 80); on the partition's V100 and
+# H100 nodes the first kernel fails ("named symbol not found").
+#SBATCH --gres=gpu:a100:1
 #SBATCH -N 1
 #SBATCH -n 1
 #SBATCH -c 8
