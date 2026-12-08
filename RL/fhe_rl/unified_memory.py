@@ -24,7 +24,11 @@ The model has three parts.
      * the objects created before the circuit (keys, evaluator buffers);
      * when memory counts: once allocated (a GPU memory pool counts allocations) or once written
        (the RSS of a CPU process only counts pages that were written);
-     * a fixed baseline (runtime, context tables), the only part measured instead of derived.
+     * a fixed baseline (runtime, context tables).
+   Only what has no formula is measured, and fitted as a formula in N, Q and P: for Lattigo the
+   setup's RSS beyond its keys and ciphertexts, and the part of the evaluator's work buffers that
+   key switching writes. Lattigo's bootstrapper is sized by the same formulas, with counts (keys,
+   matrix vectors, the bootstrapping modulus) that Lattigo itself reports (bootstrap_counts).
 
 The generated programs run with the garbage collector forced (GOGC=1, see gen_func_lattigo.cpp),
 so no garbage is modelled: freed memory is reused at once, as in a GPU memory pool.
@@ -85,6 +89,41 @@ def ring_of(program: dict) -> Ring:
     if params is None:
         raise ValueError("program has no CKKS parameters")
     return Ring(params["log_n"], len(params["log_q"]), len(params["log_p"]))
+
+
+def has_bootstrap(program: dict) -> bool:
+    return any(t.get("op") == "bootstrap" for t in program["terms"])
+
+
+# Counts that size Lattigo's bootstrapper (benchmarks/memory_costs/btpcounts), one file per set of
+# parameters: computed once (about 20 s) by asking Lattigo, then read from here.
+BOOTSTRAP_COUNTS_DIR = Path(__file__).resolve().parent / "bootstrap_counts"
+BTPCOUNTS_SRC = Path(__file__).resolve().parents[2] / "benchmarks" / "memory_costs"
+_bootstrap_counts: dict[str, dict] = {}
+
+
+def bootstrap_counts(program: dict) -> dict:
+    p = program["params"]
+    key = "logn{}_q{}_p{}_pboot{}_slots{}".format(
+        p["log_n"], "-".join(map(str, p["log_q"])), "-".join(map(str, p["log_p"])),
+        "-".join(map(str, p.get("log_p_boot", []))), p.get("log_slots", -1))
+    if key in _bootstrap_counts:
+        return _bootstrap_counts[key]
+    path = BOOTSTRAP_COUNTS_DIR / f"{key}.json"
+    if not path.exists():
+        import subprocess
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"params": p}, f)
+        try:
+            out = subprocess.run(["go", "run", "./btpcounts", f.name], cwd=BTPCOUNTS_SRC, check=True,
+                                 capture_output=True, text=True).stdout
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+        BOOTSTRAP_COUNTS_DIR.mkdir(exist_ok=True)
+        path.write_text(out)
+    _bootstrap_counts[key] = json.loads(path.read_text())
+    return _bootstrap_counts[key]
 
 
 def is_cipher_mul(term: dict, by_id: dict) -> bool:
@@ -159,14 +198,49 @@ class Lattigo(Profile):
 
     name = "lattigo"
     residency = "written"
-    lazy = ("evaluator_buffers", "hoisting_buffer")
+    lazy = ("evaluator_buffers", "hoisting_buffer", "bootstrap_buffers")
 
-    # Fixed objects with no formula yet: the parameters' ring tables, the encoder, the encryptor and
-    # decryptor, the evaluator without its work buffers. Measured by the cost profiler
-    # (benchmarks/memory_costs) on 16 standard-ring parameter sets (N = 2^9 .. 2^16, Q = 2 .. 14,
-    # P = 2, 3) and fitted as 8 * N * (a*Q + b*P + c) bytes: every table within 6.5%.
-    FIXED_PER_N = (9.797, 7.360, 17.374)
-    RUNTIME = int(8.20 * MB)  # Go runtime: RSS of an empty program minus its heap (median of the tables)
+    # The evaluator's work buffers (rlwe.NewEvaluatorBuffers + ckks evaluatorBuffers: a degree-2
+    # ciphertext, 6 QP polynomials, a decomposition buffer of Q QP polynomials, 4 Q polynomials) are
+    # allocated with the evaluator but hold no RSS until written, and the first key switch writes
+    # only part of them. What it adds was measured instead (RSS probes before and after the first
+    # product or rotation of 462 programs, N = 2^14 and 2^15, Q = 4..14, P = 2, its output
+    # ciphertext taken out) and fitted as a + 8N(bQ + c) bytes: within 3.3 MB of every program,
+    # RSS growing by 2 MB steps.
+    WRITTEN_BUFFERS = (3.325 * MB, 5.3408, 18.3881)
+
+    @classmethod
+    def evaluator_buffers(cls, r: Ring) -> int:
+        a, b, c = cls.WRITTEN_BUFFERS
+        return int(a / WORD + r.n * (b * r.q + c))
+
+    @staticmethod
+    def bootstrapper(program: dict) -> dict[str, int]:
+        """The bootstrapper (bootstrapping.NewEvaluator and its keys), built on the bootstrapping
+        parameters: Lattigo extends Q with the levels of the bootstrap and uses log_p_boot for P.
+        The counts come from Lattigo (bootstrap_counts); the sizes are the RNS-CKKS formulas."""
+        b = bootstrap_counts(program)
+        rb = Ring(b["log_n"], b["q_count"], b["p_count"])
+        n_keys = b["galois_keys"] + b["relin_keys"] + b["ring_switch_keys"]
+        return {
+            # GenEvaluationKeys: each key 2 * digits * (Q+P) * N; the two encapsulation keys only
+            # span Q[:1] and P[:1] (one digit, two primes).
+            "bootstrap_keys": n_keys * 2 * b["digits"] * rb.poly(rb.q + rb.p) + b["encapsulation_keys"] * 2 * rb.poly(2),
+            # NewDFTMatrixFromLiteral: one QP plaintext per vector, at the level of its matrix.
+            "bootstrap_matrices": sum(m["vectors"] * rb.poly(m["level"] + 1 + rb.p) for m in b["matrices"]),
+            # hefloat.NewEvaluator on the bootstrapping parameters: written by the first bootstrap.
+            "bootstrap_buffers": Lattigo.evaluator_buffers(rb),
+            # The matrices' values as Lattigo generates them before encoding (big-number complex
+            # diagonals), measured by btpcounts: freed after setup, but their pages stay in the RSS.
+            "bootstrap_dft_generation": b["dft_generation_bytes"] // WORD,
+        }
+
+    # The setup's RSS beyond the formulas of its keys, ciphertexts and plaintexts: Go runtime, the
+    # parameters' ring tables, the work buffers of the key generator and of the encryptor, the
+    # encoder and decryptor. Measured (RSS probes after each setup step of 462 programs, N = 2^14
+    # and 2^15, Q = 4..14, P = 2, GOGC=1) and fitted as a + 8N(bQ + c) bytes: median miss 1 MB,
+    # 95% within 5.6 MB. P is 2 in every program measured, so its share is inside c.
+    SETUP_OVERHEAD = (6.18 * MB, 10.663, 75.528)
 
     def __init__(self, baseline_bytes: dict | None = None):
         # Optional {(log_n, q, p, ring_type): bytes} measured for a parameter set, replacing the fit.
@@ -184,15 +258,14 @@ class Lattigo(Profile):
         n_keys = len(program["rotation_steps"])
         key = r.switching_key(self.digits(r))  # rlwe.NewGadgetCiphertext: dnum x 2 QP polynomials
         qp = r.poly(r.q + r.p)
-        return {
+        bootstrapper = self.bootstrapper(program) if has_bootstrap(program) else {}
+        return bootstrapper | {
             "secret_public_key": 3 * qp,  # GenSecretKeyNew: 1 QP polynomial, GenPublicKeyNew: 2
             "relin_key": key,
             "galois_keys": n_keys * key,
             "automorphism_index": n_keys * r.n,  # rlwe.NewEvaluator: an N-entry table per Galois key
-            # rlwe.NewEvaluatorBuffers + ckks evaluatorBuffers: a degree-2 ciphertext, 6 QP
-            # polynomials, the decomposition buffer (Q QP polynomials), N words, 4 Q polynomials.
             # Only key switching and products write them: until then they hold no page of RSS.
-            "evaluator_buffers": r.ciphertext(r.max_level, 3) + 6 * qp + r.q * qp + r.n + 4 * r.poly(r.q),
+            "evaluator_buffers": self.evaluator_buffers(r),
             # Hoisted rotations of an input rotated several times share one decomposition buffer
             # (BaseRNSDecompositionVectorSize: Q QP polynomials), allocated in the generated function.
             "hoisting_buffer": r.q * qp if any(t.get("hoisted") for t in program["terms"]) else 0,
@@ -204,6 +277,8 @@ class Lattigo(Profile):
             written.add("evaluator_buffers")
         if term["op"] == "rotate" and by_id[term["operands"][0]].get("hoisted"):
             written.add("hoisting_buffer")
+        if term["op"] == "bootstrap":
+            written.add("bootstrap_buffers")
         return written
 
     def operation(self, term, by_id, r, level, levels, buffer, sizes):
@@ -224,8 +299,8 @@ class Lattigo(Profile):
         key = (r.log_n, r.q, r.p, program["params"]["ring_type"])
         if key in self.baseline_bytes:
             return self.baseline_bytes[key]
-        a, b, c = self.FIXED_PER_N
-        return self.RUNTIME + int(WORD * r.n * (a * r.q + b * r.p + c))
+        a, b, c = self.SETUP_OVERHEAD
+        return int(a + WORD * r.n * (b * r.q + c))
 
 
 class HEonGPU(Profile):
