@@ -1,0 +1,1 @@
+lenet (lattigo): secret_public_key 4.1, relin_key 8.2, galois_keys 1749.0, automorphism_index 26.5, evaluator_buffers 26.4, hoisting_buffer 11.0, plaintexts 7217.0, input_ciphertexts 2.0, ciphertext_buffers 4558.0, op_transient 2.0, baseline 22.9, total 13627.2 | at term 9555

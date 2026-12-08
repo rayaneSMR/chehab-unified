@@ -1,0 +1,1 @@
+alexnet (lattigo): secret_public_key 81.0, relin_key 432.0, galois_keys 284688.0, automorphism_index 659.0, evaluator_buffers 979.0, hoisting_buffer 648.0, plaintexts 801264.0, input_ciphertexts 48.0, ciphertext_buffers 11360.0, op_transient 44.0, baseline 282.8, total 1100485.8 | at term 1484

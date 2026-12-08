@@ -1,0 +1,1 @@
+full_dnn (lattigo): secret_public_key 0.1, relin_key 0.3, galois_keys 8.2, automorphism_index 0.1, evaluator_buffers 0.7, hoisting_buffer 0.2, plaintexts 3.8, input_ciphertexts 0.1, ciphertext_buffers 0.7, op_transient 0.0, baseline 8.6, total 22.8 | at term 141

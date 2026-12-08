@@ -1,0 +1,1 @@
+conv2d (lattigo): secret_public_key 0.0, relin_key 0.0, galois_keys 0.1, automorphism_index 0.0, evaluator_buffers 0.2, hoisting_buffer 0.0, plaintexts 0.0, input_ciphertexts 0.0, ciphertext_buffers 0.1, op_transient 0.0, baseline 8.4, total 9.0 | at term 13

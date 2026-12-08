@@ -1,0 +1,1 @@
+resnet50_relu (lattigo): secret_public_key 21.0, relin_key 56.0, galois_keys 17976.0, automorphism_index 160.5, evaluator_buffers 158.0, hoisting_buffer 77.0, plaintexts 130801.0, input_ciphertexts 14.0, ciphertext_buffers 3081.0, op_transient 10.0, baseline 81.8, total 152436.3 | at term 14771

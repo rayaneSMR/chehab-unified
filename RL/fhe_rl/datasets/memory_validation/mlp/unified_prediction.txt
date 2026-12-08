@@ -1,0 +1,1 @@
+mlp (lattigo): secret_public_key 1.5, relin_key 3.0, galois_keys 105.0, automorphism_index 2.2, evaluator_buffers 8.7, hoisting_buffer 3.0, plaintexts 111.4, input_ciphertexts 0.8, ciphertext_buffers 8.8, op_transient 0.2, baseline 13.9, total 258.4 | at term 888

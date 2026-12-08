@@ -1,0 +1,1 @@
+resnet20_silu (lattigo): secret_public_key 21.0, relin_key 56.0, galois_keys 9128.0, automorphism_index 81.5, evaluator_buffers 158.0, hoisting_buffer 77.0, plaintexts 33137.5, input_ciphertexts 11.0, ciphertext_buffers 1230.0, op_transient 4.0, baseline 81.8, total 43985.8 | at term 33217

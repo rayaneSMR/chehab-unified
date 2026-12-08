@@ -1,0 +1,1 @@
+cryptonets (lattigo): secret_public_key 0.1, relin_key 0.3, galois_keys 6.8, automorphism_index 0.1, evaluator_buffers 0.7, hoisting_buffer 0.2, plaintexts 4.2, input_ciphertexts 0.1, ciphertext_buffers 0.5, op_transient 0.1, baseline 8.6, total 21.6 | at term 35
