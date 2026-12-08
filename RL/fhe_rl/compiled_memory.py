@@ -1,19 +1,22 @@
-"""Peak RAM of an RL state, from the program the compiler actually generates for it.
+"""Peak memory of an RL state, from the program the compiler actually generates for it.
 
-The estimator of program_memory.py works on the program the C++ compiler emits (after CSE,
-constant folding, scale management, rotation-key selection and buffer reuse), not on the
-expression. Instead of re-implementing those passes in Python, which could drift from the
-compiler, this module runs the compiler itself on each state: it writes the compiler's three
-input files (veclang_runner.generator.write_compiler_inputs) into a private directory, runs
-veclang_runner with the program export, and predicts the peak RSS of the exported program.
-The compiler takes about 0.12 s per state; the result is cached per expression.
+The memory of a state depends on the program the C++ compiler emits (after CSE, constant folding,
+parameter selection, scale management, rotation-key selection and buffer reuse), not on the
+expression alone. Instead of re-implementing those passes in Python, which could drift from the
+compiler, this module runs the compiler itself on each state and predicts the peak of the program
+it exports (unified_memory.py).
 
-    estimator = CompiledMemoryEstimator()          # same interface as memory.MemoryEstimator
-    estimator.estimate("(Vec (+ a b) (* c d))")    # MB
+The compiler runs as a server (``veclang_runner --serve``), started once per estimator: for each
+state it forks a child that compiles the state exactly as a fresh process would and writes only the
+program export. That saves starting a process per state (about 1.5 ms of the ~5 ms of a compilation).
+The result is cached per expression.
 
-``value`` selects the bound over every GC phase ("bound", the default) or the simulation
-("simulation"); ``margin`` multiplies it (the conformal factor q, 1.0 until it is calibrated).
-A state the compiler cannot compile raises CompileError.
+    estimator = CompiledMemoryEstimator()                    # Lattigo, unified model
+    estimator.estimate("(Vec (+ a b) (* c d))")              # MB
+    CompiledMemoryEstimator(backend="heongpu").estimate(...)
+
+``margin`` multiplies the prediction (the conformal factor q, 1.0 until it is calibrated). A state the
+compiler cannot compile raises CompileError.
 """
 
 from __future__ import annotations
@@ -25,29 +28,78 @@ import tempfile
 from collections import OrderedDict
 from pathlib import Path
 
-from .program_memory import MB, default_costs, predict_rss
+from .unified_memory import MB, PROFILES, peak_memory
 
 RUNNER = Path(__file__).resolve().parents[2] / "build" / "RL" / "veclang_runner" / "veclang_runner"
+BACKEND_ARG = {"lattigo": "1", "heongpu": "2"}
 
 
 class CompileError(RuntimeError):
     pass
 
 
+class CompilerServer:
+    """A ``veclang_runner --serve`` process: one request per state, answered by "@@veclang ok" or
+    "@@veclang error <reason>" after the compiler's own output. Restarted if it dies."""
+
+    def __init__(self, runner: Path, backend: str):
+        self.cmd = [str(runner), "--serve", "1", "1", BACKEND_ARG[backend]]
+        self.proc: subprocess.Popen | None = None
+
+    def _start(self):
+        self.proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
+
+    def compile(self, run_dir: Path, export: Path) -> None:
+        if self.proc is None or self.proc.poll() is not None:
+            self._start()
+        try:
+            self.proc.stdin.write(f"{run_dir} {export}\n")
+            self.proc.stdin.flush()
+            while True:
+                line = self.proc.stdout.readline()
+                if not line:
+                    raise BrokenPipeError
+                if line.startswith("@@veclang"):
+                    break
+        except (BrokenPipeError, OSError):
+            self.close()
+            raise CompileError("the compiler server stopped; it restarts at the next state") from None
+        if not line.startswith("@@veclang ok"):
+            raise CompileError(line.strip()[len("@@veclang "):])
+
+    def close(self):
+        if self.proc is not None:
+            try:
+                self.proc.stdin.close()
+                self.proc.wait(timeout=5)
+            except Exception:
+                self.proc.kill()
+            self.proc = None
+
+
 class CompiledMemoryEstimator:
-    def __init__(self, value: str = "bound", margin: float = 1.0, runner: Path = RUNNER,
-                 timeout: float = 10.0, cache_size: int = 20_000):
-        if value not in ("bound", "simulation"):
-            raise ValueError(f"value must be 'bound' or 'simulation', not {value!r}")
+    def __init__(self, backend: str = "lattigo", margin: float = 1.0, runner: Path = RUNNER,
+                 model: str = "unified", cache_size: int = 20_000):
+        if backend not in BACKEND_ARG:
+            raise ValueError(f"backend must be one of {sorted(BACKEND_ARG)}, not {backend!r}")
+        # "bound" and "simulation" are the previous Lattigo model (program_memory.py: GC simulation
+        # of programs run with Go's default GC), kept for comparison.
+        if model not in ("unified", "bound", "simulation"):
+            raise ValueError(f"model must be 'unified', 'bound' or 'simulation', not {model!r}")
+        if model != "unified" and backend != "lattigo":
+            raise ValueError("the previous model only covers Lattigo")
         if not Path(runner).exists():
             raise FileNotFoundError(f"{runner} not found: build it with cmake --build build --target veclang_runner")
-        self.value, self.margin, self.runner, self.timeout = value, margin, Path(runner), timeout
-        # veclang_runner reads ../vectorized_code.txt, ../inputs.txt and ./fhe_io_example.txt and
-        # writes ./generated_fhe.go: one private directory per estimator, so that environments
-        # running in parallel do not overwrite each other's files.
+        self.backend, self.margin, self.model = backend, margin, model
+        self.profile = PROFILES[backend]()
+        self.server = CompilerServer(Path(runner), backend)
+        # veclang_runner reads ../vectorized_code.txt and ../inputs.txt relative to its run
+        # directory, and ./fhe_io_example.txt: one private directory per estimator, so that
+        # environments running in parallel do not overwrite each other's files.
         self._dir = Path(tempfile.mkdtemp(prefix="chehab_compile_"))
         (self._dir / "run").mkdir()
-        self._cache: OrderedDict[str, float] = OrderedDict()
+        self._cache: OrderedDict[str, float | CompileError] = OrderedDict()
         self._cache_size = cache_size
 
     def program(self, expr: str) -> dict:
@@ -59,16 +111,19 @@ class CompiledMemoryEstimator:
         shutil.move(self._dir / "fhe_io_example.txt", run_dir / "fhe_io_example.txt")
         export = self._dir / "program.json"
         export.unlink(missing_ok=True)
-        try:
-            res = subprocess.run([str(self.runner), "1", "1", "1", str(export)], cwd=run_dir,
-                                 capture_output=True, text=True, timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            raise CompileError(f"compilation took more than {self.timeout} s") from None
-        # The program is complete once "lattigo_output" is printed; the statistics pass that runs
-        # after it may abort without affecting it (see scripts/measure_expression_memory.py).
-        if "lattigo_output: generated_fhe.go" not in res.stdout or not export.exists():
-            raise CompileError(f"veclang_runner failed (exit {res.returncode}): {res.stderr.strip()[-300:]}")
+        self.server.compile(run_dir, export)
+        if not export.exists():
+            raise CompileError("the compiler wrote no program export")
         return json.loads(export.read_text())
+
+    def predict(self, program: dict) -> float:
+        """Predicted peak of an exported program, in MB, before the margin."""
+        if self.model == "unified":
+            return peak_memory(program, self.profile).total / MB
+        from .program_memory import default_costs, predict_rss
+
+        r = predict_rss(program, default_costs(program))
+        return r["rss_bound"] if self.model == "bound" else r["rss"]
 
     def estimate(self, expr) -> float:
         if not isinstance(expr, str):
@@ -76,17 +131,30 @@ class CompiledMemoryEstimator:
             expr = expr_to_str(expr)
         if expr in self._cache:
             self._cache.move_to_end(expr)
-            return self._cache[expr]
-        program = self.program(expr)
-        r = predict_rss(program, default_costs(program))
-        mb = self.margin * (r["rss_bound"] if self.value == "bound" else r["rss"])
+            cached = self._cache[expr]
+            if isinstance(cached, CompileError):  # a state that does not compile is not retried
+                raise cached
+            return cached
+        try:
+            mb = self.margin * self.predict(self.program(expr))
+        except CompileError as e:
+            mb = e
         self._cache[expr] = mb
         if len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)
+        if isinstance(mb, CompileError):
+            raise mb
         return mb
 
+    def close(self):
+        self.server.close()
+        shutil.rmtree(self._dir, ignore_errors=True)
+
     def __del__(self):
-        shutil.rmtree(getattr(self, "_dir", ""), ignore_errors=True)
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 __all__ = ["CompiledMemoryEstimator", "CompileError", "MB"]

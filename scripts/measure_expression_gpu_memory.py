@@ -1,19 +1,21 @@
-"""Measure the peak GPU memory of RL expressions compiled to HEonGPU (CKKS), to design its model.
+"""Check the peak GPU memory predicted by the unified model (RL/fhe_rl/unified_memory.py) on RL
+expressions compiled to HEonGPU (CKKS).
 
 For every selected expression of a dataset (one s-expression per line, optionally ":name"), e.g.
 the rewritten states of scripts/random_walk_states.py:
 
   1. compile it to HEonGPU with the RL pipeline (veclang_runner backend 2), which also exports
      the program it generates (chehab-program/1, same format as for Lattigo);
-  2. build it against HEonGPU (CMake + nvcc, in one build directory reused for every program);
-  3. run it --runs times and record the peak GPU memory it reports: the peak usage of HEonGPU's
-     memory pool, sampled every 100 us by the generated program (peak_gpu_memory_(MB)).
+  2. predict its peak with the unified model (before building or running it);
+  3. add the probes of scripts/add_gpu_probes.py, which print the exact peak of HEonGPU's memory
+     pool at the end of the run (and with --probe_ops the exact peak of each circuit statement),
+     then build it against HEonGPU (CMake + nvcc, one build directory reused for every program);
+  4. run it --runs times and record both peaks: the one the generated program reports, sampled
+     every 100 us (peak_gpu_memory_(MB)), and the exact one of the pool's counters.
 
-There is no HEonGPU memory model yet: this collects the measurements and the structure of each
-program (parameters, operations, rotation keys) that the model will be designed and checked on.
-
-Results: <out>/programs.csv (one row per expression) and <out>/measurements.csv (one row per run),
-with the export, the CUDA source and the logs of each expression in <out>/<index>/.
+Results: <out>/programs.csv (one row per expression: structure and prediction) and
+<out>/measurements.csv (one row per run), with the export, the CUDA source and the logs of each
+expression in <out>/<index>/.
 
     python3 scripts/measure_expression_gpu_memory.py <states.txt> --out <dir>
 
@@ -25,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import fcntl
 import json
 import os
 import re
@@ -35,9 +36,12 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from measure_expression_memory import RUNNER_DIR, compile_expression, read_dataset
+from add_gpu_probes import patch as add_gpu_probes
+from measure_expression_memory import compile_expression, read_dataset
+from unified_memory import MB, PROFILES, peak_memory
 
 PEAK = re.compile(r"peak_gpu_memory_\(MB\): ([\d.]+)")
+EXACT = re.compile(r"^GPROBE end (\d+) (\d+)$", re.M)
 
 # The build of the HEonGPU benchmarks (identical in every benchmarks/*/heongpu): conda's nvcc and
 # g++, NTL and GMP from conda, HEonGPU 1.1 in $HEONGPU_DIR (default ~/local/heongpu-conda, installed
@@ -63,13 +67,13 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--compile_timeout", type=int, default=300)
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per build or run")
+    parser.add_argument("--probe_ops", action="store_true",
+                        help="also print the exact peak of each circuit statement (the sampled peak is then not valid)")
     args = parser.parse_args()
     os.environ.setdefault("CUDA_ARCH", "80")
 
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    lock = open(RUNNER_DIR / ".measure_lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
     project = out / "cuda_project"
     project.mkdir(exist_ok=True)
     shutil.copy2(CMAKE, project / "CMakeLists.txt")
@@ -77,11 +81,13 @@ def main():
 
     rows = read_dataset(Path(args.dataset), args.sample, args.seed)
     print(f"{len(rows)} expressions from {args.dataset}, CUDA_ARCH {os.environ['CUDA_ARCH']}", flush=True)
-    fields = ["index", "name", "status", "log_n", "q", "p", "terms", "rotation_keys", "inputs", "ops", "build_s"]
+    fields = ["index", "name", "status", "log_n", "q", "p", "terms", "rotation_keys", "inputs", "ops",
+              "unified_MB", "unified_at_term", "unified_parts", "build_s"]
     with open(out / "programs.csv", "w", newline="") as pf, open(out / "measurements.csv", "w", newline="") as mf:
         programs = csv.DictWriter(pf, fieldnames=fields)
         programs.writeheader()
-        runs = csv.DictWriter(mf, fieldnames=["index", "name", "run", "peak_gpu_MB", "exit", "wall_s"])
+        runs = csv.DictWriter(mf, fieldnames=["index", "name", "run", "peak_gpu_MB", "exact_peak_gpu_MB",
+                                              "exit", "wall_s"])
         runs.writeheader()
         for i, name, expr in rows:
             work = out / str(i)
@@ -92,8 +98,15 @@ def main():
             except subprocess.TimeoutExpired:
                 error = "compilation timed out"
             if not error:
-                row.update(structure(json.loads((work / "program.json").read_text())))
-                shutil.copy2(work / "generated_fhe.cu", project / "generated_fhe.cu")
+                program = json.loads((work / "program.json").read_text())
+                row.update(structure(program))
+                peak = peak_memory(program, PROFILES["heongpu"]())
+                row.update(unified_MB=f"{peak.total / MB:.3f}", unified_at_term=peak.at_term,
+                           unified_parts=json.dumps({k: round(v, 3) for k, v in peak.as_mb().items() if k != "total"}))
+                text, info = add_gpu_probes((work / "generated_fhe.cu").read_text(), args.probe_ops)
+                if info["missing"]:
+                    print(f"[probe] {i}: no probe for {info['missing']}", flush=True)
+                (project / "generated_fhe.cu").write_text(text)
                 start = time.time()
                 if not configured:
                     cfg = subprocess.run(["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release",
@@ -128,13 +141,16 @@ def main():
                 except subprocess.TimeoutExpired:
                     status, text = "timeout", ""
                 (work / f"run_{run}.log").write_text(text)
-                m = PEAK.search(text)
-                runs.writerow({"index": i, "name": name, "run": run, "peak_gpu_MB": m.group(1) if m else "NA",
+                m, e = PEAK.search(text), EXACT.search(text)
+                runs.writerow({"index": i, "name": name, "run": run,
+                               "peak_gpu_MB": m.group(1) if m and not args.probe_ops else "NA",
+                               "exact_peak_gpu_MB": f"{int(e.group(2)) / MB:.3f}" if e else "NA",
                                "exit": status, "wall_s": round(time.time() - start, 1)})
                 mf.flush()
                 if status != 0:
                     break
-            print(f"[run] {i} {name}: {text.count(chr(10))} lines, peak {m.group(1) if m else 'NA'} MB", flush=True)
+            print(f"[run] {i} {name}: predicted {row['unified_MB']} MB, exact peak "
+                  f"{int(e.group(2)) / MB if e else 'NA'} MB, sampled {m.group(1) if m else 'NA'} MB", flush=True)
     print("done", flush=True)
 
 

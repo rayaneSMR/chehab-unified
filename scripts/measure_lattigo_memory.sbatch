@@ -7,7 +7,8 @@
 #SBATCH -o lattigo_mem.%j.log
 #SBATCH -e lattigo_mem.%j.err
 
-# Measurements that validate the peak-RSS prediction of RL/fhe_rl/program_memory.py, per network:
+# Measurements that validate the peak-RSS predictions of RL/fhe_rl/unified_memory.py and of the
+# previous model RL/fhe_rl/program_memory.py, per network (the programs run with GOGC=1):
 #   1. export and generate the Lattigo program (no optimizer),
 #   2. build it and run it RUNS times, recording the peak RAM it reports and /usr/bin/time's max RSS,
 #   3. run the cost profiler (benchmarks/memory_costs) on its CKKS parameters.
@@ -72,7 +73,9 @@ for net in $NETWORKS; do
   echo "== $net: cost profile ($(date +%T))"
   "$COSTPROF" "$dir/$net.json" "$h" > costs.jsonl || echo "cost profiler failed (exit $?)" >&2
 
-  # The estimator's prediction, written before any run so it cannot be tuned on the measurement.
+  # The predictions, written before any run so they cannot be tuned on the measurement: the
+  # unified model (unified_memory.py), and the previous model (program_memory.py, GC simulation).
+  python3 "$PROJ_ROOT/RL/fhe_rl/unified_memory.py" "$dir/$net.json" > unified_prediction.txt 2>&1 || true
   python3 "$PROJ_ROOT/RL/fhe_rl/program_memory.py" "$dir/$net.json" > prediction.txt 2>&1 || true
 
   echo "== $net: go build ($(date +%T))"

@@ -1035,6 +1035,12 @@ func (s *RamMemSampler) Stop() {
 )";
 
   os << "\nfunc main() {\n";
+  // With the default GOGC=100, Go lets garbage pile up to about the size of the live data before
+  // collecting, so the peak RSS depends on when the collections happen. GOGC=1 collects as soon as
+  // the heap is 1% above the live data, so the peak RSS follows the live data. It holds for the whole
+  // program: setup (keys, weight encoding) and the circuit (dead buffers, rotation temporaries) both
+  // leave garbage.
+  os << "\tdebug.SetGCPercent(1)\n";
   os << "\tsampler := newRamMemSampler()\n";
   os << "\tsampler.Start()\n\n";
   os << "\t// CKKS Parameters (generated from CKKSParamSelector)\n";
@@ -1217,6 +1223,11 @@ func (s *RamMemSampler) Stop() {
 )";
   os << R"(
 	init_constants(params, encoder)
+	// Experiment switch: CHEHAB_GC_CIRCUIT=<percent> runs the timed circuit with that GC setting
+	// (100 = Go's default) instead of GOGC=1, to measure what forcing the GC costs in execution time.
+	if v, err := strconv.Atoi(os.Getenv("CHEHAB_GC_CIRCUIT")); err == nil {
+		debug.SetGCPercent(v)
+	}
 	computeStart := time.Now()
 	for i := 0; i < *repetitions; i++ {
 	)";
