@@ -117,6 +117,15 @@ Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
     const Ciphertext x = input.ciphertext();
     return Tensor(x * x, input.shape(), input.layout());
   }
+  // x^2 + x (the SiLU approximation of the ResNets) with ciphertext operations only, as the
+  // ResNets with x^2 run. Built by the generic path below (x * 1 + 1, then * x, with plaintext
+  // scalars), the Lattigo programs of the SiLU ResNets failed at their first bootstrap, the
+  // ciphertext reaching it with a scale larger than its modulus ("initial Q/Scale = 0").
+  if (coefficients.size() == 3 && coefficients[0] == 0.0 && coefficients[1] == 1.0 && coefficients[2] == 1.0)
+  {
+    const Ciphertext x = input.ciphertext();
+    return Tensor(x * x + x, input.shape(), input.layout());
+  }
   const auto scalar = [](double value) { return Plaintext(static_cast<integer>(round(value))); };
   const Ciphertext x = input.ciphertext();
   if (coefficients.size() == 1)
