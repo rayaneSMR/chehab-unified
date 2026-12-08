@@ -350,7 +350,8 @@ def term_levels(program: dict, r: Ring, profile: Profile) -> dict[int, int]:
 def peak_memory(program: dict, profile: Profile | None = None, curve: list | None = None) -> Peak:
     """Peak bytes of the program under the library's profile, by component.
 
-    ``curve``, if a list, receives (term id, bytes while the operation runs) for every operation.
+    ``curve``, if a list, receives (term id, bytes while the operation runs, of which the operation's
+    own work buffers and new output) for every operation.
     """
     profile = profile or PROFILES[program["backend"]]()
     r = ring_of(program)
@@ -403,7 +404,7 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         if sum(comps.values()) > best.total:
             best = Peak(comps, t["id"])
         if curve is not None:
-            curve.append((t["id"], sum(comps.values())))
+            curve.append((t["id"], sum(comps.values()), WORD * transient))
         held[obj] = size
         term_size[t["id"]] = size
         for o in dies_after.get(i, ()):
