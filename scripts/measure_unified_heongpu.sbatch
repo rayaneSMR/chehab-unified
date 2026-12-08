@@ -1,9 +1,10 @@
 #!/bin/bash
 #SBATCH -p nvidia
 #SBATCH -q c2
-# A100 only: HEonGPU and the programs are built for it (CUDA_ARCH 80); on the partition's V100 and
-# H100 nodes the first kernel fails ("named symbol not found").
-#SBATCH --gres=gpu:a100:1
+# Any GPU of the partition (V100, A100, H100), provided HEonGPU was built for its architecture: with
+# the default install (CUDA_ARCH 80, A100 only) the first kernel fails elsewhere ("named symbol not
+# found"). Build it for all three once (see below), or submit with --gres=gpu:a100:1.
+#SBATCH --gres=gpu:1
 #SBATCH -N 1
 #SBATCH -n 1
 #SBATCH -c 8
@@ -29,7 +30,10 @@
 #
 # Results: RL/fhe_rl/datasets/memory_validation/unified/heongpu/<set>/{programs,measurements}.csv;
 # networks in .../unified/heongpu/nets/<network>/ and .../nets/summary.tsv.
-# Needs HEonGPU 1.1.4 installed by scripts/setup_heongpu.sh in $HEONGPU_DIR.
+# Needs HEonGPU 1.1.4 installed by scripts/setup_heongpu.sh in $HEONGPU_DIR, for the GPUs the job may
+# get, e.g. CUDA_ARCH="70;80;90" INSTALL_PREFIX=$HOME/local/heongpu-multi bash scripts/setup_heongpu.sh
+# then HEONGPU_DIR=$HOME/local/heongpu-multi sbatch scripts/measure_unified_heongpu.sbatch. The memory
+# measured is the same on every GPU: the program makes the same allocations from HEonGPU's pool.
 
 set -eo pipefail
 
@@ -39,7 +43,13 @@ fi
 conda activate /scratch/${USER}/conda/envs/chehabEnv 2>/dev/null || conda activate chehabEnv 2>/dev/null || true
 # The programs are built with conda's nvcc and g++ (benchmarks/box_blur/heongpu/CMakeLists.txt): no module load cuda.
 export HEONGPU_DIR=${HEONGPU_DIR:-$HOME/local/heongpu-conda}
+# The measured programs are built for the GPU of this node only (compute capability, e.g. 7.0 -> 70).
+CUDA_ARCH=${CUDA_ARCH:-$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1 | tr -d .)}
 export CUDA_ARCH=${CUDA_ARCH:-80}
+if command -v cuobjdump >/dev/null && ! cuobjdump --list-elf "$HEONGPU_DIR/lib/libheongpu.a" 2>/dev/null | grep -q "sm_$CUDA_ARCH"; then
+  echo "HEonGPU in $HEONGPU_DIR has no code for sm_$CUDA_ARCH (this node's GPU): rebuild it for it, see above" >&2
+  exit 1
+fi
 
 NETID=${NETID:-$(whoami)}
 PROJ_ROOT="/scratch/${NETID}/chehab-unified"

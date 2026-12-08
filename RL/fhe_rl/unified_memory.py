@@ -116,10 +116,14 @@ def bootstrap_counts(program: dict) -> dict:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
             json.dump({"params": p}, f)
         try:
-            out = subprocess.run(["go", "run", "./btpcounts", f.name], cwd=BTPCOUNTS_SRC, check=True,
-                                 capture_output=True, text=True).stdout
+            run = subprocess.run(["go", "run", "./btpcounts", f.name], cwd=BTPCOUNTS_SRC,
+                                 capture_output=True, text=True)
         finally:
             Path(f.name).unlink(missing_ok=True)
+        if run.returncode != 0:
+            raise RuntimeError(f"btpcounts failed (in {BTPCOUNTS_SRC}, needs Go and the module of "
+                               f"benchmarks/memory_costs): {run.stderr.strip()[-800:]}")
+        out = run.stdout
         BOOTSTRAP_COUNTS_DIR.mkdir(exist_ok=True)
         path.write_text(out)
     _bootstrap_counts[key] = json.loads(path.read_text())
