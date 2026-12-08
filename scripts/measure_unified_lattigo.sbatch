@@ -50,12 +50,12 @@ export GOCACHE="$PROJ_ROOT/.gocache"
 OUT="$PROJ_ROOT/RL/fhe_rl/datasets/memory_validation"
 echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | sets: $SETS | $(date)"
 
-# The compiler, with GOGC=1 in its Lattigo generator. Jobs that start together share build/.
-LOCK=""
-command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
-$LOCK cmake --build build --target veclang_runner --parallel "${SLURM_CPUS_PER_TASK:-4}"
+source "$PROJ_ROOT/scripts/memory_states.sh"   # with_lock; make_states <set>: the states file of bench or train
 
-source "$PROJ_ROOT/scripts/memory_states.sh"   # make_states <set>: the states file of bench or train
+# The compiler, with GOGC=1 in its Lattigo generator. Jobs that start together share build/: one
+# builds at a time, the others then find it up to date.
+with_lock "$PROJ_ROOT/build/.measure_lock.d" \
+  cmake --build build --target veclang_runner --parallel "${SLURM_CPUS_PER_TASK:-4}"
 
 for set in $SETS; do
   case "$set" in

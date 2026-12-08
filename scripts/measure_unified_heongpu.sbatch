@@ -66,13 +66,13 @@ echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job ${SLURM_JOB_ID:-local} | commit $
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 [ -f "$HEONGPU_DIR/include/HEonGPU-1.1/heongpu/heongpu.hpp" ] || { echo "HEonGPU not found in $HEONGPU_DIR" >&2; exit 1; }
 
-LOCK=""
-command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
+source "$PROJ_ROOT/scripts/memory_states.sh"   # with_lock, make_states
+
+# Jobs that start together share build/: one builds at a time, the others then find it up to date.
 TARGETS="veclang_runner"
 [[ " $SETS " == *" nets "* ]] && TARGETS="$TARGETS dnn_tensor_benchmarks_runner_bin"
-$LOCK cmake --build build --target $TARGETS --parallel "${SLURM_CPUS_PER_TASK:-4}"
-
-source "$PROJ_ROOT/scripts/memory_states.sh"
+with_lock "$PROJ_ROOT/build/.measure_lock.d" \
+  cmake --build build --target $TARGETS --parallel "${SLURM_CPUS_PER_TASK:-4}"
 
 # One network: export the program, predict, add the exact-peak probes, build, run $RUNS times.
 measure_network() {
