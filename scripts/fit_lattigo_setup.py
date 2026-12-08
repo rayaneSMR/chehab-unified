@@ -75,13 +75,16 @@ def main():
     parser.add_argument("--worst", type=int, default=5)
     args = parser.parse_args()
 
-    rows = []
+    rows, skipped = [], 0
     for s in args.sets:
         for work in sorted(p for p in Path(s).iterdir() if p.name.isdigit()):
             rss = rss_by_step(work)
             if not rss or not (work / "program.json").exists() or any(t not in rss for t in STEPS):
                 continue
             program = load(work / "program.json")
+            if any(t.get("op") == "bootstrap" for t in program["terms"]):
+                skipped += 1  # the bootstrapper's keys and matrices: a separate part of the model
+                continue
             r = ring_of(program)
             model = model_steps(program, r)
             prev, steps = 0, {}
@@ -95,11 +98,17 @@ def main():
     if not rows:
         raise SystemExit("no complete probed run found")
     params = sorted({(x["n"], x["q"], x["p"]) for x in rows})
-    print(f"{len(rows)} programs, {len(params)} parameter sets: "
+    print(f"{len(rows)} programs without bootstrapping ({skipped} with, left out), {len(params)} parameter sets: "
           + ", ".join(f"N=2^{n.bit_length() - 1} Q={q} P={p}" for n, q, p in params))
 
+    # Features of the fit; P only if it varies, else it cannot be told apart from the N term.
+    names = ["a", "b", "c", "d"]
+    feats = [lambda x: 1.0, lambda x: WORD * x["n"] * x["q"], lambda x: WORD * x["n"] * x["p"], lambda x: WORD * x["n"]]
+    if len({x["p"] for x in rows}) == 1:
+        names, feats = ["a", "b", "d"], [feats[0], feats[1], feats[3]]
+        print(f"\nP is {rows[0]['p']} in every program: the fit cannot separate it from d (d includes c*P)")
     print("\nper setup step: measured - formula = a + 8N(bQ + cP + d) bytes")
-    X = np.array([[1.0, WORD * x["n"] * x["q"], WORD * x["n"] * x["p"], WORD * x["n"]] for x in rows])
+    X = np.array([[f(x) for f in feats] for x in rows])
     rank = np.linalg.matrix_rank(X)
     for t in STEPS:
         meas = np.array([x["steps"][t][0] for x in rows], float)
@@ -108,9 +117,10 @@ def main():
         coef, *_ = np.linalg.lstsq(X, y, rcond=None)
         res = y - X @ coef
         print(f"  {t:20s} measured median {np.median(meas) / MB:7.2f} MB, formula median {np.median(form) / MB:7.2f} MB, "
-              f"rest median {np.median(y) / MB:+7.2f} MB -> a {coef[0] / MB:+6.2f} MB, b {coef[1]:+6.3f}, "
-              f"c {coef[2]:+6.3f}, d {coef[3]:+6.3f}; fit miss max {np.abs(res).max() / MB:.2f} MB")
-    if rank < 4:
+              f"rest median {np.median(y) / MB:+7.2f} MB -> "
+              + ", ".join(f"{n} {c / MB:+.2f} MB" if n == "a" else f"{n} {c:+.3f}" for n, c in zip(names, coef))
+              + f"; fit miss max {np.abs(res).max() / MB:.2f} MB")
+    if rank < len(names):
         print(f"  (only {rank} independent features over these parameter sets: the fit is not unique)")
 
     errs = [x["model_peak"] / x["peak"] - 1 for x in rows]
