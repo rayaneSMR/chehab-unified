@@ -1,0 +1,18 @@
+{
+"format": "chehab-program/1",
+"backend": "lattigo",
+"func": "fhe",
+"slot_count": 4,
+"params": {"scheme": "ckks", "log_n": 14, "log_q": [55,40,40,40], "log_p": [45,45], "log_p_boot": [61,61,61,61], "log_scale": 40, "bootstrap": false, "ring_type": "standard", "log_slots": -1},
+"rotation_steps": [1],
+"terms": [
+{"id": 1, "role": "input", "type": "cipher", "label": "c1", "object": 1},
+{"id": 2, "role": "input", "type": "cipher", "label": "c0", "object": 2},
+{"id": 4, "role": "op", "type": "cipher", "op": "add", "operands": [1,2], "object": 1},
+{"id": 5, "role": "op", "type": "cipher", "op": "rotate", "steps": 1, "operands": [4], "object": 2},
+{"id": 6, "role": "op", "type": "cipher", "op": "rotate", "steps": 1, "operands": [5], "object": 2},
+{"id": 7, "role": "op", "type": "cipher", "op": "mul", "operands": [4,6], "object": 1},
+{"id": 8, "role": "op", "type": "cipher", "op": "rotate", "steps": 1, "operands": [7], "object": 2},
+{"id": 9, "role": "op", "type": "cipher", "op": "add", "operands": [7,8], "output": ["c13"], "object": 2}
+]
+}

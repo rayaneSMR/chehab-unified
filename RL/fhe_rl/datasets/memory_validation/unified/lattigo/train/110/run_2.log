@@ -1,0 +1,27 @@
+rotation_keys_size_(MB): 3.000305
+c20: [0.1522, 0.3183, 0.5398, ...]
+BENCHMARK_METRICS {"repetitions":1,"encrypt_ms":71.338,"compute_ms":51.391,"decrypt_ms":21.880,"galois_keys":1,"bootstrap_count":0,"level_start":3,"level_end":2,"max_abs_error":null,"precision_checked":false}
+circuit_execution_time_(ms): 51.391243
+galois_keys_generation_time_(ms): 25.077000
+total_execution_time_(ms): 76.468243
+CKKS computation completed!
+peak_ram_memory_(MB): 39.515625
+PROBE start 5894144
+PROBE params 11550720
+PROBE sk_pk_relin_key 20029440
+PROBE galois_keys 22126592
+PROBE encoder 22339584
+PROBE evaluator 26497024
+PROBE inputs_encrypted 32788480
+PROBE encrypt_timing_loop 32788480
+PROBE constants_encoded 32788480
+PROBE term 7 32788480
+PROBE term 8 32788480
+PROBE term 9 32788480
+PROBE term 10 32788480
+PROBE term 11 32788480
+PROBE term 12 41435136
+PROBE term 13 41435136
+PROBE term 14 41435136
+PROBE term 15 41435136
+PROBE circuit_done 41435136

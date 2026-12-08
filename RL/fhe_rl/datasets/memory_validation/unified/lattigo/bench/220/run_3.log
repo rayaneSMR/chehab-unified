@@ -1,0 +1,49 @@
+rotation_keys_size_(MB): 0.000000
+c32: [-0.0000, 0.0000, -0.0000, ...]
+BENCHMARK_METRICS {"repetitions":1,"encrypt_ms":863.875,"compute_ms":693.337,"decrypt_ms":20.496,"galois_keys":0,"bootstrap_count":0,"level_start":5,"level_end":1,"max_abs_error":1.95147658033e-07,"precision_checked":true}
+circuit_execution_time_(ms): 693.337284
+galois_keys_generation_time_(ms): 0.003000
+total_execution_time_(ms): 693.340284
+CKKS computation completed!
+peak_ram_memory_(MB): 95.980469
+PROBE start 5894144
+PROBE params 11636736
+PROBE sk_pk_relin_key 25804800
+PROBE galois_keys 25804800
+PROBE encoder 25804800
+PROBE evaluator 27996160
+PROBE inputs_encrypted 81563648
+PROBE encrypt_timing_loop 85757952
+PROBE constants_encoded 85757952
+PROBE term 34 85757952
+PROBE term 35 100438016
+PROBE term 36 100438016
+PROBE term 37 100438016
+PROBE term 38 100438016
+PROBE term 39 100438016
+PROBE term 40 100438016
+PROBE term 41 100438016
+PROBE term 42 100438016
+PROBE term 43 100438016
+PROBE term 44 100438016
+PROBE term 45 100438016
+PROBE term 46 100438016
+PROBE term 47 100438016
+PROBE term 48 100438016
+PROBE term 49 100438016
+PROBE term 50 100438016
+PROBE term 51 100438016
+PROBE term 52 100642816
+PROBE term 53 100642816
+PROBE term 54 100642816
+PROBE term 55 100642816
+PROBE term 56 100642816
+PROBE term 57 100642816
+PROBE term 58 100642816
+PROBE term 59 100642816
+PROBE term 60 100642816
+PROBE term 61 100642816
+PROBE term 62 100642816
+PROBE term 63 100642816
+PROBE term 64 100642816
+PROBE circuit_done 100642816

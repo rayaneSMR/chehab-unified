@@ -1,0 +1,32 @@
+{
+"format": "chehab-program/1",
+"backend": "lattigo",
+"func": "fhe",
+"slot_count": 8,
+"params": {"scheme": "ckks", "log_n": 14, "log_q": [55,40,40,40,40,40], "log_p": [45,45], "log_p_boot": [61,61,61,61], "log_scale": 40, "bootstrap": false, "ring_type": "standard", "log_slots": -1},
+"rotation_steps": [],
+"terms": [
+{"id": 8, "role": "input", "type": "cipher", "label": "c3", "object": 8},
+{"id": 9, "role": "input", "type": "cipher", "label": "c1", "object": 9},
+{"id": 10, "role": "input", "type": "cipher", "label": "c0", "object": 10},
+{"id": 12, "role": "op", "type": "cipher", "op": "add", "operands": [9,10], "object": 9},
+{"id": 13, "role": "op", "type": "cipher", "op": "add", "operands": [8,12], "object": 8},
+{"id": 6, "role": "input", "type": "cipher", "label": "c6", "object": 6},
+{"id": 7, "role": "input", "type": "cipher", "label": "c5", "object": 7},
+{"id": 14, "role": "op", "type": "cipher", "op": "mul", "operands": [6,7], "object": 6},
+{"id": 4, "role": "input", "type": "cipher", "label": "c12", "object": 4},
+{"id": 1, "role": "input", "type": "cipher", "label": "c11", "object": 1},
+{"id": 3, "role": "input", "type": "cipher", "label": "c9", "object": 3},
+{"id": 2, "role": "input", "type": "cipher", "label": "c10", "object": 2},
+{"id": 5, "role": "input", "type": "cipher", "label": "c8", "object": 5},
+{"id": 15, "role": "op", "type": "cipher", "op": "mul", "operands": [3,5], "object": 5},
+{"id": 16, "role": "op", "type": "cipher", "op": "add", "operands": [2,15], "object": 2},
+{"id": 17, "role": "op", "type": "cipher", "op": "mul", "operands": [3,16], "object": 3},
+{"id": 18, "role": "op", "type": "cipher", "op": "add", "operands": [1,17], "object": 1},
+{"id": 19, "role": "op", "type": "cipher", "op": "add", "operands": [4,18], "object": 4},
+{"id": 20, "role": "op", "type": "cipher", "op": "mul", "operands": [7,19], "object": 4},
+{"id": 21, "role": "op", "type": "cipher", "op": "mul", "operands": [7,20], "object": 7},
+{"id": 22, "role": "op", "type": "cipher", "op": "add", "operands": [14,21], "object": 1},
+{"id": 23, "role": "op", "type": "cipher", "op": "add", "operands": [13,22], "output": ["c17"], "object": 8}
+]
+}
