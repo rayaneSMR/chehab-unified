@@ -71,3 +71,10 @@ RL/fhe_rl/datasets/cryptonets.txt
 RL/fhe_rl/datasets/dnn_full_benchmarks.txt
 RL/fhe_rl/datasets/full_dnn.txt
 context/
+
+# Per-expression work directories of the memory-model measurements (programs, run logs, GPU builds):
+# only their predictions.csv, measurements.csv and summary.tsv are kept. The probe set stays, for
+# scripts/analyze_gpu_probes.py.
+RL/fhe_rl/datasets/memory_validation/unified/*/bench/*/
+RL/fhe_rl/datasets/memory_validation/unified/*/train/*/
+RL/fhe_rl/datasets/memory_validation/unified/heongpu/nets/*/
