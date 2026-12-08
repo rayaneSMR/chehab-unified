@@ -19,7 +19,7 @@ from stable_baselines3.common.monitor import Monitor
 
 from .utils import load_expressions, load_embeddings_from_config, create_rules
 from .config import get_env_class, get_policy_class, set_embeddings_model_type, set_framework
-from .memory import MemoryEstimator
+from .compiled_memory import make_memory_estimator
 from pytrs import parse_sexpr, calculate_cost, NoiseEstimator
 
 
@@ -98,7 +98,7 @@ def preoptimize_dataset(
 
     print(f"Loading Stage 1 model from: {model_path}")
     model = PPO(policy=PolicyCls, env=env).load(model_path)
-    noise_estimator = NoiseEstimator() if constraint_metric == "noise" else MemoryEstimator()
+    noise_estimator = NoiseEstimator() if constraint_metric == "noise" else make_memory_estimator()
 
     os.makedirs(os.path.dirname(os.path.abspath(output_file)), exist_ok=True)
 

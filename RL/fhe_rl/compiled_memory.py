@@ -75,6 +75,8 @@ class CompilerServer:
                 self.proc.wait(timeout=5)
             except Exception:
                 self.proc.kill()
+                self.proc.wait()
+            self.proc.stdout.close()
             self.proc = None
 
 
@@ -157,4 +159,26 @@ class CompiledMemoryEstimator:
             pass
 
 
-__all__ = ["CompiledMemoryEstimator", "CompileError", "MB"]
+def make_memory_estimator(backend: str | None = None, model: str | None = None):
+    """The memory estimator of training and evaluation (one place, so that both use the same).
+
+    backend: "lattigo" or "heongpu" (default: $FHE_RL_MEMORY_BACKEND, else "lattigo").
+    model: "compiled", the unified model on the program the compiler generates (default:
+    $FHE_RL_MEMORY_MODEL, else "compiled"), or "legacy", the previous estimator (memory.py) on the
+    expression alone, Lattigo only.
+    """
+    import os
+
+    backend = backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo")
+    model = model or os.environ.get("FHE_RL_MEMORY_MODEL", "compiled")
+    if model == "compiled":
+        return CompiledMemoryEstimator(backend=backend)
+    if model == "legacy":
+        if backend != "lattigo":
+            raise ValueError("the legacy memory estimator only covers Lattigo")
+        from .memory import MemoryEstimator
+        return MemoryEstimator(margin=False)
+    raise ValueError(f"memory model must be 'compiled' or 'legacy', not {model!r}")
+
+
+__all__ = ["CompiledMemoryEstimator", "CompileError", "MB", "make_memory_estimator"]

@@ -48,7 +48,7 @@ def run_agent_unified(
     import json
     import os
     from pytrs import NoiseEstimator
-    from .memory import MemoryEstimator
+    from .compiled_memory import make_memory_estimator
     from .test import _run_single_episode, _get_split_costs
 
     expressions = load_expressions(expressions_file)
@@ -80,7 +80,7 @@ def run_agent_unified(
         model_rot, env_rot = _load("rotations", model_stage2_filepath)
     else:
         model, env = _load("all", model_filepath)
-    estimator = NoiseEstimator() if constraint_metric == "noise" else MemoryEstimator()
+    estimator = NoiseEstimator() if constraint_metric == "noise" else make_memory_estimator()
 
     # SEAL noise-bound certificate for the rollback, as in `fhe_rl test`: the returned program
     # must be certified decryptable. Required for the noise constraint (fails if not configured).

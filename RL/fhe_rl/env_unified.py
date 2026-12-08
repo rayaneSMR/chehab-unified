@@ -10,7 +10,7 @@ from pytrs.cost import split_cost_mo, exec_cost_mo
 import torch
 
 from .config import get_tokenizer_type
-from .memory import MemoryEstimator, rotation_steps
+from .memory import rotation_steps
 from pytrs import NoiseEstimator, Op
 
 if get_tokenizer_type() == "bpe":
@@ -100,6 +100,8 @@ class fheEnvUnified(gym.Env):
         n_cycle=1,
         n_budget=5,
         env_idx=0,
+        memory_backend=None,
+        memory_model=None,
     ):
         super().__init__()
 
@@ -162,7 +164,11 @@ class fheEnvUnified(gym.Env):
 
         # Initialize constraint estimator & default budgets
         if self.constraint_metric == "mem":
-            self.estimator = MemoryEstimator(margin=False)
+            # By default the peak memory of the program the compiler generates for the state, by the
+            # unified model, on Lattigo ($FHE_RL_MEMORY_BACKEND / $FHE_RL_MEMORY_MODEL to change;
+            # see compiled_memory.make_memory_estimator).
+            from .compiled_memory import make_memory_estimator
+            self.estimator = make_memory_estimator(memory_backend, memory_model)
             default_budgets = self.DEFAULT_MEM_BUDGETS
             self.metric_name = "Peak RAM"
             self.metric_unit = "MB"
@@ -245,6 +251,13 @@ class fheEnvUnified(gym.Env):
 
         self.episode_count += 1
         return w, mode_name
+
+    def close(self):
+        # The compiled estimator runs a compiler server process: stop it with the environment.
+        estimator = getattr(self, "estimator", None)
+        if estimator is not None and hasattr(estimator, "close"):
+            estimator.close()
+        super().close()
 
     def _estimate(self, expr_str):
         try:

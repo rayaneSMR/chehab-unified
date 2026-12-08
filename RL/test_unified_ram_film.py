@@ -2,7 +2,7 @@
 Rigorous Test Suite for Unified RL (MORL + Constrained Optimization)
 Tests:
 1. Framework registry and configuration resolution
-2. fheEnvUnified with Peak RAM ('mem') constraint and MemoryEstimator
+2. fheEnvUnified with Peak RAM ('mem') constraint and the compiled memory estimator (unified model)
 3. fheEnvUnified with Noise ('noise') constraint and NoiseEstimator
 4. Observation space conformity (observation, budget_one_hot, action_mask, preference_vector, noise_ratio)
 5. Reward calculation and NATO-SC quadratic violation penalty
@@ -35,7 +35,7 @@ from fhe_rl.env_unified import fheEnvUnified
 from fhe_rl.env import fheEnv
 from fhe_rl.policy import CustomFeaturesExtractor, HierarchicalMaskablePolicy
 from fhe_rl.policy_film_b import CustomFeaturesExtractorFiLMB, HierarchicalMaskablePolicyFiLMB
-from fhe_rl.memory import MemoryEstimator
+from fhe_rl.compiled_memory import CompiledMemoryEstimator
 from pytrs import NoiseEstimator, create_rules
 from fhe_rl.utils import load_expressions
 from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
@@ -86,7 +86,7 @@ class TestUnifiedRL(unittest.TestCase):
             verbose=False,
         )
         self.assertEqual(env.constraint_metric, "mem")
-        self.assertIsInstance(env.estimator, MemoryEstimator)
+        self.assertIsInstance(env.estimator, CompiledMemoryEstimator)
         self.assertEqual(env.metric_name, "Peak RAM")
         self.assertEqual(env.metric_unit, "MB")
 

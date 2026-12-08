@@ -4,7 +4,8 @@ from pathlib import Path
 from .utils import load_expressions, load_expressions_named, create_rules
 from pytrs import parse_sexpr, NoiseEstimator
 from pytrs.cost import split_cost_mo
-from .memory import MemoryEstimator, extra_metrics
+from .memory import extra_metrics
+from .compiled_memory import make_memory_estimator
 from .config import get_env_class, get_policy_class, get_framework
 from .seal_noise_bound import BFVNoiseBoundError, BFVNoiseBoundVerifier
 from stable_baselines3.common.vec_env import DummyVecEnv
@@ -154,7 +155,7 @@ def test_agent(
     model = PPO(policy=PolicyCls, env=env)
     sys.modules["fhe_rl_new"] = importlib.import_module("fhe_rl")
     model = model.load(model_filepath)
-    noise_estimator = MemoryEstimator()
+    noise_estimator = make_memory_estimator()
 
     all_results = []
 
@@ -539,7 +540,7 @@ def test_agent_v2(
     PolicyCls = get_policy_class()
     sys.modules["fhe_rl_new"] = importlib.import_module("fhe_rl")
     # Same estimator as the environment: noise bits for "noise", peak RAM (MB) for "mem"
-    noise_estimator = NoiseEstimator() if constraint_metric == "noise" else MemoryEstimator()
+    noise_estimator = NoiseEstimator() if constraint_metric == "noise" else make_memory_estimator()
     if constraint_metric == "noise" and bfv_noise_bound_verifier is None:
         bfv_noise_bound_verifier = BFVNoiseBoundVerifier.from_environment()
 
