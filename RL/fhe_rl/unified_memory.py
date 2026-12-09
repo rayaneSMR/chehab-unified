@@ -161,6 +161,7 @@ class Profile:
     name = "abstract"
     residency = "allocated"  # or "written": when a buffer starts to count
     lazy: tuple[str, ...] = ()  # setup objects that count only once written ("written" residency)
+    frees_after_last_use = True  # a ciphertext buffer is freed after its last use, not when the circuit returns
 
     def digits(self, r: Ring) -> int:
         """Number of digits of the key-switching decomposition."""
@@ -312,6 +313,10 @@ class HEonGPU(Profile):
 
     name = "heongpu"
     residency = "allocated"  # the pool counts what is allocated from it
+    # gen_func_heongpu declares every ciphertext as a local of the circuit function
+    # (`heongpu::Ciphertext<SCHEME> cX(context)`) and never releases one: C++ frees them all when the
+    # function returns, so every buffer stays allocated until the end of the circuit.
+    frees_after_last_use = False
 
     def __init__(self, baseline_bytes: dict | None = None):
         self.baseline_bytes = baseline_bytes or {}
@@ -448,9 +453,12 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
     fixed = dict(setup)
     fixed["plaintexts"] = n_plain * r.plaintext()
 
-    # Buffer lifetimes: first write to last use; inputs and outputs are pinned.
+    # Buffer lifetimes: first write to last use, or to the end of the circuit if the library frees
+    # them only then; inputs and outputs are pinned.
     input_objects = {t["object"] for t in inputs}
     pinned = input_objects | {t["object"] for t in ops if t.get("output")}
+    if not profile.frees_after_last_use:
+        pinned |= {t["object"] for t in ops}
     last_use: dict[int, int] = {}
     for i, t in enumerate(ops):
         last_use[t["object"]] = i
