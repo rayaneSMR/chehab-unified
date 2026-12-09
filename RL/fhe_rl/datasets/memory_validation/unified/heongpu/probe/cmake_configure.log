@@ -1,0 +1,6 @@
+-- Using HEonGPU from: /home/mo3135/local/heongpu-multi
+-- NTL: /scratch/mo3135/conda/envs/chehabEnv/lib/libntl.so
+-- GMP: /scratch/mo3135/conda/envs/chehabEnv/lib/libgmp.so
+-- Configuring done (1.2s)
+-- Generating done (0.1s)
+-- Build files have been written to: /scratch/mo3135/chehab-unified/RL/fhe_rl/datasets/memory_validation/unified/heongpu/probe/cuda_project/build

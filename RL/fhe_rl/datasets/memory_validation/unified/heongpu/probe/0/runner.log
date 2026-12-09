@@ -1,0 +1,70 @@
+DEBUG: reading ../vectorized_code.txt from "/scratch/mo3135/chehab-unified/RL/fhe_rl/datasets/memory_validation/unified/heongpu/probe/0/compile/run", expressions count = 2
+==> stop_reached : 1 
+===> First_Step_FVC : 
+===> Second_Step_FVC : 
+===> Third_Step_FVC : 
+==> stop_reached : 1 
+heongpu_output: generated_fhe.cu
+----------------------------------------------------------------------------------------------------
+global_metrics
+global_metrics not computed
+----------------------------------------------------------------------------------------------------
+depth_metrics
+ctxt_leaves_*: (depth, xdepth)
+max: (15, 7)
+avg: (10.7308, 3.375)
+min: (2, 0)
+----------------------------------------------------------------------------------------------------
+terms_classes_metrics
+|terms|: 247
+captured_terms: 247 (100%)
+|ctxt_inputs|: 104
+|ptxt_leaves|: 0
+|constants|: 0
+|ptxt_ptxt_ops|: 0
+|constants_ops|: 0
+operations_static_cost: 42.02
+----------------------------------------------------------------------------------------------------
+|mul| (level, arg1_size, arg2_size): count
+(L-0, 2, 2): 33
+total: 33
+----------------------------------------------------------------------------------------------------
+|square| (level, arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|encrypt|: 0
+----------------------------------------------------------------------------------------------------
+|relin| (level, arg_size): count
+(L-0, 3): 33
+total: 33
+----------------------------------------------------------------------------------------------------
+|rotate| (level, arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|mul_plain| (level, ctxt_arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|mul_scalar| (level, ctxt_arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|mul_non_scalar| (level, ctxt_arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|mod_switch| (level, arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|rescale| (level, arg_size): count
+total: 0
+----------------------------------------------------------------------------------------------------
+|he_add| (level, max_args_size): count
+(L-0, 2): 77
+total: 77
+----------------------------------------------------------------------------------------------------
+|rotation_keys|: 0
+|relin_keys|: 1
+[veclang_runner] ../vectorized_code.txt size=869 bytes
+[veclang_runner] ../inputs.txt size=648 bytes
+[veclang_runner] fhe_io_example.txt size=1101 bytes
+[veclang_runner] create_func done
+[veclang_runner] format_vectorized_code done, terms=214
+[veclang_runner] generating HEonGPU code...

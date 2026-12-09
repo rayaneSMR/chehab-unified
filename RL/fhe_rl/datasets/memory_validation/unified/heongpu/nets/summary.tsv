@@ -1,0 +1,11 @@
+network	run	sampled_peak_MB	exact_peak_MB	wall_s	build_s	exit	job
+conv2d	1	NA	NA	0	38	134	19773215
+cryptonets	1	NA	NA	0	56	134	19773215
+full_dnn	1	NA	NA	0	51	134	19773215
+mlp	1	NA	NA	0	248	134	19773215
+lola	1	NA	NA	0	223	134	19773215
+conv2d	1	NA	NA	0	36	134	19792131
+cryptonets	1	NA	NA	0	61	134	19792131
+full_dnn	1	NA	NA	0	56	134	19792131
+mlp	1	NA	NA	0	309	134	19792131
+lola	1	NA	NA	0	295	134	19792131

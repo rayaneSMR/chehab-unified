@@ -1,0 +1,135 @@
+rotation_keys_size_(MB): 0
+
+c16: [7.08385e-07, 2.25362e-05, 0.000171142, ...]
+circuit_execution_time_(ms): 7.40706
+galois_keys_generation_time_(ms): 0.012545
+total_execution_time_(ms): 7.4196
+BENCHMARK_METRICS {"repetitions":1,"encrypt_ms":20.855,"compute_ms":7.407,"decrypt_ms":0.650,"galois_keys":0,"bootstrap_count":0,"level_start":5,"level_end":1,"max_abs_error":null,"precision_checked":false}
+peak_gpu_memory_(MB): 44.036
+GPROBE setup context 2101680 2101680
+GPROBE setup secret_key 3150256 3281328
+GPROBE setup public_key 5247408 7344560
+GPROBE setup relin_key 11538864 17830320
+GPROBE setup galois_keys 11538864 17830320
+GPROBE setup encoder_encryptor_ops 14979712 17830320
+GPROBE setup inputs 39359104 46174848
+GPROBE op 0 39359104 40931968 40931968 heongpu::Ciphertext<SCHEME> c98(context);
+GPROBE op 1 40931968 40931968 40931968 c98 = c6;
+GPROBE op 2 40931968 40931968 42504832 ops.negate_inplace(c98);
+GPROBE op 3 40931968 40931968 40931968 at_same_level(ops, c98, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 4 40931968 41718400 43291264 at_same_level(ops, c98, c7, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 5 41718400 41718400 50107008 ops.relinearize_inplace(c98, relin_key);
+GPROBE op 6 41718400 41718400 45912704 ops.rescale_inplace(c98);
+GPROBE op 7 41718400 42504832 44077696 at_same_level(ops, c6, c12, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 8 42504832 42504832 50893440 ops.relinearize_inplace(c6, relin_key);
+GPROBE op 9 42504832 42504832 46699136 ops.rescale_inplace(c6);
+GPROBE op 10 42504832 43291264 44864128 c12 = c98;
+GPROBE op 11 43291264 42242688 44601984 at_same_level(ops, c12, c6, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 12 42242688 43815552 43815552 heongpu::Ciphertext<SCHEME> c100(context);
+GPROBE op 13 43815552 43815552 43815552 c100 = c15;
+GPROBE op 14 43815552 43815552 45388416 ops.negate_inplace(c100);
+GPROBE op 15 43815552 43815552 43815552 at_same_level(ops, c100, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 16 43815552 44208768 45781632 at_same_level(ops, c100, c12, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 17 44208768 44208768 52597376 ops.relinearize_inplace(c100, relin_key);
+GPROBE op 18 44208768 44208768 48403072 ops.rescale_inplace(c100);
+GPROBE op 19 44208768 45781632 45781632 heongpu::Ciphertext<SCHEME> c102(context);
+GPROBE op 20 45781632 45781632 45781632 c102 = c14;
+GPROBE op 21 45781632 45781632 47354496 ops.negate_inplace(c102);
+GPROBE op 22 45781632 45781632 45781632 at_same_level(ops, c102, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 23 45781632 46568064 48140928 at_same_level(ops, c102, c7, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 24 46568064 46568064 54956672 ops.relinearize_inplace(c102, relin_key);
+GPROBE op 25 46568064 46568064 50762368 ops.rescale_inplace(c102);
+GPROBE op 26 46568064 47354496 48927360 at_same_level(ops, c10, c14, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 27 47354496 47354496 55743104 ops.relinearize_inplace(c10, relin_key);
+GPROBE op 28 47354496 47354496 51548800 ops.rescale_inplace(c10);
+GPROBE op 29 47354496 48140928 49713792 c14 = c102;
+GPROBE op 30 48140928 47092352 49451648 at_same_level(ops, c14, c10, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 31 47092352 47485568 49058432 at_same_level(ops, c15, c14, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 32 47485568 47485568 55874176 ops.relinearize_inplace(c15, relin_key);
+GPROBE op 33 47485568 47485568 51679872 ops.rescale_inplace(c15);
+GPROBE op 34 47485568 48140928 49451648 c14 = c100;
+GPROBE op 35 48140928 47223424 49189504 at_same_level(ops, c14, c15, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 36 47223424 48796288 48796288 heongpu::Ciphertext<SCHEME> c104(context);
+GPROBE op 37 48796288 48796288 48796288 c104 = c1;
+GPROBE op 38 48796288 48796288 50369152 ops.negate_inplace(c104);
+GPROBE op 39 48796288 48796288 48796288 at_same_level(ops, c104, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 40 48796288 48796288 50369152 at_same_level(ops, c104, c14, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 41 48796288 48796288 57184896 ops.relinearize_inplace(c104, relin_key);
+GPROBE op 42 48796288 48796288 52990592 ops.rescale_inplace(c104);
+GPROBE op 43 48796288 50369152 50369152 heongpu::Ciphertext<SCHEME> c106(context);
+GPROBE op 44 50369152 50369152 50369152 c106 = c2;
+GPROBE op 45 50369152 50369152 51942016 ops.negate_inplace(c106);
+GPROBE op 46 50369152 50369152 50369152 at_same_level(ops, c106, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 47 50369152 50762368 52335232 at_same_level(ops, c106, c12, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 48 50762368 50762368 59150976 ops.relinearize_inplace(c106, relin_key);
+GPROBE op 49 50762368 50762368 54956672 ops.rescale_inplace(c106);
+GPROBE op 50 50762368 52335232 52335232 heongpu::Ciphertext<SCHEME> c108(context);
+GPROBE op 51 52335232 52335232 52335232 c108 = c8;
+GPROBE op 52 52335232 52335232 53908096 ops.negate_inplace(c108);
+GPROBE op 53 52335232 52335232 52335232 at_same_level(ops, c108, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 54 52335232 53121664 54694528 at_same_level(ops, c108, c7, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 55 53121664 53121664 61510272 ops.relinearize_inplace(c108, relin_key);
+GPROBE op 56 53121664 53121664 57315968 ops.rescale_inplace(c108);
+GPROBE op 57 53121664 53908096 55480960 at_same_level(ops, c8, c11, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 58 53908096 53908096 62296704 ops.relinearize_inplace(c8, relin_key);
+GPROBE op 59 53908096 53908096 58102400 ops.rescale_inplace(c8);
+GPROBE op 60 53908096 54694528 56267392 c11 = c108;
+GPROBE op 61 54694528 53645952 56005248 at_same_level(ops, c11, c8, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 62 53645952 54039168 55612032 at_same_level(ops, c2, c11, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 63 54039168 54039168 62427776 ops.relinearize_inplace(c2, relin_key);
+GPROBE op 64 54039168 54039168 58233472 ops.rescale_inplace(c2);
+GPROBE op 65 54039168 54694528 56005248 c11 = c106;
+GPROBE op 66 54694528 53777024 55743104 at_same_level(ops, c11, c2, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 67 53777024 53777024 55349888 at_same_level(ops, c1, c11, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 68 53777024 53777024 62165632 ops.relinearize_inplace(c1, relin_key);
+GPROBE op 69 53777024 53777024 57971328 ops.rescale_inplace(c1);
+GPROBE op 70 53777024 54301312 55349888 c11 = c104;
+GPROBE op 71 54301312 53514880 55087744 at_same_level(ops, c11, c1, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 72 53514880 55087744 55087744 heongpu::Ciphertext<SCHEME> c110(context);
+GPROBE op 73 55087744 55087744 55087744 c110 = c16;
+GPROBE op 74 55087744 55087744 56660608 ops.negate_inplace(c110);
+GPROBE op 75 55087744 55087744 55087744 at_same_level(ops, c110, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 76 55087744 55480960 57840256 at_same_level(ops, c11, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 77 55480960 55480960 63869568 ops.relinearize_inplace(c11, relin_key);
+GPROBE op 78 55480960 55480960 59675264 ops.rescale_inplace(c11);
+GPROBE op 79 55480960 55480960 55480960 c110 = c13;
+GPROBE op 80 55480960 55480960 57053824 ops.negate_inplace(c110);
+GPROBE op 81 55480960 55480960 55480960 at_same_level(ops, c110, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 82 55480960 56005248 58626688 at_same_level(ops, c14, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 83 56005248 56005248 64393856 ops.relinearize_inplace(c14, relin_key);
+GPROBE op 84 56005248 56005248 60199552 ops.rescale_inplace(c14);
+GPROBE op 85 56005248 56005248 56005248 c110 = c9;
+GPROBE op 86 56005248 56005248 57578112 ops.negate_inplace(c110);
+GPROBE op 87 56005248 56005248 56005248 at_same_level(ops, c110, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 88 56005248 56660608 59544192 at_same_level(ops, c12, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 89 56660608 56660608 65049216 ops.relinearize_inplace(c12, relin_key);
+GPROBE op 90 56660608 56660608 60854912 ops.rescale_inplace(c12);
+GPROBE op 91 56660608 56660608 56660608 c110 = c4;
+GPROBE op 92 56660608 56660608 58233472 ops.negate_inplace(c110);
+GPROBE op 93 56660608 56660608 56660608 at_same_level(ops, c110, p5, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 94 56660608 57447040 59019904 at_same_level(ops, c7, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 95 57447040 57447040 65835648 ops.relinearize_inplace(c7, relin_key);
+GPROBE op 96 57447040 57447040 61641344 ops.rescale_inplace(c7);
+GPROBE op 97 57447040 58233472 59806336 at_same_level(ops, c3, c4, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 98 58233472 58233472 66622080 ops.relinearize_inplace(c3, relin_key);
+GPROBE op 99 58233472 58233472 62427776 ops.rescale_inplace(c3);
+GPROBE op 100 58233472 59019904 60592768 c110 = c7;
+GPROBE op 101 59019904 57971328 60330624 at_same_level(ops, c110, c3, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 102 57971328 58364544 59937408 at_same_level(ops, c9, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 103 58364544 58364544 66753152 ops.relinearize_inplace(c9, relin_key);
+GPROBE op 104 58364544 58364544 62558848 ops.rescale_inplace(c9);
+GPROBE op 105 58364544 59019904 60330624 c110 = c12;
+GPROBE op 106 59019904 58102400 60068480 at_same_level(ops, c110, c9, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 107 58102400 58102400 59675264 at_same_level(ops, c13, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 108 58102400 58102400 66491008 ops.relinearize_inplace(c13, relin_key);
+GPROBE op 109 58102400 58102400 62296704 ops.rescale_inplace(c13);
+GPROBE op 110 58102400 58626688 59675264 c110 = c14;
+GPROBE op 111 58626688 57840256 59413120 at_same_level(ops, c110, c13, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 112 57840256 57447040 59019904 at_same_level(ops, c16, c110, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 113 57447040 57447040 65835648 ops.relinearize_inplace(c16, relin_key);
+GPROBE op 114 57447040 57447040 61641344 ops.rescale_inplace(c16);
+GPROBE op 115 57447040 57840256 58626688 c110 = c11;
+GPROBE op 116 57840256 57184896 58364544 at_same_level(ops, c110, c16, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 117 57184896 57709184 57709184 encryptedOutputs["c16"] = c110;
+GPROBE setup circuit 44601984 66753152
+GPROBE end 44601984 66753152

@@ -1,0 +1,137 @@
+rotation_keys_size_(MB): 84.0001
+
+c80: [0.000724867, 0.00339066, 0.0112404, ...]
+circuit_execution_time_(ms): 10.9445
+galois_keys_generation_time_(ms): 1.67403
+total_execution_time_(ms): 12.6185
+BENCHMARK_METRICS {"repetitions":1,"encrypt_ms":60.548,"compute_ms":10.945,"decrypt_ms":0.878,"galois_keys":1,"bootstrap_count":0,"level_start":11,"level_end":1,"max_abs_error":null,"precision_checked":false}
+peak_gpu_memory_(MB): 463.333
+GPROBE setup context 7361328 7361328
+GPROBE setup secret_key 11031344 11293488
+GPROBE setup public_key 18371376 25711408
+GPROBE setup relin_key 62411568 106451760
+GPROBE setup galois_keys 150491952 194532144
+GPROBE setup encoder_encryptor_ops 162092352 194532144
+GPROBE setup inputs 460936512 479286592
+GPROBE op 0 460936512 464082240 470373696 at_same_level(ops, c19, c22, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 1 464082240 464082240 515462464 ops.relinearize_inplace(c19, relin_key);
+GPROBE op 2 464082240 464082240 478762304 ops.rescale_inplace(c19);
+GPROBE op 3 464082240 467227968 473519424 at_same_level(ops, c27, c29, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 4 467227968 467227968 518608192 ops.relinearize_inplace(c27, relin_key);
+GPROBE op 5 467227968 467227968 481908032 ops.rescale_inplace(c27);
+GPROBE op 6 467227968 466703680 472995136 at_same_level(ops, c40, c27, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 7 466703680 469587264 475354432 at_same_level(ops, c40, c19, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 8 469587264 469587264 520967488 ops.relinearize_inplace(c40, relin_key);
+GPROBE op 9 469587264 469587264 484267328 ops.rescale_inplace(c40);
+GPROBE op 10 469587264 468538688 474830144 at_same_level(ops, c20, c40, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 11 468538688 468538688 474830144 at_same_level(ops, c30, c13, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 12 468538688 468538688 474830144 at_same_level(ops, c34, c14, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 13 468538688 468538688 474830144 at_same_level(ops, c42, c34, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 14 468538688 471684416 477975872 at_same_level(ops, c30, c42, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 15 471684416 471684416 523064640 ops.relinearize_inplace(c30, relin_key);
+GPROBE op 16 471684416 471684416 486364480 ops.rescale_inplace(c30);
+GPROBE op 17 471684416 471684416 477975872 at_same_level(ops, c16, c28, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 18 471684416 471684416 477975872 ops.negate_inplace(c18);
+GPROBE op 19 471684416 471684416 477975872 at_same_level(ops, c16, c18, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 20 471684416 471684416 477975872 ops.negate_inplace(c16);
+GPROBE op 21 471684416 471160128 477451584 at_same_level(ops, c16, c30, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 22 471160128 471160128 477451584 at_same_level(ops, c47, c49, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 23 471160128 471160128 477451584 at_same_level(ops, c21, c36, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 24 471160128 474305856 480597312 at_same_level(ops, c35, c21, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 25 474305856 474305856 525686080 ops.relinearize_inplace(c35, relin_key);
+GPROBE op 26 474305856 474305856 488985920 ops.rescale_inplace(c35);
+GPROBE op 27 474305856 476665152 482956608 at_same_level(ops, c47, c35, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 28 476665152 476665152 528045376 ops.relinearize_inplace(c47, relin_key);
+GPROBE op 29 476665152 476665152 491345216 ops.rescale_inplace(c47);
+GPROBE op 30 476665152 476665152 482956608 ops.negate_inplace(c45);
+GPROBE op 31 476665152 476665152 482956608 at_same_level(ops, c45, c43, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 32 476665152 476665152 482956608 at_same_level(ops, c23, c41, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 33 476665152 479810880 486102336 at_same_level(ops, c45, c23, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 34 479810880 479810880 531191104 ops.relinearize_inplace(c45, relin_key);
+GPROBE op 35 479810880 479810880 494490944 ops.rescale_inplace(c45);
+GPROBE op 36 479810880 479810880 486102336 at_same_level(ops, c39, c31, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 37 479810880 482956608 489248064 at_same_level(ops, c46, c39, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 38 482956608 482956608 534336832 ops.relinearize_inplace(c46, relin_key);
+GPROBE op 39 482956608 482956608 497636672 ops.rescale_inplace(c46);
+GPROBE op 40 482956608 486102336 492393792 c42 = c45;
+GPROBE op 41 486102336 485315904 494753088 at_same_level(ops, c42, c46, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 42 485315904 485315904 536696128 ops.relinearize_inplace(c42, relin_key);
+GPROBE op 43 485315904 485315904 499995968 ops.rescale_inplace(c42);
+GPROBE op 44 485315904 487675200 493966656 c34 = c47;
+GPROBE op 45 487675200 486888768 495539520 at_same_level(ops, c34, c42, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 46 486888768 486888768 538268992 ops.relinearize_inplace(c34, relin_key);
+GPROBE op 47 486888768 486888768 501568832 ops.rescale_inplace(c34);
+GPROBE op 48 486888768 486888768 493180224 at_same_level(ops, c38, c17, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 49 486888768 490034496 496325952 at_same_level(ops, c33, c38, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 50 490034496 490034496 541414720 ops.relinearize_inplace(c33, relin_key);
+GPROBE op 51 490034496 490034496 504714560 ops.rescale_inplace(c33);
+GPROBE op 52 490034496 492393792 498685248 at_same_level(ops, c24, c33, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 53 492393792 492393792 543774016 ops.relinearize_inplace(c24, relin_key);
+GPROBE op 54 492393792 492393792 507073856 ops.rescale_inplace(c24);
+GPROBE op 55 492393792 493966656 500258112 c29 = c34;
+GPROBE op 56 493966656 493180224 509695296 at_same_level(ops, c29, c24, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 57 493180224 493180224 544560448 ops.relinearize_inplace(c29, relin_key);
+GPROBE op 58 493180224 493180224 507860288 ops.rescale_inplace(c29);
+GPROBE op 59 493180224 493180224 499471680 at_same_level(ops, c48, c29, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 60 493180224 493180224 544560448 ops.relinearize_inplace(c48, relin_key);
+GPROBE op 61 493180224 493180224 507860288 ops.rescale_inplace(c48);
+GPROBE op 62 493180224 493180224 499471680 at_same_level(ops, c26, c25, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 63 493180224 493180224 499471680 at_same_level(ops, c37, c26, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 64 493180224 493180224 499471680 ops.negate_inplace(c37);
+GPROBE op 65 493180224 490558784 496850240 at_same_level(ops, c37, c48, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 66 490558784 490296640 496063808 at_same_level(ops, c16, c37, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 67 490296640 490296640 541676864 ops.relinearize_inplace(c16, relin_key);
+GPROBE op 68 490296640 490296640 504976704 ops.rescale_inplace(c16);
+GPROBE op 69 490296640 487150912 493442368 at_same_level(ops, c11, c16, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 70 487150912 486626624 491869504 at_same_level(ops, c20, c11, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 71 486626624 486626624 538006848 ops.relinearize_inplace(c20, relin_key);
+GPROBE op 72 486626624 486626624 501306688 ops.rescale_inplace(c20);
+GPROBE op 73 486626624 486626624 492918080 ops.negate_inplace(c9);
+GPROBE op 74 486626624 486626624 486626624 c28 = c9;
+GPROBE op 75 486626624 486626624 486626624 at_same_level(ops, c28, p8, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 76 486626624 484267328 490558784 at_same_level(ops, c28, c20, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 77 484267328 484267328 535647552 ops.relinearize_inplace(c28, relin_key);
+GPROBE op 78 484267328 484267328 498947392 ops.rescale_inplace(c28);
+GPROBE op 79 484267328 485053760 488199488 c11 = c28;
+GPROBE op 80 485053760 483218752 494490944 at_same_level(ops, c11, c6, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 81 483218752 483218752 486364480 at_same_level(ops, c11, p32, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 82 483218752 483218752 489510208 at_same_level(ops, c4, c12, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 83 483218752 483218752 489510208 at_same_level(ops, c7, c5, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 84 483218752 483218752 489510208 at_same_level(ops, c44, c7, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+GPROBE op 85 483218752 486364480 492655936 at_same_level(ops, c10, c44, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 86 486364480 486364480 537744704 ops.relinearize_inplace(c10, relin_key);
+GPROBE op 87 486364480 486364480 501044544 ops.rescale_inplace(c10);
+GPROBE op 88 486364480 485840192 492131648 at_same_level(ops, c4, c10, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 89 485840192 485315904 491607360 at_same_level(ops, c15, c4, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 90 485315904 486364480 494228800 at_same_level(ops, c11, c15, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 91 486364480 486364480 537744704 ops.relinearize_inplace(c11, relin_key);
+GPROBE op 92 486364480 486364480 501044544 ops.rescale_inplace(c11);
+GPROBE op 93 486364480 489248064 495015232 c4 = c40;
+GPROBE op 94 489248064 485315904 493966656 at_same_level(ops, c4, c16, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 95 485315904 485315904 536696128 ops.relinearize_inplace(c4, relin_key);
+GPROBE op 96 485315904 485315904 499995968 ops.rescale_inplace(c4);
+GPROBE op 97 485315904 482956608 489248064 at_same_level(ops, c9, c4, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 98 482956608 482956608 534336832 ops.relinearize_inplace(c9, relin_key);
+GPROBE op 99 482956608 482956608 497636672 ops.rescale_inplace(c9);
+GPROBE op 100 482956608 482956608 489248064 ops.negate_inplace(c6);
+GPROBE op 101 482956608 478762304 486102336 at_same_level(ops, c6, c9, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 102 478762304 481908032 488199488 at_same_level(ops, c2, c3, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 103 481908032 481908032 533288256 ops.relinearize_inplace(c2, relin_key);
+GPROBE op 104 481908032 481908032 496588096 ops.rescale_inplace(c2);
+GPROBE op 105 481908032 481908032 494490944 at_same_level(ops, c6, c2, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 106 481908032 481908032 485053760 at_same_level(ops, c6, p1, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+GPROBE op 107 481908032 479286592 485053760 at_same_level(ops, c15, c6, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 108 479286592 479286592 530666816 ops.relinearize_inplace(c15, relin_key);
+GPROBE op 109 479286592 479286592 493966656 ops.rescale_inplace(c15);
+GPROBE op 110 479286592 479286592 479286592 c44 = c15;
+GPROBE op 111 479286592 474568000 547968320 ops.rotate_rows_inplace(c44, galois_keys, 1);
+GPROBE op 112 474568000 474568000 543249728 ops.rotate_rows_inplace(c44, galois_keys, 1);
+GPROBE op 113 474568000 474568000 476140864 at_same_level(ops, c44, c11, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+GPROBE op 114 474568000 474568000 474568000 c7 = c44;
+GPROBE op 115 474568000 469849408 543249728 ops.rotate_rows_inplace(c7, galois_keys, 1);
+GPROBE op 116 469849408 470635840 472208704 at_same_level(ops, c44, c7, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+GPROBE op 117 470635840 470635840 522016064 ops.relinearize_inplace(c44, relin_key);
+GPROBE op 118 470635840 470635840 485315904 ops.rescale_inplace(c44);
+GPROBE op 119 470635840 472995136 472995136 encryptedOutputs["c80"] = c44;
+GPROBE setup circuit 472995136 547968320
+GPROBE end 472995136 547968320
