@@ -78,3 +78,5 @@ context/
 RL/fhe_rl/datasets/memory_validation/unified/*/bench/*/
 RL/fhe_rl/datasets/memory_validation/unified/*/train/*/
 RL/fhe_rl/datasets/memory_validation/unified/heongpu/nets/*/
+RL/fhe_rl/datasets/memory_validation/unified/*/*/cuda_project/
+RL/fhe_rl/datasets/memory_validation/unified/*/*/*/compile/
