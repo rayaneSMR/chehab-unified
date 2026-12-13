@@ -189,6 +189,11 @@ class Profile:
         """
         raise NotImplementedError
 
+    def input_encryption(self, r: Ring) -> int | None:
+        """Words the encryption of the last input adds on top of the setup and the other inputs,
+        before any plaintext is encoded (None: not a peak candidate of this library's model)."""
+        return None
+
     def outputs_copied(self) -> bool:
         """Whether the outputs are copied into the result map (one more ciphertext each)."""
         return False
@@ -346,13 +351,13 @@ class HEonGPU(Profile):
         # (galois_elt_zero). The generated main generates them only when there is a rotation.
         primes = r.q + r.p
         return {
-            # HEContext: 2 N-word tables per prime of Q and P (the NTT's forward and inverse roots).
-            # Measured by the pool's probe after the context: within 31 KB at N = 2^14 and 2^15,
-            # Q = 6..14, P = 2.
+            # HEContext::generate (context.cu): ntt_table_ and intt_table_, N words per prime of Q
+            # and P each; its other tables (base changes, rescaling constants) are a few KB.
             "context": 2 * r.n * primes,
-            # HEEncoder, HEEncryptor and HEArithmeticOperator: 3 N-word tables per prime and 2.25 N
-            # words more, measured the same way (within 1 KB). P is 2 in every program measured, so
-            # Q + P is a hypothesis for the tables of P.
+            # HEEncoder: special_fft_roots_table_ and special_ifft_roots_table_ (N/2 Complex64 each)
+            # and reverse_order (N/2 int), 18N bytes = 2.25N words. HEEncryptor and HEDecryptor keep
+            # a device copy of the public key (2 polynomials) and of the secret key (1), over Q and P.
+            # HEArithmeticOperator: two int tables of a few hundred bytes.
             "encoder_encryptor_ops": int(r.n * (3 * primes + 2.25)),
             "secret_public_key": 3 * qp,
             "relin_key": key,
@@ -414,6 +419,14 @@ class HEonGPU(Profile):
             elif x_level < r.max_level:
                 extra += r.plaintext()
         return out, transient + out + extra
+
+    def input_encryption(self, r):
+        # The generated main encrypts each input in its own block: `Plaintext pt(context)`, encode
+        # (pt: N*Q), `Ciphertext ct(context)` (2*N*Q), encrypt (encrypt_ckks: a new 2*N*Q output and
+        # gpu_space, 5*N*(Q+P) for u, the two errors and pk*u), then a copy into encryptedInputs;
+        # pt and ct are freed at the end of the block. The peak is at the encryption of the last
+        # input, before any plaintext is encoded.
+        return r.poly(r.q) + 2 * r.ciphertext(r.max_level) + 5 * r.poly(r.q + r.p)
 
     def outputs_copied(self):
         return True  # encryptedOutputs["c.."] = cX copies the ciphertext
@@ -505,6 +518,14 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         return c
 
     best = Peak(components(0), None)
+    encryption = profile.input_encryption(r)
+    if encryption is not None and inputs:
+        # While the last input is encrypted: the setup, the other inputs, no plaintext yet.
+        comps = components(encryption)
+        comps["plaintexts"] = 0
+        comps["input_ciphertexts"] -= WORD * r.ciphertext(r.max_level)
+        if sum(comps.values()) > best.total:
+            best = Peak(comps, None)
     for i, t in enumerate(ops):
         pending -= profile.written_by(t, by_id)
         obj = t["object"]
