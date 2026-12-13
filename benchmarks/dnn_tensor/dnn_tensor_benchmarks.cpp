@@ -354,7 +354,9 @@ ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
   }
   else if (benchmark == "conv2d")
   {
-    params.log_n = 9;
+    // Orion uses log_n = 9, below what HEonGPU supports (2^12) and not secure: the smallest log_n
+    // secure at 128 bits for these 113 bits of modulus (HE standard, CKKSParamSelector).
+    params.log_n = 13;
     params.log_q = {29, 26};
     params.log_p = {29, 29};
     params.log_scale = 26;
@@ -364,7 +366,8 @@ ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
   }
   else if (benchmark == "full_dnn" || benchmark == "cryptonets")
   {
-    params.log_n = 9;
+    // As for conv2d: the smallest log_n secure at 128 bits for these 243 bits of modulus.
+    params.log_n = 14;
     params.log_q = {29, 26, 26, 26, 26, 26, 26};
     params.log_p = {29, 29};
     params.log_scale = 26;
