@@ -36,7 +36,8 @@ Effect on Lattigo:
 | train median | −4.2% | +0.1% |
 | N = 2^16 bootstrap programs | | −0.4% |
 | cryptonets / full_dnn | −2.2% | inside the measured ranges |
-| ResNets (SiLU) | | −1.2% |
+| ResNets (ReLU and SiLU) | | −1.4 to −1.2% |
+| lenet, mlp, lola | | −1.5 to +0.4% |
 
 ## 3. What was tried and rejected
 
@@ -74,7 +75,6 @@ Effect on Lattigo:
 
 ## 6. Open items
 
-1. Re-predict lenet, mlp, lola, resnet20_relu and resnet34_relu with the current model; their measurements exist (see the estimator document, section 7.3).
-2. resnet50 on Lattigo (job 19867791).
-3. HEonGPU network parameters (items 14 and 15), then the HEonGPU network measurements.
-4. The memory budgets of the ε-constraint method, parked until the estimator was final.
+1. resnet50 on Lattigo (job 19867791).
+2. HEonGPU network parameters (items 14 and 15), then the HEonGPU network measurements.
+3. The memory budgets of the ε-constraint method, parked until the estimator was final.

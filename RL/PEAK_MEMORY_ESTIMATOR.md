@@ -213,22 +213,17 @@ The largest Lattigo misses are small programs (30–60 MB), where a 2 MB page or
 | Network | Predicted (MB) | Measured (MB) | Error |
 |---|---|---|---|
 | conv2d (N 2^13) | 23.1 | 21.3–21.5 | +7.4 to +8.5% (+1.7 MB) |
+| lola (N 2^13) | 222.2 | 221–224 | −0.6 to +0.4% |
+| mlp (N 2^13) | 262.0 | 263–266 | −1.5 to −0.5% |
 | cryptonets (N 2^14) | 436.9 | 435–439 | −0.5 to +0.4% |
 | full_dnn (N 2^14) | 476.0 | 471–479 | −0.6 to +1.1% |
-| resnet20_silu (N 2^16, bootstrapping) | 55,194 | 55,850–55,922 | −1.2 to −1.3% |
+| lenet | 13,627 | 13,775–13,781 | −1.1% |
+| resnet20_relu (N 2^16, bootstrapping) | 55,210 | 55,868–55,963 | −1.3 to −1.2% |
+| resnet20_silu (N 2^16, bootstrapping) | 55,194 | 55,850–55,922 | −1.3 to −1.2% |
+| resnet34_relu (N 2^16, bootstrapping) | 65,042 | 65,898–65,985 | −1.4 to −1.3% |
 | resnet34_silu (N 2^16, bootstrapping) | 65,057 | 65,820–65,874 | −1.2% |
 
-These were measured but not yet re-predicted with the current model; their `unified_prediction.txt` is from an older version:
-
-| Network | Measured (MB) |
-|---|---|
-| lenet | 13,775–13,781 |
-| mlp | 263–266 |
-| lola | 221–224 |
-| resnet20_relu | 55,868–55,963 |
-| resnet34_relu | 65,898–65,985 |
-
-To re-predict them, run `python3 RL/fhe_rl/unified_memory.py RL/fhe_rl/datasets/memory_validation/<net>/<net>.json` on the cluster, on a compute node for the bootstrapped ones.
+All ten measured networks are within −1.5% to +1.1%, except conv2d, which is 1.7 MB over on a 21 MB program.
 
 **Where the ResNets' −1.2% comes from.** A probe run of resnet20_silu (25,653 per-operation probes) matches every Lattigo object within 0.5%:
 
@@ -260,7 +255,8 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 ## 8. Known limits
 
 - **Lattigo ceiling on work buffers:** up to +16% (+8 MB) on small programs and +2–9% (up to ~40 MB) at N = 2^15.
-- **Lattigo with bootstrapping at N = 2^16:** −0.4% on small programs, −1.2% on the ResNets (Go keeping freed setup pages, section 7.3).
+- **Lattigo with bootstrapping at N = 2^16:** −0.4% on small programs, −1.2 to −1.4% on the ResNets (Go keeping freed setup pages, section 7.3).
+- **Large Lattigo networks without bootstrapping:** lenet is −1.1% (about 150 MB); not traced further.
 - **Small programs:** a few MB of Go page placement (2 MB huge pages, reuse of freed pages) cannot come from the source. Worst under-predictions: −9.7% on bench, −6.4% on train.
 - **Version dependence:** the formulas cite Lattigo v5.0.7 and HEonGPU 1.1.4. A new version needs its profile checked against its source, not refitted. Bootstrap counts are read from whichever Lattigo version `btpcounts` is built with.
 
