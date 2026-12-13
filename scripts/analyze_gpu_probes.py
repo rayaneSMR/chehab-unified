@@ -44,7 +44,8 @@ def expected(term: dict, by_id: dict) -> set[str]:
     return {
         "mul": {"multiply_plain_inplace"} if plain or not is_cipher_mul(term, by_id) else {"multiply_inplace"},
         "add": {"add_plain_inplace" if plain else "add_inplace"},
-        "sub": {"sub_plain_inplace" if plain else "sub_inplace"},
+        # a - b into the buffer of b: negate_inplace(b), then add_inplace (gen_func_heongpu).
+        "sub": {"sub_plain_inplace"} if plain else {"sub_inplace", "add_inplace"},
         "relin": {"relinearize_inplace"},
         "square": {"square_inplace", "multiply_inplace"},
         "rotate": {"rotate_rows_inplace"},
@@ -79,6 +80,9 @@ def group(statements: list[dict], terms: list[dict], by_id: dict):
             continue  # outputs: compared with the end of the run
         m = METHOD.search(text)
         method = m.group(1) if m else text
+        if method == "negate_inplace" and j < len(terms) and terms[j]["op"] == "sub":
+            prefix.append(s)  # the negation of a - b computed as (-b) + a
+            continue
         if j < len(terms) and method in expected(terms[j], by_id):
             groups.append((terms[j], prefix + [s]))
             prefix, j = [], j + 1

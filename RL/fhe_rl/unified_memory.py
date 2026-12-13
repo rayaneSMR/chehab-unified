@@ -344,7 +344,16 @@ class HEonGPU(Profile):
         qp = r.poly(r.q + r.p)
         # keygenerator.cu, generate_galois_key: one key per rotation step plus the conjugation key
         # (galois_elt_zero). The generated main generates them only when there is a rotation.
+        primes = r.q + r.p
         return {
+            # HEContext: 2 N-word tables per prime of Q and P (the NTT's forward and inverse roots).
+            # Measured by the pool's probe after the context: within 31 KB at N = 2^14 and 2^15,
+            # Q = 6..14, P = 2.
+            "context": 2 * r.n * primes,
+            # HEEncoder, HEEncryptor and HEArithmeticOperator: 3 N-word tables per prime and 2.25 N
+            # words more, measured the same way (within 1 KB). P is 2 in every program measured, so
+            # Q + P is a hypothesis for the tables of P.
+            "encoder_encryptor_ops": int(r.n * (3 * primes + 2.25)),
             "secret_public_key": 3 * qp,
             "relin_key": key,
             "galois_keys": (n_keys + 1) * key if n_keys else 0,
@@ -365,10 +374,11 @@ class HEonGPU(Profile):
             out = r.ciphertext(level, 3)
             return out, transient + out
         if op in ("relin", "square"):
-            # relinearize: temp_relin N*Q*Q' + 2*N*Q', the buffer keeps its 3 polynomials;
-            # then rescale_inplace: temp_rescale 4*N*Q'.
+            # relinearize: temp_relin N*Q*Q' + 2*N*Q', the buffer keeps its 3 polynomials; then
+            # rescale_inplace: temp_rescale 4*N*Q', once temp_relin is freed. The probes measure
+            # N*Q'^2 = N*Q'*(Q + 2) with P = 2, the larger of the two.
             size = src if op == "relin" else r.ciphertext(level + 1, 3)
-            temp = r.n * r.q * qp + 2 * r.n * qp + 4 * r.n * qp
+            temp = max(r.n * r.q * qp + 2 * r.n * qp, 4 * r.n * qp)
             return size, transient + temp + (size if op == "square" else 0)
         if op == "rescale":
             return src, transient + 4 * r.n * qp
@@ -382,15 +392,27 @@ class HEonGPU(Profile):
             temp = 5 * r.n * r.q + 2 * r.n * d * qp + 2 * r.n * qp
             return out, transient + out + temp
         if op == "negate":
-            return src, transient
-        # add, sub, multiply_plain, add_plain...: a new 2*N*(Q-depth) output swapped in
-        # (memory_set); multiply_plain is followed by rescale_inplace.
-        out = r.ciphertext(level)
+            # negate_inplace computes into a new ciphertext swapped in (measured: one ciphertext).
+            return src, transient + r.ciphertext(level)
+        plain = [o for o in ops if by_id[o]["type"] != "cipher"]
+        # add, sub, multiply_plain: a new 2*N*(Q-depth) output swapped in (memory_set);
+        # multiply_plain is followed by rescale_inplace. add_plain and sub_plain work in place.
+        out = 0 if plain and op in ("add", "sub") else r.ciphertext(level)
         extra = 4 * r.n * qp if op == "mul" else 0
-        # at_same_level copies an operand that must be brought down to the other's level.
-        lv = [levels.get(o) for o in ops if by_id[o]["type"] == "cipher" and o in levels]
-        if len(lv) == 2 and lv[0] != lv[1]:
-            extra += r.ciphertext(max(lv)) + r.n * r.q
+        # at_same_level(x, y): x, the buffer of the result, is brought down in place; y is copied
+        # first if it is above x (a ciphertext, or a plaintext, encoded at the top level).
+        obj = term.get("object")
+        ciphers = [o for o in ops if by_id[o]["type"] == "cipher"]
+        x = next((o for o in ciphers if by_id[o].get("object") == obj), ciphers[0] if ciphers else None)
+        x_level = levels.get(x, r.max_level)
+        for y in ops:
+            if y == x:
+                continue
+            if by_id[y]["type"] == "cipher":
+                if levels.get(y, r.max_level) > x_level:
+                    extra += r.ciphertext(levels[y]) + r.n * r.q
+            elif x_level < r.max_level:
+                extra += r.plaintext()
         return out, transient + out + extra
 
     def outputs_copied(self):

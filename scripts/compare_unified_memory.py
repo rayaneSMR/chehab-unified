@@ -10,6 +10,8 @@ A positive error is an overestimate (safe), a negative one an underestimate.
 
 Lattigo sets: predictions.csv + measurements.csv (peak_ram_MB). HEonGPU sets: programs.csv +
 measurements.csv (exact_peak_gpu_MB, or peak_gpu_MB, the sampled one, with --sampled).
+--repredict recomputes each prediction with the current model from <set>/<index>/program.json, kept
+by the measurement jobs, instead of the prediction written before the run.
 """
 
 from __future__ import annotations
@@ -21,7 +23,20 @@ from collections import defaultdict
 from pathlib import Path
 
 
-def pairs(d: Path, sampled: bool) -> list[dict]:
+def repredict(d: Path, index: str, backend: str) -> tuple[float, str] | None:
+    """(MB, term of the peak) of the program kept in d/index by the current model, or None."""
+    import json
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "RL" / "fhe_rl"))
+    from unified_memory import MB, PROFILES, peak_memory
+    f = d / index / "program.json"
+    if not f.exists():
+        return None
+    peak = peak_memory(json.loads(f.read_text()), PROFILES[backend]())
+    return peak.total / MB, str(peak.at_term or "")
+
+
+def pairs(d: Path, sampled: bool, new_model: bool = False) -> list[dict]:
     lattigo = (d / "predictions.csv").exists()
     rows = {r["index"]: r for r in csv.DictReader(open(d / ("predictions.csv" if lattigo else "programs.csv")))}
     column = "peak_ram_MB" if lattigo else ("peak_gpu_MB" if sampled else "exact_peak_gpu_MB")
@@ -33,9 +48,15 @@ def pairs(d: Path, sampled: bool) -> list[dict]:
     for i, r in rows.items():
         if not r.get("unified_MB") or i not in runs:
             continue
-        pred, meas = float(r["unified_MB"]), max(runs[i])
+        pred, at = float(r["unified_MB"]), r["unified_at_term"]
+        if new_model:
+            again = repredict(d, i, "lattigo" if lattigo else "heongpu")
+            if again is None:
+                continue
+            pred, at = again
+        meas = max(runs[i])
         out.append(dict(name=r["name"], params=(r["log_n"], r["q"], r["p"]), pred=pred, meas=meas,
-                        err=pred / meas - 1, spread=(max(runs[i]) - min(runs[i])) / meas, at=r["unified_at_term"]))
+                        err=pred / meas - 1, spread=(max(runs[i]) - min(runs[i])) / meas, at=at))
     return out
 
 
@@ -51,10 +72,12 @@ def main():
     parser.add_argument("sets", nargs="+")
     parser.add_argument("--sampled", action="store_true", help="HEonGPU: the sampled peak instead of the exact one")
     parser.add_argument("--worst", type=int, default=10)
+    parser.add_argument("--repredict", action="store_true",
+                        help="recompute the predictions with the current model from <set>/<index>/program.json")
     args = parser.parse_args()
     for s in args.sets:
         d = Path(s)
-        p = pairs(d, args.sampled)
+        p = pairs(d, args.sampled, args.repredict)
         if not p:
             print(f"== {d}: no measured program")
             continue
