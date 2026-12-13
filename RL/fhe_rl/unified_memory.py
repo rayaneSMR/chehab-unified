@@ -191,6 +191,12 @@ class Profile:
         """
         raise NotImplementedError
 
+    def setup_transient(self, program: dict, r: Ring) -> int:
+        """Words the setup holds only while it builds its objects, before any input is encrypted.
+        Freed afterwards: a process that keeps their pages (Go) reuses them for what comes next, so
+        they count only at the setup's own peak."""
+        return 0
+
     def input_encryption(self, r: Ring) -> int | None:
         """Words the encryption of the last input adds on top of the setup and the other inputs,
         before any plaintext is encoded (None: not a peak candidate of this library's model)."""
@@ -213,7 +219,8 @@ class Lattigo(Profile):
     lazy = ("evaluator_buffers", "hoisting_buffer", "bootstrap_buffers")
 
     # The evaluator's work buffers (Lattigo v5.0.7): rlwe.NewEvaluatorBuffers allocates BuffCt
-    # (3 Q polynomials), BuffQP (6 QP), BuffInvNTT (Q), BuffDecompQP (digits x QP) and BuffBitDecomp
+    # (3 Q polynomials), BuffQP (6 QP), BuffInvNTT (Q), BuffDecompQP (one QP polynomial per Q prime:
+    # BaseRNSDecompositionVectorSize(MaxLevelQ, 0), the decomposition with one P prime) and BuffBitDecomp
     # (N words); hefloat's evaluatorBuffers buffQ (3 Q); the evaluator's BasisExtender buffQ (Q) and
     # buffP (P). Go takes its memory from the OS zeroed, so they hold no RSS until an operation
     # writes them: MulRelin, Rotate (and the RotateNew of SumVec), AutomorphismHoisted, Rescale and
@@ -222,11 +229,20 @@ class Lattigo(Profile):
     # manager, not on Lattigo: with transparent huge pages a write makes its whole 2 MB page
     # resident, and Go may place a buffer on pages that freed setup temporaries keep resident. The
     # model counts all of them from the first key switch, an upper bound on what the writes bring
-    # in, and only buffQ[0] for a rescale or a product by a plaintext before it.
+    # in, and only buffQ[0] for a rescale or a product by a plaintext before it. Of BuffDecompQP, a
+    # key switch writes only BuffDecompQP[0] (gadgetProductMultiplePLazy); the rest is written only
+    # by a full decomposition (DecomposeNTT, InnerSum, the bootstrap's ModUp), which the circuits
+    # never run outside a bootstrap: it is left out of the circuit's evaluator.
     @staticmethod
     def evaluator_buffers(r: Ring) -> int:
+        """All of the evaluator's buffers, as allocated."""
         qp = r.q + r.p
-        return r.n * (3 * r.q + 6 * qp + r.q + math.ceil(r.q / r.p) * qp + 1 + 3 * r.q + qp)
+        return r.n * (3 * r.q + 6 * qp + r.q + r.q * qp + 1 + 3 * r.q + qp)
+
+    @classmethod
+    def unused_decomposition(cls, r: Ring) -> int:
+        """BuffDecompQP[1:], which only a full decomposition writes."""
+        return (r.q - 1) * r.poly(r.q + r.p)
 
     @staticmethod
     def bootstrapper(program: dict) -> dict[str, int]:
@@ -237,17 +253,86 @@ class Lattigo(Profile):
         rb = Ring(b["log_n"], b["q_count"], b["p_count"])
         n_keys = b["galois_keys"] + b["relin_keys"] + b["ring_switch_keys"]
         return {
-            # GenEvaluationKeys: each key 2 * digits * (Q+P) * N; the two encapsulation keys only
-            # span Q[:1] and P[:1] (one digit, two primes).
-            "bootstrap_keys": n_keys * 2 * b["digits"] * rb.poly(rb.q + rb.p) + b["encapsulation_keys"] * 2 * rb.poly(2),
+            # GenEvaluationKeys: each key 2 * digits * (Q+P) * N, the two encapsulation keys
+            # (dense-to-sparse and sparse-to-dense secret) included: they span all of Q and P.
+            "bootstrap_keys": (n_keys + b["encapsulation_keys"]) * 2 * b["digits"] * rb.poly(rb.q + rb.p),
             # NewDFTMatrixFromLiteral: one QP plaintext per vector, at the level of its matrix.
             "bootstrap_matrices": sum(m["vectors"] * rb.poly(m["level"] + 1 + rb.p) for m in b["matrices"]),
-            # hefloat.NewEvaluator on the bootstrapping parameters: written by the first bootstrap.
+            # hefloat.NewEvaluator on the bootstrapping parameters: written by the first bootstrap,
+            # all of it (ModUp's sparse-to-dense key switch writes every BuffDecompQP polynomial).
             "bootstrap_buffers": Lattigo.evaluator_buffers(rb),
-            # The matrices' values as Lattigo generates them before encoding (big-number complex
-            # diagonals), measured by btpcounts: freed after setup, but their pages stay in the RSS.
-            "bootstrap_dft_generation": b["dft_generation_bytes"] // WORD,
+            # bootstrapping.NewParametersFromLiteral: the ring tables of the bootstrapping modulus
+            # (ring.NewSubRing, N words forward and N backward per prime of Q and P).
+            "bootstrap_rings": 2 * rb.n * (rb.q + rb.p),
+            # bootstrapping.NewEvaluator -> hefloat.NewEvaluator: an N-entry automorphism table per
+            # Galois key, and its encoder's FFT roots (2N + 1 complex128) and rotGroup (N/2 ints);
+            # initialize's encoder, which encodes the matrices: the same, plus buffCmplx (N/2
+            # complex128) and buff (a Q polynomial). The key generator of GenEvaluationKeys is
+            # freed before the matrices are generated, which reuse its pages.
+            "bootstrap_evaluator": b["galois_keys"] * rb.n + 2 * (2 * (2 * rb.n + 1) + rb.n // 2)
+                                   + rb.n + rb.poly(rb.q),
         }
+
+    @staticmethod
+    def power_basis(degree: int) -> int:
+        """Ciphertexts in the power basis of he.EvaluatePolynomial for a polynomial of this degree:
+        the powers of two up to 2^(logDegree-1) (GenPower), the baby powers below 2^logSplit
+        (bignum.OptimalSplit) and every power SplitDegree needs to build them. Parity is not used
+        (an upper bound for odd or even polynomials)."""
+        if degree < 1:
+            return 0
+        log_degree = degree.bit_length()
+        log_split = log_degree >> 1
+        a = (1 << log_split) + (1 << (log_degree - log_split)) + log_degree - log_split - 3
+        b = (1 << (log_split + 1)) + (1 << (log_degree - log_split - 1)) + log_degree - log_split - 4
+        if a > b:
+            log_split += 1
+        powers: set[int] = set()
+
+        def gen(n: int) -> None:
+            if n in powers:
+                return
+            powers.add(n)
+            if n == 1:
+                return
+            if n & (n - 1) == 0:
+                x = y = n // 2
+            else:
+                k = (n - 1).bit_length() - 1
+                x, y = (1 << k) - 1, n + 1 - (1 << k)
+            gen(x)
+            gen(y)
+
+        gen(1 << (log_degree - 1))
+        for i in range((1 << log_split) - 1, 2, -1):
+            gen(i)
+        # EvaluatePatersonStockmeyerPolynomialVector: a result and a temporary per split level.
+        return len(powers) + 2 * (log_degree - log_split) + 1
+
+    @classmethod
+    def bootstrap_work(cls, program: dict) -> int:
+        """Words the ciphertexts inside one Bootstrap hold at most, its output aside (Lattigo
+        v5.0.7, bootstrapping.Evaluator.bootstrap): the largest of its three phases."""
+        b = bootstrap_counts(program)
+        rb = Ring(b["log_n"], b["q_count"], b["p_count"])
+        top = rb.ciphertext(rb.max_level)  # ModUp's output, at the top of the bootstrapping modulus
+        parts = 2 if b["imag_part"] else 1
+
+        def baby_steps(dft: str) -> int:
+            # GetPreRotatedCiphertextForDiagonalMatrixMultiplication: one QP ciphertext per baby step
+            # (NewElementExtended), kept for its matrix only.
+            return max(m["baby_steps"] * 2 * rb.poly(m["level"] + 1 + rb.p) for m in b["matrices"] if m["dft"] == dft)
+
+        # CoeffsToSlotsNew: ModUp's output, zV (CopyNew), ctReal and ctImag, and a matrix's baby steps.
+        cts = 2 * top + parts * rb.ciphertext(b["cts_level_start"]) + baby_steps("cts")
+        # EvalMod (Mod1Evaluator.EvaluateNew), part after part: the parts, the first part's result,
+        # and the power basis of the polynomials, at the level EvalMod starts at.
+        m = b["mod1"]
+        basis = max(cls.power_basis(m["degree"]), cls.power_basis(m["inv_degree"]))
+        mod1 = (2 * parts - 1 + basis) * rb.ciphertext(m["level_start"])
+        # SlotsToCoeffsNew: EvalMod's results and a matrix's baby steps (the output is the result).
+        stc = parts * rb.ciphertext(b["stc_level_start"]) + baby_steps("stc")
+        return max(cts, mod1, stc)
 
     # The Go runtime: the RSS of the process before any Lattigo object (5.62 MB, the start probe
     # of every program, within 0.3 MB) plus what creating the parameters leaves beyond their ring
@@ -278,9 +363,15 @@ class Lattigo(Profile):
         encryption = 3 * r.n * q
         return rings + 2 * encryptor + encoders + decryptor + encryption
 
+    def setup_transient(self, program, r):
+        # The DFT matrices' values as Lattigo generates them before encoding them (big-number complex
+        # diagonals, GenMatrices), measured by btpcounts: freed once the bootstrapper is built.
+        return bootstrap_counts(program)["dft_generation_bytes"] // WORD if has_bootstrap(program) else 0
+
     def __init__(self, baseline_bytes: dict | None = None):
         # Optional {(log_n, q, p, ring_type): bytes} measured for a parameter set, replacing the baseline.
         self.baseline_bytes = baseline_bytes or {}
+        self._bootstrap_work = 0  # words inside one Bootstrap, set by setup()
 
     # gen_func_lattigo emits MulRelin + Rescale for cipher x cipher products and squares, and an
     # explicit rescale / mod_switch term otherwise.
@@ -295,6 +386,7 @@ class Lattigo(Profile):
         key = r.switching_key(self.digits(r))  # rlwe.NewGadgetCiphertext: dnum x 2 QP polynomials
         qp = r.poly(r.q + r.p)
         bootstrapper = self.bootstrapper(program) if has_bootstrap(program) else {}
+        self._bootstrap_work = self.bootstrap_work(program) if bootstrapper else 0
         return bootstrapper | {
             "secret_public_key": 3 * qp,  # GenSecretKeyNew: 1 QP polynomial, GenPublicKeyNew: 2
             "relin_key": key,
@@ -314,7 +406,8 @@ class Lattigo(Profile):
         # plaintext write only hefloat's buffQ[0], one Q polynomial.
         buff_q0 = r.poly(r.q)
         if op in ("rotate", "SumVec", "square") or is_cipher_mul(term, by_id):
-            written["evaluator_buffers"] = {"buffQ0": buff_q0, "others": self.evaluator_buffers(r) - buff_q0}
+            written["evaluator_buffers"] = {
+                "buffQ0": buff_q0, "others": self.evaluator_buffers(r) - buff_q0 - self.unused_decomposition(r)}
         elif op in ("mul", "rescale"):
             written["evaluator_buffers"] = {"buffQ0": buff_q0}
         if op == "rotate" and by_id[term["operands"][0]].get("hoisted"):
@@ -328,9 +421,9 @@ class Lattigo(Profile):
         old = buffer or 0
         if op == "bootstrap":
             # Bootstrap returns a new ciphertext allocated at MaxLevel + 3 (SlotsToCoeffs depth); the
-            # old one is dropped once it returns.
+            # old one is dropped once it returns. While it runs: its ciphertexts (bootstrap_work).
             new = r.ciphertext(r.max_level + 3)
-            return new, new
+            return new, new + self._bootstrap_work
         size = max(r.ciphertext(level), old)  # ring.Poly.Resize keeps the rows of the highest level
         transient = size - old
         if op in ("SumVec", "negate"):
@@ -549,6 +642,14 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         return c
 
     best = Peak(components(0), None)
+    built = profile.setup_transient(program, r)
+    if built:
+        # While the setup builds its objects: no input nor plaintext yet.
+        comps = components(built)
+        comps["plaintexts"] = 0
+        comps["input_ciphertexts"] = 0
+        if sum(comps.values()) > best.total:
+            best = Peak(comps, None)
     regions: dict[str, dict[str, int]] = {}  # high-water words of each written region
     encryption = profile.input_encryption(r)
     if encryption is not None and inputs:

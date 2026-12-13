@@ -42,6 +42,19 @@ type matrix struct {
 	DFT     string `json:"dft"`     // cts (CoeffsToSlots) or stc (SlotsToCoeffs)
 	Level   int    `json:"level"`   // level of its plaintexts: level+1 Q primes, plus all P primes
 	Vectors int    `json:"vectors"` // plaintext vectors stored (non-zero diagonals, after baby-step giant-step)
+	// Baby-step rotations of its input that the evaluation keeps at once (he.BSGSIndex, rotation 0
+	// excluded): GetPreRotatedCiphertextForDiagonalMatrixMultiplication allocates one QP ciphertext
+	// (NewElementExtended) per baby step, freed after the matrix.
+	BabySteps int `json:"baby_steps"`
+}
+
+// mod1 is what sizes EvalMod (hefloat.Mod1Evaluator): the polynomials it evaluates and the level it
+// starts at; their power bases are the ciphertexts it keeps.
+type mod1 struct {
+	LevelStart  int `json:"level_start"`
+	Degree      int `json:"degree"`
+	InvDegree   int `json:"inv_degree"`
+	DoubleAngle int `json:"double_angle"`
 }
 
 type counts struct {
@@ -54,6 +67,10 @@ type counts struct {
 	RingSwitch    int      `json:"ring_switch_keys"` // full-size keys between the residual and bootstrapping rings
 	Encapsulation int      `json:"encapsulation_keys"`
 	Matrices      []matrix `json:"matrices"`
+	CtsLevelStart int      `json:"cts_level_start"` // CoeffsToSlots outputs (ctReal, ctImag)
+	StcLevelStart int      `json:"stc_level_start"` // SlotsToCoeffs output
+	ImagPart      bool     `json:"imag_part"`       // CoeffsToSlotsNew allocates ctImag (all slots used)
+	Mod1          mod1     `json:"mod1"`
 	// Live heap of the DFT matrices' diagonals as Lattigo generates them before encoding them
 	// (GenMatrices: big-number complex values), both DFTs. The bootstrapper frees them once encoded,
 	// but the process keeps their pages (the RSS of the bootstrapped programs measured grows by both
@@ -117,12 +134,21 @@ func main() {
 		LogN: pb.LogN(), QCount: pb.QCount(), PCount: pb.PCount(),
 		Digits:     pb.BaseRNSDecompositionVectorSize(pb.MaxLevelQ(), pb.MaxLevelP()),
 		GaloisKeys: len(gal), RelinKeys: 1,
+		CtsLevelStart: btp.CoeffsToSlotsParameters.LevelStart,
+		StcLevelStart: btp.SlotsToCoeffsParameters.LevelStart,
+		ImagPart:      btp.CoeffsToSlotsParameters.LogSlots == pb.LogMaxSlots(),
+		Mod1: mod1{
+			LevelStart:  btp.Mod1ParametersLiteral.LevelStart,
+			Degree:      btp.Mod1ParametersLiteral.Mod1Degree,
+			InvDegree:   btp.Mod1ParametersLiteral.Mod1InvDegree,
+			DoubleAngle: btp.Mod1ParametersLiteral.DoubleAngle,
+		},
 	}
 	if params.N() != pb.N() || params.RingType() != pb.RingType() {
 		c.RingSwitch = 2
 	}
 	if btp.EphemeralSecretWeight != 0 {
-		c.Encapsulation = 2 // DenseToSparse and SparseToDense, on Q[:1] and P[:1] only
+		c.Encapsulation = 2 // DenseToSparse and SparseToDense, full-size keys over all of Q and P
 	}
 
 	// The DFT matrices as hefloat.NewDFTMatrixFromLiteral allocates them (NewLinearTransformation).
@@ -142,16 +168,21 @@ func main() {
 		for i := range d.lit.Levels {
 			for j := 0; j < d.lit.Levels[i]; j++ {
 				list := diags[idx].DiagonalsIndexList()
-				n := len(list)
+				n, baby := len(list), 0
 				if d.lit.LogBSGSRatio >= 0 {
 					n1 := he.FindBestBSGSRatio(list, cols, d.lit.LogBSGSRatio)
-					index, _, _ := he.BSGSIndex(list, cols, n1)
+					index, _, rotN2 := he.BSGSIndex(list, cols, n1)
 					n = 0
 					for _, v := range index {
 						n += len(v)
 					}
+					for _, r := range rotN2 {
+						if r != 0 {
+							baby++
+						}
+					}
 				}
-				c.Matrices = append(c.Matrices, matrix{DFT: d.name, Level: level, Vectors: n})
+				c.Matrices = append(c.Matrices, matrix{DFT: d.name, Level: level, Vectors: n, BabySteps: baby})
 				idx++
 			}
 			level -= pb.LevelsConsumedPerRescaling()
