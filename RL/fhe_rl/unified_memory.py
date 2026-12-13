@@ -25,13 +25,13 @@ The model has three parts.
      * when memory counts: once allocated (a GPU memory pool counts allocations) or once written
        (the RSS of a CPU process only counts pages that were written);
      * a fixed baseline (runtime, context tables).
-   Only what has no formula is measured, and fitted as a formula in N, Q and P: for Lattigo the
-   setup's RSS beyond its keys and ciphertexts, and the part of the evaluator's work buffers that
-   key switching writes. Lattigo's bootstrapper is sized by the same formulas, with counts (keys,
-   matrix vectors, the bootstrapping modulus) that Lattigo itself reports (bootstrap_counts).
+   Every term is a formula from the library's source, with the function it comes from; nothing is
+   fitted. The one measured value is Lattigo's Go runtime (Lattigo.GO_RUNTIME). Lattigo's
+   bootstrapper is sized by the same formulas, with counts (keys, matrix vectors and baby steps,
+   the bootstrapping modulus, EvalMod's degree) that Lattigo itself reports (bootstrap_counts).
 
-The generated programs run with the garbage collector forced (GOGC=1, see gen_func_lattigo.cpp),
-so no garbage is modelled: freed memory is reused at once, as in a GPU memory pool.
+The generated Lattigo programs run with the garbage collector forced (GOGC=1, see
+gen_func_lattigo.cpp), so no garbage is modelled. See RL/PEAK_MEMORY_ESTIMATOR.md.
 """
 
 from __future__ import annotations

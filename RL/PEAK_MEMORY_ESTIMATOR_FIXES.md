@@ -1,0 +1,80 @@
+# Peak-memory estimator: fixes and issues
+
+This is the record of what was wrong, how it was found, and what changed. The estimator itself is described in `RL/PEAK_MEMORY_ESTIMATOR.md`. Commits are on branch `unified-ram-film`.
+
+## 1. HEonGPU model
+
+Before these fixes, the model under-predicted: bench median −5.0%, worst −31.6%; train worst −44.7%. After them, the medians are 0.0% on both sets, with the worst at −8.7% (bench) and −5.3% (train).
+
+| # | Problem | How it was found | Fix | Commit |
+|---|---|---|---|---|
+| 1 | Ciphertexts were freed after their last use, but the generated code declares them as locals of the circuit function, freed only when it returns | reading `gen_func_heongpu`; the largest misses were long programs | `frees_after_last_use = False`: all buffers live to the end | `3692c5ca` |
+| 2 | The context's NTT/INTT tables and the encoder, encryptor and decryptor objects were missing | GPU pool probes after each setup step | context 2N per prime of Q and P; encoder FFT tables 2.25N; device copies of pk and sk | `b67f3ef0`, `0ecd229f` |
+| 3 | Several operation temporaries were wrong | pool probes around each operation (24 probe programs) | `negate` allocates a new output; `add_plain`/`sub_plain` work in place; `at_same_level` copies the operand that is above; relinearise and rescale temporaries from `relinearize`/`rescale_inplace` | `b67f3ef0` |
+| 4 | The peak of small programs is during input encryption, which the model did not consider | probes: setup + inputs matched to the byte except during encryption | `input_encryption`: NQ + 2 ciphertexts + 5N(Q+P) (`encrypt_ckks`'s `gpu_space`) | `0ecd229f` |
+
+## 2. Lattigo model
+
+Before these fixes, Lattigo had two fitted terms: a setup overhead and the written part of the evaluator buffers. With them, the medians were −3.3% (bench) and −4.2% (train), with worst cases near −12%. The user's rule was formulas only, no fitting.
+
+| # | Problem | How it was found | Fix | Commit |
+|---|---|---|---|---|
+| 5 | Fitted `WRITTEN_BUFFERS` (evaluator buffers) | rule: no fitting | buffers derived from `rlwe.NewEvaluatorBuffers` and the hefloat buffers. Written rows alone gave −6%/−10%; RSS falls between "written" and "allocated" (2 MB huge pages, Go page reuse); **ceiling chosen**: counted whole once a key switch writes them | `a8955f93` |
+| 6 | The ceiling also counted all buffers for a plaintext product or a rescale (+28% outliers) | per-term probes: a plaintext product adds no RSS | a rescale or plaintext product counts only `buffQ[0]` | `a8955f93` |
+| 7 | Fitted `SETUP_OVERHEAD` | rule: no fitting | sum of the source objects: ring tables, two encryptors, **two encoders** (`ckks.NewEvaluator` builds its own), decryptor, encryption leftovers, plus the Go runtime constant 10.14 MB from the start/params probes | `a8955f93` |
+| 8 | `BuffDecompQP` sized ⌈Q/P⌉ QP polynomials; Lattigo allocates **Q** of them (`BaseRNSDecompositionVectorSize(MaxLevelQ, 0)`) | a Go probe at N = 2^14 measured the buffers at 150.2 MB, exactly the Q-sized formula | Q QP polynomials; the circuit's key switches write only `BuffDecompQP[0]`, so the rest counts only for the bootstrapper (whose ModUp writes all of it) | `52b8eea0` |
+| 9 | The two encapsulation keys (dense-to-sparse, sparse-to-dense) were sized on one Q and one P prime; they are **full-size keys** (56 MB each at N = 2^14) | a Go probe printing every bootstrapping key's size | counted like the other bootstrapping keys; `btpcounts` comment corrected | `52b8eea0` |
+| 10 | The bootstrapper's own setup objects and the memory inside a bootstrap were missing | reading `bootstrapping.NewEvaluator` and `bootstrap()` | rings, automorphism tables, encoders of the bootstrapping parameters; the largest phase of CoeffsToSlots / EvalMod / SlotsToCoeffs (baby-step ciphertexts, power basis from `OptimalSplit`/`SplitDegree`); `btpcounts` now reports baby steps, DFT start levels, imaginary part and EvalMod degree | `52b8eea0` |
+| 11 | The freed DFT generation values were added to the circuit peak, counting pages twice | probes: a bootstrap's temporaries and the inputs land on those freed pages | counted only at the setup peak (`setup_transient`) | `52b8eea0` |
+| 12 | Counts files written by the old `btpcounts` lacked the new fields (crash on the ResNets) | `KeyError: 'imag_part'` on the cluster | a counts file missing a field is regenerated | `e693db80` |
+
+Effect on Lattigo:
+
+| | Old fitted model | Now |
+|---|---|---|
+| bench median | −3.3% | +0.8% |
+| train median | −4.2% | +0.1% |
+| N = 2^16 bootstrap programs | | −0.4% |
+| cryptonets / full_dnn | −2.2% | inside the measured ranges |
+| ResNets (SiLU) | | −1.2% |
+
+## 3. What was tried and rejected
+
+| Idea | Why it was rejected |
+|---|---|
+| Fitted setup and buffer constants (previous Lattigo model) | overfits one library version; replaced by source formulas |
+| A GC simulator for Lattigo | replaced by forcing the GC (GOGC=1) in the generated programs (supervisor, 2026-12-08) |
+| Counting only the rows a key switch writes (floor) | under-predicts small programs by 5–6 MB |
+| Rounding written regions up to 2 MB huge pages | depends on Go's address layout, which can change between Go versions |
+| Go GC headroom (heap goal = live × 1.01 at GOGC=1) | rejected by the user: models Go's runtime, not the library |
+| Counting the freed DFT generation pages at the circuit peak | +0.9 to +1.3% on the ResNets but +8% on the small N = 2^16 bootstrap programs; the current choice (−1.2% on the ResNets) was kept |
+| Conformal safety margin | not wanted: MB-level errors are acceptable |
+
+## 4. Network parameter issues
+
+| # | Issue | Status |
+|---|---|---|
+| 13 | conv2d, cryptonets and full_dnn used N = 2^9: HEonGPU's minimum is 2^12 ("Poly modulus degree is not supported"), and it is not 128-bit secure | N raised to the smallest secure one: conv2d 2^13, cryptonets and full_dnn 2^14 (`6bc1d5d5`) |
+| 14 | HEonGPU rejects primes below 30 bits; the networks use 26 and 29-bit primes ("invalid modulus bit size") | open: waiting on the owner of `dnn_tensor_benchmarks.cpp` |
+| 15 | lola and mlp fail HEonGPU's security check: the generator raises P primes to 50 bits (`std::max(50, log_p)`), giving 259 bits > 218 at N = 2^13 | open, same owner; Orion's configs were checked as a reference (no N = 2^9; lola N 2^13; mlp N 2^13 standard ring) |
+| 16 | SiLU ResNets reached the bootstrap with an invalid scale | SiLU approximation built from ciphertext operations only (`e958de94`) |
+| 17 | resnet50_relu was killed at 105 GB (exit 137); resnet50_silu failed (exit 2) | rerun on a 1 TB node (job 19867791) waiting on the group memory quota (`AssocGrpMemLimit`) |
+| 18 | alexnet: the model predicts about 1.1 TB | never run |
+
+## 5. Infrastructure issues
+
+| # | Issue | Fix |
+|---|---|---|
+| 19 | Measurement jobs starting together on several nodes built the compiler at the same time and corrupted `libfheco.a`; `flock` does not lock across nodes on /scratch | a lock built on `mkdir` (atomic across nodes; a lock older than 2 h is taken over), in `scripts/memory_states.sh` (`d0ec4050`) |
+| 20 | Thousands of per-expression work files were tracked in git | untracked and ignored (`4539a0ac`, `077d7034`). Side effect: the pull deleted the cluster's Lattigo per-expression folders, so `rss_probes.csv` was pushed empty. The data was recovered from git history (commit `59d902ab`) for the analysis |
+| 21 | Probe tags like `term 123` contain a space; the parser read `term` only | regex `^PROBE (.+) (\d+)$` |
+| 22 | `add_lattigo_probes.py` used a Python 3.12 f-string; batch jobs run an older Python | rewritten for older versions (`4268f235`) |
+| 23 | Go is not on the login node's PATH; `btpcounts` runs out of memory on a login node | add `/share/apps/NYUAD5/go/1.25.4/bin` to PATH; run on a compute node (`srun --mem=16G`) |
+| 24 | The cluster's old git: `pull --autostash` needs `--rebase`; the Windows mount loses the exec bit | `git pull --rebase --autostash`; `git -c core.fileMode=false` locally |
+
+## 6. Open items
+
+1. Re-predict lenet, mlp, lola, resnet20_relu and resnet34_relu with the current model; their measurements exist (see the estimator document, section 7.3).
+2. resnet50 on Lattigo (job 19867791).
+3. HEonGPU network parameters (items 14 and 15), then the HEonGPU network measurements.
+4. The memory budgets of the ε-constraint method, parked until the estimator was final.
