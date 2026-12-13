@@ -175,9 +175,11 @@ class Profile:
         """Objects alive during the whole circuit, created before it (keys, evaluator buffers)."""
         raise NotImplementedError
 
-    def written_by(self, term: dict, by_id: dict) -> set[str]:
-        """Setup objects (by name) the operation writes for the first time ("written" residency)."""
-        return set()
+    def written_by(self, term: dict, by_id: dict, r: Ring, levels: dict) -> dict[str, dict[str, int | None]]:
+        """Parts of setup objects the operation writes ("written" residency): {object: {region:
+        words written, or None for the whole object}}. An object holds the largest write of each
+        of its regions so far."""
+        return {}
 
     def operation(self, term: dict, by_id: dict, r: Ring, level: int, levels: dict, buffer: int | None,
                   sizes: dict) -> tuple[int, int]:
@@ -199,7 +201,7 @@ class Profile:
         return False
 
     def baseline(self, program: dict, r: Ring) -> int:
-        """Bytes of the runtime and context: measured, not derived."""
+        """Bytes of the runtime and of the setup objects that are not keys."""
         return 0
 
 
@@ -210,19 +212,21 @@ class Lattigo(Profile):
     residency = "written"
     lazy = ("evaluator_buffers", "hoisting_buffer", "bootstrap_buffers")
 
-    # The evaluator's work buffers (rlwe.NewEvaluatorBuffers + ckks evaluatorBuffers: a degree-2
-    # ciphertext, 6 QP polynomials, a decomposition buffer of Q QP polynomials, 4 Q polynomials) are
-    # allocated with the evaluator but hold no RSS until written, and the first key switch writes
-    # only part of them. What it adds was measured instead (RSS probes before and after the first
-    # product or rotation of 462 programs, N = 2^14 and 2^15, Q = 4..14, P = 2, its output
-    # ciphertext taken out) and fitted as a + 8N(bQ + c) bytes: within 3.3 MB of every program,
-    # RSS growing by 2 MB steps.
-    WRITTEN_BUFFERS = (3.325 * MB, 5.3408, 18.3881)
-
-    @classmethod
-    def evaluator_buffers(cls, r: Ring) -> int:
-        a, b, c = cls.WRITTEN_BUFFERS
-        return int(a / WORD + r.n * (b * r.q + c))
+    # The evaluator's work buffers (Lattigo v5.0.7): rlwe.NewEvaluatorBuffers allocates BuffCt
+    # (3 Q polynomials), BuffQP (6 QP), BuffInvNTT (Q), BuffDecompQP (digits x QP) and BuffBitDecomp
+    # (N words); hefloat's evaluatorBuffers buffQ (3 Q); the evaluator's BasisExtender buffQ (Q) and
+    # buffP (P). Go takes its memory from the OS zeroed, so they hold no RSS until an operation
+    # writes them: MulRelin, Rotate (and the RotateNew of SumVec), AutomorphismHoisted, Rescale and
+    # Mul by a plaintext each write part of them (8L + 4P, 5L + 4P, 3L + 3P, L and L rows of N
+    # words at L primes). How much RSS those writes bring in depends on the OS and on Go's memory
+    # manager, not on Lattigo: with transparent huge pages a write makes its whole 2 MB page
+    # resident, and Go may place a buffer on pages that freed setup temporaries keep resident. The
+    # model counts all of them from the first key switch, an upper bound on what the writes bring
+    # in, and only buffQ[0] for a rescale or a product by a plaintext before it.
+    @staticmethod
+    def evaluator_buffers(r: Ring) -> int:
+        qp = r.q + r.p
+        return r.n * (3 * r.q + 6 * qp + r.q + math.ceil(r.q / r.p) * qp + 1 + 3 * r.q + qp)
 
     @staticmethod
     def bootstrapper(program: dict) -> dict[str, int]:
@@ -245,15 +249,37 @@ class Lattigo(Profile):
             "bootstrap_dft_generation": b["dft_generation_bytes"] // WORD,
         }
 
-    # The setup's RSS beyond the formulas of its keys, ciphertexts and plaintexts: Go runtime, the
-    # parameters' ring tables, the work buffers of the key generator and of the encryptor, the
-    # encoder and decryptor. Measured (RSS probes after each setup step of 462 programs, N = 2^14
-    # and 2^15, Q = 4..14, P = 2, GOGC=1) and fitted as a + 8N(bQ + c) bytes: median miss 1 MB,
-    # 95% within 5.6 MB. P is 2 in every program measured, so its share is inside c.
-    SETUP_OVERHEAD = (6.18 * MB, 10.663, 75.528)
+    # The Go runtime: the RSS of the process before any Lattigo object (5.62 MB, the start probe
+    # of every program, within 0.3 MB) plus what creating the parameters leaves beyond their ring
+    # tables (the prime search and its big-number factorisations, freed but kept resident by Go:
+    # median 4.5 MB, 2.7..7.4 MB from the 10th to the 90th percentile). A platform constant, the
+    # median of the probes of 466 programs, not a fit to the peaks; its spread is the model's
+    # stated error on the setup.
+    GO_RUNTIME = 10.14 * MB
+
+    @staticmethod
+    def setup_objects(r: Ring, ring_type: str) -> int:
+        """Words the setup writes outside the keys (Lattigo v5.0.7), each object counted whole."""
+        q, p = r.q, r.p
+        nth_root = (4 if ring_type == "conjugate_invariant" else 2) * r.n  # ring.NewRingFromType
+        # ring.NewSubRing: RootsForward and RootsBackward, NthRoot/2 words each, per prime of Q and P.
+        rings = nth_root * (q + p)
+        # rlwe.newEncryptor (NewKeyGenerator holds one, NewEncryptor another): encryptorBuffers
+        # buffQ (2 Q), buffP (3 P), buffQP (1 QP), and a BasisExtender buffQ (Q) and buffP (P).
+        encryptor = r.n * (2 * q + 3 * p + (q + p) + (q + p))
+        # ckks.NewEncoder (main's encoder, and another inside ckks.NewEvaluator): the FFT roots,
+        # NthRoot + 1 complex128, and rotGroup, NthRoot/4 ints, written when built; main's encoder
+        # also writes buffCmplx (NthRoot/4 complex128) and buff (a Q polynomial) when it encodes.
+        roots = 2 * (nth_root + 1) + nth_root // 4
+        encoders = 2 * roots + nth_root // 2 + r.n * q
+        decryptor = r.n * q  # rlwe.NewDecryptor: buff, a Q polynomial
+        # The encryptions of the generated main free each plaintext and ciphertext they are done
+        # with (the timing loop's ones as garbage); Go keeps the pages: a plaintext and a ciphertext.
+        encryption = 3 * r.n * q
+        return rings + 2 * encryptor + encoders + decryptor + encryption
 
     def __init__(self, baseline_bytes: dict | None = None):
-        # Optional {(log_n, q, p, ring_type): bytes} measured for a parameter set, replacing the fit.
+        # Optional {(log_n, q, p, ring_type): bytes} measured for a parameter set, replacing the baseline.
         self.baseline_bytes = baseline_bytes or {}
 
     # gen_func_lattigo emits MulRelin + Rescale for cipher x cipher products and squares, and an
@@ -274,21 +300,27 @@ class Lattigo(Profile):
             "relin_key": key,
             "galois_keys": n_keys * key,
             "automorphism_index": n_keys * r.n,  # rlwe.NewEvaluator: an N-entry table per Galois key
-            # Only key switching and products write them: until then they hold no page of RSS.
+            # Counted once an operation writes them (written_by).
             "evaluator_buffers": self.evaluator_buffers(r),
             # Hoisted rotations of an input rotated several times share one decomposition buffer
             # (BaseRNSDecompositionVectorSize: Q QP polynomials), allocated in the generated function.
             "hoisting_buffer": r.q * qp if any(t.get("hoisted") for t in program["terms"]) else 0,
         }
 
-    def written_by(self, term, by_id):
-        written = set()
-        if term["op"] in ("rotate", "SumVec", "square") or is_cipher_mul(term, by_id):
-            written.add("evaluator_buffers")
-        if term["op"] == "rotate" and by_id[term["operands"][0]].get("hoisted"):
-            written.add("hoisting_buffer")
-        if term["op"] == "bootstrap":
-            written.add("bootstrap_buffers")
+    def written_by(self, term, by_id, r, levels):
+        op = term["op"]
+        written = {}
+        # A key switch writes into most of the buffers: count them all. Rescale and Mul by a
+        # plaintext write only hefloat's buffQ[0], one Q polynomial.
+        buff_q0 = r.poly(r.q)
+        if op in ("rotate", "SumVec", "square") or is_cipher_mul(term, by_id):
+            written["evaluator_buffers"] = {"buffQ0": buff_q0, "others": self.evaluator_buffers(r) - buff_q0}
+        elif op in ("mul", "rescale"):
+            written["evaluator_buffers"] = {"buffQ0": buff_q0}
+        if op == "rotate" and by_id[term["operands"][0]].get("hoisted"):
+            written["hoisting_buffer"] = {"all": None}  # DecomposeNTT writes all of it
+        if op == "bootstrap":
+            written["bootstrap_buffers"] = {"all": None}
         return written
 
     def operation(self, term, by_id, r, level, levels, buffer, sizes):
@@ -309,8 +341,7 @@ class Lattigo(Profile):
         key = (r.log_n, r.q, r.p, program["params"]["ring_type"])
         if key in self.baseline_bytes:
             return self.baseline_bytes[key]
-        a, b, c = self.SETUP_OVERHEAD
-        return int(a + WORD * r.n * (b * r.q + c))
+        return int(self.GO_RUNTIME) + WORD * self.setup_objects(r, program["params"]["ring_type"])
 
 
 class HEonGPU(Profile):
@@ -518,6 +549,7 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         return c
 
     best = Peak(components(0), None)
+    regions: dict[str, dict[str, int]] = {}  # high-water words of each written region
     encryption = profile.input_encryption(r)
     if encryption is not None and inputs:
         # While the last input is encrypted: the setup, the other inputs, no plaintext yet.
@@ -527,7 +559,12 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         if sum(comps.values()) > best.total:
             best = Peak(comps, None)
     for i, t in enumerate(ops):
-        pending -= profile.written_by(t, by_id)
+        for name, parts in profile.written_by(t, by_id, r, level).items():
+            pending.discard(name)
+            high = regions.setdefault(name, {})
+            for region, words in parts.items():
+                high[region] = max(high.get(region, 0), setup[name] if words is None else words)
+            fixed[name] = sum(high.values())
         obj = t["object"]
         size, transient = profile.operation(t, by_id, r, level[t["id"]], level, held.get(obj), term_size)
         comps = components(transient)  # the buffer still holds its old content
