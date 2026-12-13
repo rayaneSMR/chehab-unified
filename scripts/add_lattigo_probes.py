@@ -47,7 +47,8 @@ def patch(src: str) -> tuple[str, dict]:
             in_main = True
         for pat, tag in BEFORE:
             if in_main and tag not in done and re.match(pat, line):
-                out.append(f'{re.match(r"^\s*", line).group(0)}chehabProbe("{tag}")')
+                indent = re.match(r"^\s*", line).group(0)
+                out.append(f'{indent}chehabProbe("{tag}")')
                 done.add(tag)
         m = re.match(r"^(\s*)// term (\d+)", line)
         if m:
