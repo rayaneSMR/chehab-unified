@@ -100,6 +100,7 @@ def has_bootstrap(program: dict) -> bool:
 BOOTSTRAP_COUNTS_DIR = Path(__file__).resolve().parent / "bootstrap_counts"
 BTPCOUNTS_SRC = Path(__file__).resolve().parents[2] / "benchmarks" / "memory_costs"
 _bootstrap_counts: dict[str, dict] = {}
+BOOTSTRAP_COUNTS_FIELDS = {"cts_level_start", "stc_level_start", "imag_part", "mod1"}
 
 
 def bootstrap_counts(program: dict) -> dict:
@@ -110,7 +111,9 @@ def bootstrap_counts(program: dict) -> dict:
     if key in _bootstrap_counts:
         return _bootstrap_counts[key]
     path = BOOTSTRAP_COUNTS_DIR / f"{key}.json"
-    if not path.exists():
+    # A file written by an older btpcounts lacks the fields added since: generate it again.
+    stale = path.exists() and not BOOTSTRAP_COUNTS_FIELDS <= json.loads(path.read_text()).keys()
+    if not path.exists() or stale:
         import subprocess
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
