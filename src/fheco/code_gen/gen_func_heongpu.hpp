@@ -30,6 +30,11 @@ struct CtxtObjectInfo
 
 using TermsCtxtObjectsInfo = std::unordered_map<std::size_t, CtxtObjectInfo>;
 
+// Where to write the values of a CKKS program's constants, which the program then reads when it
+// runs, instead of compiling them in: a network's hundreds of thousands of values made nvcc take
+// hours. Empty (the default): the values are written into the program.
+void set_constants_file(const std::string &path);
+
 void gen_func_heongpu(
   const std::shared_ptr<ir::Func> &func, const std::unordered_set<int> &rotation_steps,
   std::ostream &cu_os, std::string_view func_name, int scheme,

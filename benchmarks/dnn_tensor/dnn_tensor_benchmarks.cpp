@@ -1,6 +1,7 @@
 #include "fheco/fheco.hpp"
 #include "fheco/ckks/ckks_params.hpp"
 #include "fheco/code_gen/program_export.hpp"
+#include "fheco/code_gen/gen_func_heongpu.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -561,6 +562,9 @@ int main(int argc, char **argv)
     output = "heongpu/generated_fhe.cu";
     ofstream generated(output);
     if (!generated) throw runtime_error("cannot create " + output);
+    // A network's constants are too many to compile into the program (nvcc took hours on a
+    // ResNet): their values go to a file the program reads when it runs.
+    code_gen::heongpu::set_constants_file("heongpu/generated_fhe_constants.bin");
 
     if (has_orion_ckks_params(benchmark))
     {

@@ -8,11 +8,14 @@
 #include "fheco/passes/prepare_code_gen.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -40,6 +43,73 @@ constexpr int ephemeral_secret_weight = 32;
 
 // Whether the program being generated bootstraps, set by gen_func_heongpu.
 bool bootstrapping = false;
+
+// set_constants_file; and, for the program being generated, the entry of each constant written to
+// that file (its non-scalar CKKS constants).
+string constants_file;
+unordered_map<size_t, size_t> constant_entry;
+
+// Writes the constants' values to constants_file: the count K, then K + 1 offsets (uint64) into the
+// (slot uint32, value double) pairs of their nonzero slots, then the slots, then the values. Sets
+// constant_entry. The program fills a slot vector from it with constant_values (emitted below).
+void write_constants_file(const ir::ConstTermsValues &constants)
+{
+  constant_entry.clear();
+  vector<uint64_t> start{0};
+  vector<uint32_t> slots;
+  vector<double> values;
+  for (const auto &[term, info] : constants)
+  {
+    if (info.is_scalar_)
+      continue;
+    constant_entry.emplace(term->id(), start.size() - 1);
+    for (size_t i = 0; i < info.val_.size(); ++i)
+      if (info.val_[i] != 0.0)
+      {
+        slots.push_back(static_cast<uint32_t>(i));
+        values.push_back(info.val_[i]);
+      }
+    start.push_back(slots.size());
+  }
+  ofstream f(constants_file, ios::binary);
+  if (!f)
+    throw runtime_error("cannot create " + constants_file);
+  uint64_t count = start.size() - 1;
+  f.write(reinterpret_cast<const char *>(&count), sizeof count);
+  f.write(reinterpret_cast<const char *>(start.data()), start.size() * sizeof(uint64_t));
+  f.write(reinterpret_cast<const char *>(slots.data()), slots.size() * sizeof(uint32_t));
+  f.write(reinterpret_cast<const char *>(values.data()), values.size() * sizeof(double));
+  if (!f)
+    throw runtime_error("cannot write " + constants_file);
+}
+
+// The program's reader of that file, by its absolute path.
+void gen_constant_values(ostream &os)
+{
+  const string path = filesystem::absolute(constants_file).string();
+  os << "// The values of the constants, written by CHEHAB to a file the program reads (compiling them in\n"
+        "// made nvcc take hours on a network): out[slot] = value for each nonzero slot of constant k.\n";
+  os << "void constant_values(std::size_t k, std::vector<double>& out) {\n";
+  os << "    static std::vector<std::uint64_t> start;\n";
+  os << "    static std::vector<std::uint32_t> slots;\n";
+  os << "    static std::vector<double> values;\n";
+  os << "    if (start.empty()) {\n";
+  os << "        const char* path = " << quoted(path) << ";\n";
+  os << "        std::ifstream f(path, std::ios::binary);\n";
+  os << "        std::uint64_t count = 0;\n";
+  os << "        f.read(reinterpret_cast<char*>(&count), sizeof count);\n";
+  os << "        start.resize(count + 1);\n";
+  os << "        f.read(reinterpret_cast<char*>(start.data()), start.size() * sizeof(std::uint64_t));\n";
+  os << "        slots.resize(start.back());\n";
+  os << "        values.resize(start.back());\n";
+  os << "        f.read(reinterpret_cast<char*>(slots.data()), slots.size() * sizeof(std::uint32_t));\n";
+  os << "        f.read(reinterpret_cast<char*>(values.data()), values.size() * sizeof(double));\n";
+  os << "        if (!f) throw std::runtime_error(std::string(\"cannot read the constants from \") + path);\n";
+  os << "    }\n";
+  os << "    for (std::uint64_t e = start[k]; e < start[k + 1]; ++e)\n";
+  os << "        if (slots[e] < out.size()) out[slots[e]] = values[e];\n";
+  os << "}\n\n";
+}
 
 // The reference values are held in one container indexed by term id, not as one local per term:
 // gcc's time on a function grows with the square of its locals that have destructors, even at -O0
@@ -149,6 +219,10 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
       os << "    for (std::size_t i = 0; i < slot_count; ++i) " << ref << "[i] = "
          << constant.second.val_[0] << ";\n";
     }
+    else if (auto entry = constant_entry.find(id); entry != constant_entry.end())
+    {
+      os << "    constant_values(" << entry->second << ", " << ref << ");\n";
+    }
     else
     {
       const auto &vec = constant.second.val_;
@@ -253,6 +327,11 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
 
 } // namespace
 
+void set_constants_file(const string &path)
+{
+  constants_file = path;
+}
+
 void gen_func_heongpu(
   const shared_ptr<ir::Func> &func,
   const unordered_set<int> &rotation_steps,
@@ -339,6 +418,14 @@ void gen_func_heongpu(
     os << "    while (aligned.depth() < x.depth()) ops.mod_drop_inplace(aligned);\n";
     os << "    op(x, aligned);\n";
     os << "}\n\n";
+  }
+
+  constant_entry.clear();
+  if (scheme == 1 && !constants_file.empty())
+  {
+    write_constants_file(func->data_flow().constants_info());
+    os << "#include <fstream>\n#include <stdexcept>\n\n";
+    gen_constant_values(os);
   }
 
   // Generate the main computation function signature
@@ -788,6 +875,14 @@ void gen_const_terms(
       if (const_info.second.is_scalar_) {
         os << "    {\n";
         os << "        std::vector<double> vals(slot_count, " << const_info.second.val_[0] << ");\n";
+        os << "        encoder.encode(";
+        gen_plain_var_id(object_id, os);
+        os << ", vals, scale);\n";
+        os << "    }\n";
+      } else if (auto entry = constant_entry.find(object_id); entry != constant_entry.end()) {
+        os << "    {\n";
+        os << "        std::vector<double> vals(slot_count, 0.0);\n";
+        os << "        constant_values(" << entry->second << ", vals);\n";
         os << "        encoder.encode(";
         gen_plain_var_id(object_id, os);
         os << ", vals, scale);\n";
