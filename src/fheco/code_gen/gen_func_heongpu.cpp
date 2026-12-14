@@ -418,6 +418,18 @@ void gen_func_heongpu(
     os << "    while (aligned.depth() < x.depth()) ops.mod_drop_inplace(aligned);\n";
     os << "    op(x, aligned);\n";
     os << "}\n\n";
+    // One function per operation, called by the circuit's statements: a lambda per statement (a
+    // ResNet has ~25,000) made nvcc's front end take hours.
+    os << "// x op= y, at the same level.\n";
+    for (string_view name : {"add", "add_plain", "sub", "sub_plain", "multiply", "multiply_plain"})
+    {
+      os << "template <typename Operand>\n";
+      os << "void " << name << "_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, "
+            "heongpu::Ciphertext<SCHEME>& x, Operand& y) {\n";
+      os << "    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops." << name << "_inplace(a, b); });\n";
+      os << "}\n";
+    }
+    os << "\n";
   }
 
   constant_entry.clear();
@@ -1195,11 +1207,11 @@ void gen_term_eval(
         throw logic_error("HEonGPU code generation: result written into the buffer of the 2nd operand of " + op_name);
       if (scheme == 1)
       {
-        os << "    at_same_level(ops, ";
+        os << "    " << op_name << "_inplace_aligned(ops, ";
         gen_cipher_var_id(term_object_id, os);
         os << ", ";
         gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
-        os << ", [&](auto& a, auto& b) { ops." << op_name << "_inplace(a, b); });\n";
+        os << ");\n";
       }
       else
       {
@@ -1221,12 +1233,12 @@ void gen_term_eval(
     }
     if (scheme == 1)
     {
-      os << "    at_same_level(ops, ";
+      os << "    " << op_name << "_inplace_aligned(ops, ";
       gen_cipher_var_id(term_object_id, os);
       os << ", ";
       if (operand1->type() == ir::Term::Type::cipher) gen_cipher_var_id(operands_ctxt_objects_ids[1], os);
       else gen_plain_var_id(operand1->id(), os);
-      os << ", [&](auto& a, auto& b) { ops." << op_name << "_inplace(a, b); });\n";
+      os << ");\n";
     }
     else
     {

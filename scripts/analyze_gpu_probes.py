@@ -33,7 +33,8 @@ sys.path.insert(0, str(ROOT / "RL" / "fhe_rl"))
 from unified_memory import MB, WORD, HEonGPU, is_cipher_mul, load, peak_memory  # noqa: E402
 
 COPY = re.compile(r"^(c\d+ = c\d+;|heongpu::Ciphertext<SCHEME> c\d+\(context\);)$")
-METHOD = re.compile(r"ops\.(\w+)\(")
+# A method of HEonGPU, called directly or through the generated x op= y helper (<method>_aligned).
+METHOD = re.compile(r"ops\.(\w+)\(|^(\w+_inplace)_aligned\(")
 AFTER = {"rescale_inplace", "mod_drop_inplace"}
 
 
@@ -96,7 +97,7 @@ def group(statements: list[dict], terms: list[dict], by_id: dict):
         if text.startswith("encryptedOutputs") or text.startswith("encodedOutputs"):
             continue  # outputs: compared with the end of the run
         m = METHOD.search(text)
-        method = m.group(1) if m else text
+        method = (m.group(1) or m.group(2)) if m else text
         if method == "negate_inplace" and j < len(terms) and terms[j]["op"] == "sub":
             prefix.append(s)  # the negation of a - b computed as (-b) + a
             continue
