@@ -329,24 +329,32 @@ bool has_orion_ckks_params(const string &benchmark)
          benchmark == "conv2d" || benchmark == "full_dnn" || benchmark == "cryptonets";
 }
 
+// Parameters valid for both Lattigo and HEonGPU, so that both run the same moduli. HEonGPU needs
+// 2^12 <= N <= 2^16, every Q and P prime between 30 and 60 bits, P at least as large as each group
+// of |P| consecutive Q primes, and Q+P within its 128-bit security bound (2^13: 218 bits,
+// 2^14: 438 bits). Orion's 26-bit scales rise to 30 bits, keeping its 3-bit headroom in the first
+// prime; P primes are 50 bits, the minimum the HEonGPU generator writes.
 ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
 {
   ckks::CKKSParams params;
   if (benchmark == "lola" || benchmark == "mlp")
   {
-    params.log_n = 13;
-    params.log_q = {29, 26, 26, 26, 26, 26};
-    params.log_p = {29, 29};
-    params.log_scale = 26;
+    // Orion uses N = 2^13 with the conjugate-invariant ring, which HEonGPU lacks; 2^13 cannot hold
+    // the 30-bit primes within the security bound.
+    params.log_n = 14;
+    params.log_q = {33, 30, 30, 30, 30, 30};
+    params.log_p = {50, 50};
+    params.log_scale = 30;
     params.hamming_weight = 8192;
-    params.ring_type = ckks::RingType::ConjugateInvariant;
+    params.ring_type = ckks::RingType::Standard;
     params.enable_bootstrap = false;
   }
   else if (benchmark == "lenet")
   {
     params.log_n = 14;
+    // Orion's three 61-bit P primes exceed HEonGPU's 60 bits and the security bound (518 > 438).
     params.log_q = {55, 40, 40, 40, 40, 40, 40, 40};
-    params.log_p = {61, 61, 61};
+    params.log_p = {50, 50};
     params.log_scale = 40;
     params.hamming_weight = 192;
     params.ring_type = ckks::RingType::Standard;
@@ -355,29 +363,29 @@ ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
   else if (benchmark == "conv2d")
   {
     // Orion uses log_n = 9, below what HEonGPU supports (2^12) and not secure: the smallest log_n
-    // secure at 128 bits for these 113 bits of modulus (HE standard, CKKSParamSelector).
+    // secure at 128 bits for these 163 bits of modulus (HE standard, CKKSParamSelector).
     params.log_n = 13;
-    params.log_q = {29, 26};
-    params.log_p = {29, 29};
-    params.log_scale = 26;
+    params.log_q = {33, 30};
+    params.log_p = {50, 50};
+    params.log_scale = 30;
     params.hamming_weight = 192;
     params.ring_type = ckks::RingType::Standard;
     params.enable_bootstrap = false;
   }
   else if (benchmark == "full_dnn" || benchmark == "cryptonets")
   {
-    // As for conv2d: the smallest log_n secure at 128 bits for these 243 bits of modulus.
+    // As for conv2d: the smallest log_n secure at 128 bits for these 313 bits of modulus.
     params.log_n = 14;
-    params.log_q = {29, 26, 26, 26, 26, 26, 26};
-    params.log_p = {29, 29};
-    params.log_scale = 26;
+    params.log_q = {33, 30, 30, 30, 30, 30, 30};
+    params.log_p = {50, 50};
+    params.log_scale = 30;
     params.hamming_weight = 192;
     params.ring_type = ckks::RingType::Standard;
     params.enable_bootstrap = false;
   }
   else if (benchmark == "resnet" || benchmark.rfind("resnet", 0) == 0)
   {
-    // Config for ResNet Parameter Set
+    // Config for ResNet Parameter Set. Not run on HEonGPU, whose generator has no bootstrapping.
     params.log_n = 16;
     params.log_q = {55, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40};
     params.log_p = {61, 61, 61};
@@ -389,7 +397,7 @@ ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
   }
   else if (benchmark == "alexnet")
   {
-    // Config for AlexNet
+    // Config for AlexNet. Not run on HEonGPU, which stops at N = 2^16.
     params.log_n = 17;
     params.log_q = {55, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
                     40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40};
