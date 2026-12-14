@@ -375,9 +375,11 @@ ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
   }
   else if (benchmark == "full_dnn" || benchmark == "cryptonets")
   {
-    // As for conv2d: the smallest log_n secure at 128 bits for these 313 bits of modulus.
+    // As for conv2d: the smallest log_n secure at 128 bits for these 320 bits of modulus. The first
+    // prime has 10 bits above the scale: full_dnn's outputs reach about 48, which a 33-bit one
+    // (3 bits above) wraps around at the last level.
     params.log_n = 14;
-    params.log_q = {33, 30, 30, 30, 30, 30, 30};
+    params.log_q = {40, 30, 30, 30, 30, 30, 30};
     params.log_p = {50, 50};
     params.log_scale = 30;
     params.hamming_weight = 192;

@@ -49,6 +49,16 @@ bool bootstrapping = false;
 string constants_file;
 unordered_map<size_t, size_t> constant_entry;
 
+// A CKKS constant's values: its real values (float_val_), which the Lattigo generator uses too; val_
+// holds them rounded to integers (a weight of 0.01 becomes 1). A constant without real values has
+// only integer ones.
+vector<double> real_values(const ir::ConstInfo &info)
+{
+  if (!info.float_val_.empty())
+    return info.float_val_;
+  return vector<double>(info.val_.begin(), info.val_.end());
+}
+
 // Writes the constants' values to constants_file: the count K, then K + 1 offsets (uint64) into the
 // (slot uint32, value double) pairs of their nonzero slots, then the slots, then the values. Sets
 // constant_entry. The program fills a slot vector from it with constant_values (emitted below).
@@ -63,11 +73,12 @@ void write_constants_file(const ir::ConstTermsValues &constants)
     if (info.is_scalar_)
       continue;
     constant_entry.emplace(term->id(), start.size() - 1);
-    for (size_t i = 0; i < info.val_.size(); ++i)
-      if (info.val_[i] != 0.0)
+    const auto vals = real_values(info);
+    for (size_t i = 0; i < vals.size(); ++i)
+      if (vals[i] != 0.0)
       {
         slots.push_back(static_cast<uint32_t>(i));
-        values.push_back(info.val_[i]);
+        values.push_back(vals[i]);
       }
     start.push_back(slots.size());
   }
@@ -217,7 +228,7 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
     if (constant.second.is_scalar_)
     {
       os << "    for (std::size_t i = 0; i < slot_count; ++i) " << ref << "[i] = "
-         << constant.second.val_[0] << ";\n";
+         << real_values(constant.second)[0] << ";\n";
     }
     else if (auto entry = constant_entry.find(id); entry != constant_entry.end())
     {
@@ -225,7 +236,7 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
     }
     else
     {
-      const auto &vec = constant.second.val_;
+      const auto vec = real_values(constant.second);
       size_t nz = 0;
       for (double v : vec)
       {
@@ -243,10 +254,10 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
       {
         os << "    {\n";
         os << "        std::vector<double> tmp_c = {";
-        for (size_t index = 0; index < constant.second.val_.size(); ++index)
+        for (size_t index = 0; index < vec.size(); ++index)
         {
           if (index) os << ", ";
-          os << constant.second.val_[index];
+          os << vec[index];
         }
         os << "};\n";
         os << "        for (std::size_t i = 0; i < tmp_c.size() && i < slot_count; ++i) " << ref << "[i] = tmp_c[i];\n";
@@ -886,7 +897,7 @@ void gen_const_terms(
     } else { // CKKS
       if (const_info.second.is_scalar_) {
         os << "    {\n";
-        os << "        std::vector<double> vals(slot_count, " << const_info.second.val_[0] << ");\n";
+        os << "        std::vector<double> vals(slot_count, " << real_values(const_info.second)[0] << ");\n";
         os << "        encoder.encode(";
         gen_plain_var_id(object_id, os);
         os << ", vals, scale);\n";
@@ -900,7 +911,7 @@ void gen_const_terms(
         os << ", vals, scale);\n";
         os << "    }\n";
       } else {
-        const auto &vec = const_info.second.val_;
+        const auto vec = real_values(const_info.second);
         size_t nz = 0;
         for (double v : vec) if (v != 0.0) ++nz;
         if (nz * 4 < vec.size()) {
