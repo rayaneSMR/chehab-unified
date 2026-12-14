@@ -272,10 +272,21 @@ void gen_func_heongpu(
     os << "heongpu::Switchkey<SCHEME>* swk_dense_to_sparse = nullptr;\n";
     os << "heongpu::Switchkey<SCHEME>* swk_sparse_to_dense = nullptr;\n\n";
     os << "// Ciphertexts and plaintexts are made at the top of the whole chain: the circuit starts below the\n"
-          "// bootstrapping primes, at the level Lattigo starts it.\n";
-    os << "template <typename T>\n";
-    os << "void to_circuit_level(heongpu::HEArithmeticOperator<SCHEME>& ops, T& x) {\n";
+          "// bootstrapping primes, at the level Lattigo starts it. mod_drop_inplace only moves a plaintext's\n"
+          "// depth and keeps its buffer, so a plaintext is dropped into a new one, one prime shorter (on the\n"
+          "// same object, mod_drop would raise the depth twice). A ciphertext is dropped in place: the\n"
+          "// out-of-place drop allocates N*Q*Q words.\n";
+    os << "void to_circuit_level(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::HEContext<SCHEME>& context, "
+          "heongpu::Ciphertext<SCHEME>& x) {\n";
     os << "    while (x.depth() < BOOT_LEVELS) ops.mod_drop_inplace(x);\n";
+    os << "}\n\n";
+    os << "void to_circuit_level(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::HEContext<SCHEME>& context, "
+          "heongpu::Plaintext<SCHEME>& x) {\n";
+    os << "    while (x.depth() < BOOT_LEVELS) {\n";
+    os << "        heongpu::Plaintext<SCHEME> dropped(context);\n";
+    os << "        ops.mod_drop(x, dropped);\n";
+    os << "        x = std::move(dropped);\n";
+    os << "    }\n";
     os << "}\n\n";
     os << "// regular_bootstrapping takes a ciphertext holding Q0 only: x is dropped there in place (Lattigo's\n"
           "// ScaleDown also resizes its input). The result is at the circuit's top level.\n";
@@ -532,7 +543,7 @@ void gen_func_heongpu(
     else os << "        encoder.encode(pt, values, scale);\n";
     os << "        heongpu::Ciphertext<SCHEME> ct(context);\n";
     os << "        encryptor.encrypt(ct, pt);\n";
-    if (bootstrapping) os << "        to_circuit_level(ops, ct);\n";
+    if (bootstrapping) os << "        to_circuit_level(ops, context, ct);\n";
     os << "        encryptedInputs[\"" << label << "\"] = ct;\n";
     os << "    }\n";
   }
@@ -541,7 +552,7 @@ void gen_func_heongpu(
     os << "        heongpu::Plaintext<SCHEME> pt(context);\n";
     if (scheme == 0) os << "        encoder.encode(pt, values);\n";
     else os << "        encoder.encode(pt, values, scale);\n";
-    if (bootstrapping) os << "        to_circuit_level(ops, pt);\n";
+    if (bootstrapping) os << "        to_circuit_level(ops, context, pt);\n";
     os << "        encodedInputs[\"" << label << "\"] = pt;\n";
     os << "    }\n";
   }
@@ -782,7 +793,7 @@ void gen_const_terms(
         }
       }
       if (bootstrapping) {
-        os << "    to_circuit_level(ops, ";
+        os << "    to_circuit_level(ops, context, ";
         gen_plain_var_id(object_id, os);
         os << ");\n";
       }
@@ -892,7 +903,7 @@ void gen_term_eval(
     gen_plain_var_id(term->operands()[0]->id(), os);
     os << ");\n";
     if (bootstrapping) {
-      os << "    to_circuit_level(ops, ";
+      os << "    to_circuit_level(ops, context, ";
       gen_cipher_var_id(term_object_id, os);
       os << ");\n";
     }

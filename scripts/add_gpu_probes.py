@@ -67,10 +67,16 @@ SETUP = [
     (r"^\s*heongpu::Relinkey<SCHEME> relin_key", "public_key"),
     (r"^\s*auto rotations = getRotationSteps\(\)", "relin_key"),
     (r"^\s*size_t galois_keys_total_size", "galois_keys"),
-    (r"^\s*std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> encryptedInputs", "encoder_encryptor_ops"),
+    # A bootstrapped program builds its bootstrapping after the encoder, encryptor and operator.
+    (r"^\s*(heongpu::BootstrappingConfig boot_config|std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> "
+     r"encryptedInputs)", "encoder_encryptor_ops"),
+    (r"^\s*std::vector<int> boot_rotations", "boot_matrices"),  # its peak: the matrix generation
+    (r"^\s*heongpu::Secretkey<SCHEME> sparse_secret_key", "boot_galois_keys"),
+    (r"^\s*std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> encryptedInputs", "boot_switch_keys"),
     (r"^\s*auto t_start = ", "inputs"),
     (r"^\s*auto t_dec_start = ", "circuit"),
 ]
+BOOTSTRAP_STEPS = {"boot_matrices", "boot_galois_keys", "boot_switch_keys"}  # only in bootstrapped programs
 
 
 def patch(src: str, ops: bool) -> tuple[str, dict]:
@@ -86,9 +92,11 @@ def patch(src: str, ops: bool) -> tuple[str, dict]:
             in_main = True
         if in_main:
             for pat, step in SETUP:
+                # One probe per line: the line ending a step is matched by the step's own pattern.
                 if step not in done and re.match(pat, line):
                     out.append(f'{re.match(r"^\s*", line).group(0)}chehab_probe("{step}");')
                     done.add(step)
+                    break
             if re.match(r"^\s*sampler\.stop\(\);", line):
                 out.append("    chehab_end();")
                 done.add("end")
@@ -103,7 +111,9 @@ def patch(src: str, ops: bool) -> tuple[str, dict]:
             n_ops += 1
             continue
         out.append(line)
-    missing = [s for _, s in SETUP if s not in done] + ([] if "end" in done else ["end"])
+    bootstrapped = "boot_matrices" in done
+    missing = [s for _, s in SETUP if s not in done and (bootstrapped or s not in BOOTSTRAP_STEPS)]
+    missing += [] if "end" in done else ["end"]
     return "\n".join(out) + "\n", {"setup": len(done), "ops": n_ops, "missing": missing}
 
 
