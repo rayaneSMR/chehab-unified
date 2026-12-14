@@ -41,9 +41,12 @@ constexpr int ephemeral_secret_weight = 32;
 // Whether the program being generated bootstraps, set by gen_func_heongpu.
 bool bootstrapping = false;
 
+// The reference values are held in one container indexed by term id, not as one local per term:
+// gcc's time on a function grows with the square of its locals that have destructors, even at -O0
+// (a ResNet has ~30,000 terms).
 string reference_name(size_t term_id)
 {
-  return "ref_" + to_string(term_id);
+  return "ref[" + to_string(term_id) + "]";
 }
 
 bool can_generate_primitive_reference(const shared_ptr<ir::Func> &func)
@@ -99,6 +102,27 @@ bool can_generate_primitive_reference(const shared_ptr<ir::Func> &func)
 void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, int scheme)
 {
   unordered_map<size_t, string> references;
+  // The last operation reading each value, so it is freed after it (outputs are kept).
+  size_t max_id = 0;
+  unordered_map<size_t, size_t> last_use;
+  for (const auto &input : func->data_flow().inputs_info())
+    max_id = max(max_id, input.first->id());
+  for (const auto &constant : func->data_flow().constants_info())
+    max_id = max(max_id, constant.first->id());
+  for (const auto *term : func->get_top_sorted_terms())
+  {
+    max_id = max(max_id, term->id());
+    if (term->is_operation())
+      for (const auto *operand : term->operands())
+        last_use[operand->id()] = term->id();
+  }
+  for (const auto &output : func->data_flow().outputs_info())
+    last_use.erase(output.first->id());
+  unordered_map<size_t, vector<size_t>> frees;  // operation id -> values read for the last time
+  for (const auto &[value, op] : last_use)
+    frees[op].push_back(value);
+  os << "    std::vector<std::vector<double>> ref(" << max_id + 1 << ");\n";
+
   for (const auto &input : func->data_flow().inputs_info())
   {
     if (input.first->type() != ir::Term::Type::cipher)
@@ -107,10 +131,10 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
     const auto ref = reference_name(id);
     references.emplace(id, ref);
     if (scheme == 0) {
-      os << "    std::vector<double> " << ref << "(slot_count);\n";
+      os << "    " << ref << ".assign(slot_count, 0.0);\n";
       os << "    for (std::size_t i = 0; i < slot_count; ++i) " << ref << "[i] = static_cast<double>(values[i]);\n";
     } else {
-      os << "    std::vector<double> " << ref << " = values;\n";
+      os << "    " << ref << " = values;\n";
     }
   }
 
@@ -119,7 +143,7 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
     const auto id = constant.first->id();
     const auto ref = reference_name(id);
     references.emplace(id, ref);
-    os << "    std::vector<double> " << ref << "(slot_count, 0.0);\n";
+    os << "    " << ref << ".assign(slot_count, 0.0);\n";
     if (constant.second.is_scalar_)
     {
       os << "    for (std::size_t i = 0; i < slot_count; ++i) " << ref << "[i] = "
@@ -170,19 +194,19 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
         type == ir::OpCode::Type::relin || type == ir::OpCode::Type::rescale ||
         type == ir::OpCode::Type::bootstrap)
     {
-      os << "    std::vector<double> " << ref << " = " << operand << ";\n";
+      os << "    " << ref << " = " << operand << ";\n";
     }
     else if (type == ir::OpCode::Type::rotate)
     {
       int steps = term->op_code().steps();
-      os << "    std::vector<double> " << ref << "(slot_count, 0.0);\n";
+      os << "    " << ref << ".assign(slot_count, 0.0);\n";
       os << "    for (std::size_t i = 0; i < slot_count; ++i) " << ref << "[i] = " << operand
          << "[(i + " << steps << " + slot_count) % slot_count];\n";
     }
     else if (type == ir::OpCode::Type::SumVec)
     {
       int size = term->op_code().size();
-      os << "    std::vector<double> " << ref << " = " << operand << ";\n";
+      os << "    " << ref << " = " << operand << ";\n";
       for (int step = size / 2; step >= 1; step /= 2)
       {
         os << "    {\n";
@@ -195,7 +219,7 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
     }
     else
     {
-      os << "    std::vector<double> " << ref << "(slot_count, 0.0);\n";
+      os << "    " << ref << ".assign(slot_count, 0.0);\n";
       if (type == ir::OpCode::Type::negate)
       {
         os << "    for (std::size_t i = 0; i < slot_count; ++i) " << ref << "[i] = -" << operand << "[i];\n";
@@ -213,6 +237,9 @@ void gen_primitive_reference_cu(const shared_ptr<ir::Func> &func, ostream &os, i
            << "[i] " << op << " " << operand2 << "[i];\n";
       }
     }
+    if (auto it = frees.find(term->id()); it != frees.end())
+      for (size_t value : it->second)
+        os << "    std::vector<double>().swap(" << reference_name(value) << ");\n";
   }
 
   os << "    std::unordered_map<std::string, std::vector<double>> expectedOutputs;\n";
@@ -705,14 +732,18 @@ void gen_const_terms(
   if (const_terms_info.empty()) return;
   
   os << "    std::size_t slot_count = encoder.slot_count();\n";
+  // One deque holds the constants, each named by a reference: gcc's time on a function grows with
+  // the square of its locals that have destructors, even at -O0 (a ResNet has ~6,000 constants).
+  // A deque never moves its elements, and they live until the function returns, as locals would.
+  os << "    std::deque<heongpu::Plaintext<SCHEME>> constants;\n";
   for (const auto &const_info : const_terms_info)
   {
     auto term = const_info.first;
     auto object_id = term->id();
-    
-    os << "    heongpu::Plaintext<SCHEME> ";
+
+    os << "    heongpu::Plaintext<SCHEME>& ";
     gen_plain_var_id(object_id, os);
-    os << "(context);\n";
+    os << " = constants.emplace_back(context);\n";
     
     if (scheme == 0) { // BFV
       if (const_info.second.is_scalar_) {

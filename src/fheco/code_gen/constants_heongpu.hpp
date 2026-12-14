@@ -42,7 +42,8 @@ constexpr std::string_view ops_id{"ops"};
 constexpr std::size_t line_threshold = 16;
 
 constexpr std::string_view header_includes{
-  R"(#include <string>
+  R"(#include <deque>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #include <heongpu/heongpu.hpp>
