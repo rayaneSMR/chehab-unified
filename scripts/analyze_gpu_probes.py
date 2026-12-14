@@ -68,6 +68,23 @@ def probes(log: str):
     return setup, ops, end
 
 
+def setup_steps(program: dict, prof: HEonGPU, r) -> dict[str, int]:
+    """Words the model gives each setup step of the probes (GPROBE setup), by step name."""
+    s = prof.setup(program, r)
+    terms = program["terms"]
+    n_in = len({t["label"] for t in terms if t["role"] == "input" and t["type"] == "cipher"})
+    n_plain = sum(1 for t in terms if t["role"] == "const") + len(
+        {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"})
+    steps = {"context": s["context"], "secret_key": r.poly(r.q + r.p), "public_key": 2 * r.poly(r.q + r.p),
+             "relin_key": s["relin_key"], "galois_keys": s["galois_keys"],
+             "encoder_encryptor_ops": s["encoder_encryptor_ops"],
+             "inputs": n_in * prof.input_words(r) + n_plain * r.plaintext()}
+    if "bootstrap_matrices" in s:  # the steps of a bootstrapped program
+        steps |= {"boot_matrices": s["bootstrap_matrices"], "boot_galois_keys": s["bootstrap_galois_keys"],
+                  "boot_switch_keys": s["bootstrap_switch_keys"]}
+    return steps
+
+
 def group(statements: list[dict], terms: list[dict], by_id: dict):
     """[(term, [statements])] in export order, or an error string if they do not line up."""
     groups, prefix, j = [], [], 0
@@ -112,16 +129,7 @@ def analyze(work: Path, detail: bool, rows: list):
     params = f"{r.log_n}/{r.q}/{r.p}"
 
     # Setup steps.
-    s = prof.setup(program, r)
-    n_in = len({t["label"] for t in terms if t["role"] == "input" and t["type"] == "cipher"})
-    n_plain = sum(1 for t in terms if t["role"] == "const") + len(
-        {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"})
-    model_step = {"secret_key": r.poly(r.q + r.p), "public_key": 2 * r.poly(r.q + r.p),
-                  "relin_key": s["relin_key"], "galois_keys": s["galois_keys"],
-                  "inputs": n_in * prof.input_words(r) + n_plain * r.plaintext()}
-    if "bootstrap_matrices" in s:  # the steps of a bootstrapped program
-        model_step |= {"boot_matrices": s["bootstrap_matrices"], "boot_galois_keys": s["bootstrap_galois_keys"],
-                       "boot_switch_keys": s["bootstrap_switch_keys"]}
+    model_step = setup_steps(program, prof, r)
     prev = 0
     line = []
     for step, value in setup:
