@@ -227,7 +227,7 @@ ResNet20 (N = 2^16, q_c = 11, 26 Q primes and 8 P primes), peak of one bootstrap
 | bench | CHEHAB benchmark programs at several RL rewriting states | 270 measured | 269 measured |
 | train | expressions of the RL training set | 196 measured | 193 measured |
 | probes | per-step memory inside a program | RSS before every operation, all states | GPU pool after every setup step and operation, 24 programs |
-| networks | `dnn_tensor` benchmarks | 11 networks (7.3) | 6 networks, ResNets running (7.3, 7.4) |
+| networks | `dnn_tensor` benchmarks | 12 networks (7.3) | 8 networks; resnet34 and resnet50 running (7.3, 7.4) |
 
 Each Lattigo program was run 3 times; the comparison uses the highest. Run-to-run spread: median 1.0%, maximum 14%. All parameters are 128-bit secure; ring degrees are N = 2^14 and 2^15, plus N = 2^16 with bootstrapping.
 
@@ -276,8 +276,9 @@ The largest Lattigo misses are small programs (30–60 MB), where a 2 MB page or
 | resnet34_relu (N 2^16, bootstrapping) | 65,042 | 65,898–65,985 | −1.4 to −1.3% |
 | resnet34_silu (N 2^16, bootstrapping) | 65,057 | 65,820–65,874 | −1.2% |
 | resnet50_relu (N 2^16, bootstrapping) | 163,521 | 166,368 | −1.7% |
+| resnet50_silu (N 2^16, bootstrapping) | 163,473 | 166,209 | −1.6% |
 
-All eleven measured networks are within −1.7% to +0.7%, except conv2d, which is 1.7 MB over on a 21 MB program. cryptonets and full_dnn were remeasured with a 40-bit first prime (fixes, item 25); memory depends on the number of primes, not their size, and did not change beyond the run-to-run spread.
+All twelve measured networks are within −1.7% to +0.7%, except conv2d, which is 1.7 MB over on a 21 MB program. cryptonets and full_dnn were remeasured with a 40-bit first prime (fixes, item 25); memory depends on the number of primes, not their size, and did not change beyond the run-to-run spread.
 
 **HEonGPU** (exact peak of the GPU memory pool, job 19879179, 3 runs each, no spread):
 
@@ -289,10 +290,24 @@ All eleven measured networks are within −1.7% to +0.7%, except conv2d, which i
 | lola (N 2^14) | 402.4 | 402.7 | −0.1% | a rotation |
 | mlp (N 2^14) | 481.8 | 482.3 | −0.1% | a rotation |
 | lenet | 13,394.3 | 13,941.5 | −3.9% (547 MB) | a rotation |
+| resnet20_relu (N 2^16, bootstrapping) | 67,981.6 | 68,113.8 | −0.2% | a bootstrap |
+| resnet20_silu (N 2^16, bootstrapping) | 67,982.6 | 68,127.8 | −0.2% | a bootstrap |
 
 Every setup step (context, keys, Galois keys, encoder/encryptor/operator, inputs) matches the probes within 0.1 MB on all six. lenet's gap is in the circuit, at a rotation; it has not been traced with per-operation probes yet. Output errors are 5e-5 to 3e-3, as on Lattigo.
 
-For resnet20_relu, the probes match the model exactly through the Galois keys: 22,525.2 MiB measured against 22,525.0 cumulated. The run was then killed by the host, not the GPU (fixes, item 30); the rerun will measure the bootstrapping steps (model: 3,298.5 MB of matrices, 6,664 MB of bootstrapping Galois keys, 289 MB of switching keys) and the peak (67,981.6 MB).
+**HEonGPU bootstrapping, measured** (job 19880003, H200). The ResNet20 probes match every setup step of the model, the three bootstrapping steps of section 6.1 included, which were derived from HEonGPU's source alone and never measured before:
+
+| Step | Measured (MB) | Model (MB) |
+|---|---|---|
+| context, keys, relin key | 34.2, 17.0, 34.0, 136.0 | 34.0, 17.0, 34.0, 136.0 |
+| Galois keys | 22,304.0 | 22,304.0 |
+| encoder, encryptor, operator | 52.1 | 52.1 |
+| bootstrapping matrices | 3,298.5 | 3,298.5 |
+| bootstrapping Galois keys | 6,664.0 | 6,664.0 |
+| bootstrapping switching keys | 289.0 | 289.0 |
+| inputs | 26.0 | 26.0 |
+
+The peak (−0.2%, 132 MB) is at a bootstrap, inside the circuit. The two runs before this one were killed by the host right after the Galois keys, by HEonGPU's pinned host memory pool (fixes, item 30).
 
 **Where the ResNets' −1.2% comes from.** A probe run of resnet20_silu (25,653 per-operation probes) matches every Lattigo object within 0.5%:
 
@@ -306,8 +321,7 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 ### 7.4 What could not be tested
 
-- **HEonGPU ResNets:** resnet20 is being rerun (job 19879390), then resnet34 (predicted about 77.4 GB) and resnet50 (jobs 19879314, 19879315, on 141 GB H200s). The bootstrap term (section 6.1) is derived but its three setup steps and the ResNet peaks are not measured yet.
-- **resnet50_silu (Lattigo):** failed (exit 2) before the SiLU fix; rerun with 220 GB (job 19879316).
+- **HEonGPU resnet34 and resnet50:** running (jobs 19879314, 19879315, on 141 GB H200s); resnet34 is predicted at about 77.4 GB. ResNet20 has validated the bootstrap term (section 7.3).
 - **alexnet:** never run. The (older) model predicts about 1.1 TB, more than any node has.
 - **Lattigo at N = 2^16 without bootstrapping, other P counts:** every program measured has P = 2 except the bootstrapping keys (P = 4).
 

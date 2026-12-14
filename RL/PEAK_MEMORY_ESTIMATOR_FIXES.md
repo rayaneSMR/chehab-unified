@@ -12,7 +12,7 @@ Before these fixes, the model under-predicted: bench median −5.0%, worst −31
 | 2 | The context's NTT/INTT tables and the encoder, encryptor and decryptor objects were missing | GPU pool probes after each setup step | context 2N per prime of Q and P; encoder FFT tables 2.25N; device copies of pk and sk | `b67f3ef0`, `0ecd229f` |
 | 3 | Several operation temporaries were wrong | pool probes around each operation (24 probe programs) | `negate` allocates a new output; `add_plain`/`sub_plain` work in place; `at_same_level` copies the operand that is above; relinearise and rescale temporaries from `relinearize`/`rescale_inplace` | `b67f3ef0` |
 | 4 | The peak of small programs is during input encryption, which the model did not consider | probes: setup + inputs matched to the byte except during encryption | `input_encryption`: NQ + 2 ciphertexts + 5N(Q+P) (`encrypt_ckks`'s `gpu_space`) | `0ecd229f` |
-| 4b | Bootstrapping was modelled for Lattigo only (counts from `btpcounts`); HEonGPU had none, since its generated code could not bootstrap | checking every branch: none generated HEonGPU bootstrapping | derived from HEonGPU's source (`heongpu_bootstrap.py`): matrix and key counts, setup objects, call-by-call simulation of `regular_bootstrapping`; the context's ring is separate from the circuit's levels, and inputs keep their full-Q buffer. Not yet measured | `0a648d7a` |
+| 4b | Bootstrapping was modelled for Lattigo only (counts from `btpcounts`); HEonGPU had none, since its generated code could not bootstrap | checking every branch: none generated HEonGPU bootstrapping | derived from HEonGPU's source (`heongpu_bootstrap.py`): matrix and key counts, setup objects, call-by-call simulation of `regular_bootstrapping`; the context's ring is separate from the circuit's levels, and inputs keep their full-Q buffer. Measured on ResNet20: every bootstrapping setup step exact, peak −0.2% | `0a648d7a` |
 
 ## 2. Lattigo model
 
@@ -76,7 +76,7 @@ Before these networks, the HEonGPU generator had only produced the bench and tra
 | 27 | "Ciphertexts can not be rescaled!": the generator rescaled every product eagerly and then emitted the program's own rescale on an already rescaled value | conv2d and lola runs | the program's rescale is emitted only on a value not rescaled yet (a cipher × cipher product or a sum of one); the model counts levels the same way | `562bc9ff` |
 | 28 | Constants were rounded to integers: the generator read `ConstInfo::val_` instead of `float_val_` | output errors of 10 to 5,000 against about 1e-5 on Lattigo; an emulation of the generated circuit with HEonGPU's primes | `float_val_` for CKKS constants and reference values | `32a44e96` |
 | 29 | Jobs killed by the host (exit 137, OUT_OF_MEMORY): the HEonGPU job asked for no memory, so it got 8 × 3,750 MB | `sacct` | `--mem=128G` | `562bc9ff` |
-| 30 | ResNet20 still killed right after the Galois keys with 128 GB: the program serialized the 22 GB of Galois keys into an `ostringstream` only to print their size, about 4 times their size in host memory | the last probe before the kill was `galois_keys`; the next line was the serialization | `save` writes into a stream that only counts the bytes; HEonGPU's `save` copies one key at a time to the host | `b48892b4` |
+| 30 | ResNet20 killed by the host right after the Galois keys, even with 128 GB. HEonGPU's host buffers come from an RMM pool of pinned memory: it starts at 100 MB, and its maximum is 40% of the node's free RAM (`sysinfo`, blind to the job's limit). The first host buffer above 100 MB, the host copy of one ResNet20 Galois key (a few hundred MB) when the program measures the keys' size, makes RMM grow the pool to that maximum at once: hundreds of GB of pinned memory on an H200 node. The small networks never needed a host buffer above 100 MB | the kill came right after the `galois_keys` probe, also once the serialization was fixed; `HostVector` uses `rmm_pinned_allocator`; `max_host_memorypool_size = 0.4` in `defines.h` | the generated program builds its context with `MemoryPoolConfig::Defaults()` and `max_host_bytes` = 16 GB; the device pool, which is measured, keeps its defaults. ResNet20 then peaked at 5.6 GB of host memory. An earlier guess, the serialization of the 22 GB of keys into an `ostringstream`, was also fixed (a stream that only counts the bytes) but was not the cause | `b48892b4`, `dfc30bae` |
 | 31 | "named symbol not found" on V100 nodes: HEonGPU is built for sm_90 only | job logs on dn* nodes | `--gres=gpu:h100:1` or `gpu:h200:1` | — |
 
 ## 5. Infrastructure issues
@@ -108,7 +108,7 @@ The previous estimator's report (`RL/PEAK_RAM_ESTIMATOR_REDESIGN.md`, now on bra
 
 ## 7. Open items
 
-1. The HEonGPU ResNets: resnet20 (job 19879390), then resnet34 and resnet50 (19879314, 19879315, held until resnet20 passes the Galois keys). They check the bootstrap term (item 4b).
-2. resnet50_silu on Lattigo (job 19879316).
+1. HEonGPU resnet34 and resnet50 (jobs 19879314, 19879315). ResNet20 validated the bootstrap term (item 4b): every setup step exact, peak −0.2%.
+2. resnet50_silu on Lattigo: done, −1.6%.
 3. HEonGPU lenet: −3.9% at a rotation, to trace with per-operation probes (`--ops`).
 4. The memory budgets: now relative to each program's starting peak (`RL/MEMORY_BUDGETS.md`); their range waits on the payoff table.
