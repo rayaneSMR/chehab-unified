@@ -103,12 +103,12 @@ The previous estimator's report (`RL/PEAK_RAM_ESTIMATOR_REDESIGN.md`, now on bra
 | The small networks used N = 2^9 (insecure) | fixed (item 13) |
 | **The ResNets compute invalid values:** the "relu" is x², every convolution weight is 0.05 and nothing normalizes, so values grow to about 10^30 and the reference reaches NaN; bootstrapping is only valid on [−1, 1]. Orion's ResNets use trained weights with BatchNorm, composite-polynomial ReLU and per-layer range scaling | open: waiting for the benchmark's author. Memory is not affected (same operations), but `max_abs_error` of the ResNets is meaningless until then |
 | **AlexNet:** the Go compiler crashes on its generated program ("internal compiler error: assertion failed"), and it would need about 1.1 TB | set aside |
-| **A state that does not compile gets the previous state's memory:** `_estimate` in `env.py` and `env_unified.py` returns the last value when the estimator raises | open: a failed compilation should be reported or penalized, not hidden |
-| **The budgets did not bind:** under the previous estimator, no training expression exceeded them | open: part of the budgets work (item 4 below) |
+| **A state that does not compile gets the previous state's memory:** `_estimate` in `env.py` and `env_unified.py` returns the last value when the estimator raises | fixed in `env_unified.py`: skipped in training, rewrite undone, error in evaluation (`RL/MEMORY_BUDGETS.md` section 7); `env.py` (demos only) unchanged |
+| **The budgets did not bind:** under the previous estimator, no training expression exceeded them | fixed by design: budgets are r × the program's starting peak, so every r < 1 binds (`RL/MEMORY_BUDGETS.md`) |
 
 ## 7. Open items
 
 1. The HEonGPU ResNets: resnet20 (job 19879390), then resnet34 and resnet50 (19879314, 19879315, held until resnet20 passes the Galois keys). They check the bootstrap term (item 4b).
 2. resnet50_silu on Lattigo (job 19879316).
 3. HEonGPU lenet: −3.9% at a rotation, to trace with per-operation probes (`--ops`).
-4. The memory budgets of the ε-constraint method, parked until the estimator was final.
+4. The memory budgets: now relative to each program's starting peak (`RL/MEMORY_BUDGETS.md`); their range waits on the payoff table.
