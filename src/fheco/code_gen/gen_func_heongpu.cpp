@@ -619,9 +619,16 @@ void gen_func_heongpu(
   // Without rotations the Galois keys are not generated, and HEonGPU refuses to serialize them.
   os << "    size_t galois_keys_total_size = 0;\n";
   os << "    if (!rotations.empty()) {\n";
-  os << "        std::ostringstream key_stream(std::ios::binary);\n";
+  // The stream only counts the bytes: holding them (an ostringstream) took about 4 times the keys' size
+  // in host memory, which killed ResNet20, whose Galois keys take 22 GB.
+  os << "        struct ByteCounter : std::streambuf {\n";
+  os << "            size_t bytes = 0;\n";
+  os << "            std::streamsize xsputn(const char*, std::streamsize n) override { bytes += n; return n; }\n";
+  os << "            int_type overflow(int_type c) override { if (c != traits_type::eof()) ++bytes; return c; }\n";
+  os << "        } counter;\n";
+  os << "        std::ostream key_stream(&counter);\n";
   os << "        galois_keys.save(key_stream);\n";
-  os << "        galois_keys_total_size = key_stream.str().size();\n";
+  os << "        galois_keys_total_size = counter.bytes;\n";
   os << "    }\n";
   os << "    std::cout << \"rotation_keys_size_(MB): \"\n";
   os << "              << galois_keys_total_size / (1024.0 * 1024.0) << \"\\n\\n\";\n\n";
