@@ -47,8 +47,12 @@ class CustomFeaturesExtractorFiLMB(nn.Module):
     def __init__(self, observation_space, budget_encoding="film"):
         super().__init__()
         self._embed_dim = observation_space["observation"].shape[0]
-        self._has_budget = "budget_one_hot_encoding" in observation_space.spaces
-        self._budget_dim = observation_space["budget_one_hot_encoding"].shape[0] if self._has_budget else 0
+        # The budget input: the memory constraint's [log2(B / M0), unconstrained] (budget_condition), or
+        # the one-hot over a list of budgets (noise constraint, and models trained before).
+        self._budget_key = ("budget_condition" if "budget_condition" in observation_space.spaces
+                            else "budget_one_hot_encoding")
+        self._has_budget = self._budget_key in observation_space.spaces
+        self._budget_dim = observation_space[self._budget_key].shape[0] if self._has_budget else 0
         self._has_margin = "budget_margin" in observation_space.spaces
         self._margin_dim = observation_space["budget_margin"].shape[0] if self._has_margin else 0
         self._has_noise_ratio = "noise_ratio" in observation_space.spaces
@@ -102,14 +106,14 @@ class CustomFeaturesExtractorFiLMB(nn.Module):
             parts = [expr_emb]
 
         elif self._budget_encoding == "raw":
-            parts = [expr_emb, obs_dict["budget_one_hot_encoding"]]
+            parts = [expr_emb, obs_dict[self._budget_key]]
 
         elif self._budget_encoding == "embed":
-            budget_emb = self.budget_encoder(obs_dict["budget_one_hot_encoding"])
+            budget_emb = self.budget_encoder(obs_dict[self._budget_key])
             parts = [expr_emb, budget_emb]
 
         elif self._budget_encoding == "film":
-            budget_oh = obs_dict["budget_one_hot_encoding"]
+            budget_oh = obs_dict[self._budget_key]
             if self._has_pref:
                 cond = torch.cat([budget_oh, obs_dict["preference_vector"]], dim=1)
             else:

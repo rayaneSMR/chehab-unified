@@ -72,6 +72,8 @@ def train_agent(
     rules_subset: str = "all",
     eval_benchmarks: str = None,
     eval_prefs: str = None,
+    budget_ratios: tuple = None,
+    unconstrained_share: float = 0.25,
 ):
     set_random_seed(seed)
     
@@ -194,6 +196,8 @@ def train_agent(
             pref_list=pref_list,
             lambda_env=lambda_env, lambda_kl=lambda_kl,
             n_cycle=n_cycle, n_budget=n_budget,
+            # memory budgets relative to each program's starting peak (env_unified.DEFAULT_MEM_BUDGET_RATIOS)
+            budget_ratios=budget_ratios, unconstrained_share=unconstrained_share,
         )
 
     # Environment creation
@@ -310,7 +314,7 @@ def train_agent(
         num_actions=len(rules_list),
         total_timesteps=total_timesteps,
         output_model_name=run_name,
-        notes=f"Algo: {algo} | Method: {constraint_method} | metric={constraint_metric} | budget_encoding={budget_encoding} | policy_variant={policy_variant} | embedder={embedder_tag} | num_envs={num_envs} | budgets={budget_options} | pref_mode={pref_mode}",
+        notes=f"Algo: {algo} | Method: {constraint_method} | metric={constraint_metric} | budget_encoding={budget_encoding} | policy_variant={policy_variant} | embedder={embedder_tag} | num_envs={num_envs} | budgets={budget_ratios if constraint_metric == "mem" else budget_options} | pref_mode={pref_mode}",
     )
 
     # Callbacks

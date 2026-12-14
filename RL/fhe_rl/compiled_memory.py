@@ -194,7 +194,7 @@ def rotation_steps(expr, estimator=None) -> int:
 
 def extra_metrics(initial_expr, final_expr, initial_mb, final_mb, budget, prefix="", estimator=None):
     """Evaluation columns of a memory-constrained run beyond the plain ones. Never raises."""
-    unconstrained = budget > 100_000                      # 1_000_000 = unconstrained
+    unconstrained = budget >= 1_000_000                   # MB: 1_000_000 or more = unconstrained
     started_infeasible = (not unconstrained) and initial_mb > budget
     feasible = unconstrained or final_mb <= budget
     out = {

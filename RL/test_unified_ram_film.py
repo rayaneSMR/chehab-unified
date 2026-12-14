@@ -91,16 +91,26 @@ class TestUnifiedRL(unittest.TestCase):
         self.assertEqual(env.metric_unit, "MB")
 
         obs, info = env.reset(seed=42)
-        # Check observation keys
-        for key in ["observation", "budget_one_hot_encoding", "action_mask", "preference_vector", "noise_ratio"]:
+        # Check observation keys: memory budgets are relative, [log2(B / M0), unconstrained]
+        for key in ["observation", "budget_condition", "action_mask", "preference_vector", "noise_ratio"]:
             self.assertIn(key, obs)
+        self.assertNotIn("budget_one_hot_encoding", obs)
 
         self.assertEqual(obs["observation"].shape, (256,))
-        self.assertEqual(obs["budget_one_hot_encoding"].shape, (4,))
+        self.assertEqual(obs["budget_condition"].shape, (2,))
         self.assertEqual(obs["preference_vector"].shape, (2,))
         self.assertEqual(obs["noise_ratio"].shape, (1,))
-        self.assertGreater(info["constraint_value"], 0.0)
-        self.assertIn(info["budget"], [1500, 2000, 2600, 1000000])
+        m0 = info["constraint_value"]
+        self.assertGreater(m0, 0.0)
+        if obs["budget_condition"][1] == 1.0:
+            self.assertGreaterEqual(info["budget"], 1_000_000)
+        else:
+            self.assertAlmostEqual(info["budget"] / m0, 2.0 ** obs["budget_condition"][0], places=4)
+
+        # An absolute budget (e.g. a device's RAM) is turned into r = B / M0 at reset
+        obs, info = env.reset(seed=1, options={"budget": 0.75 * m0, "expression": env.initial_expression})
+        self.assertAlmostEqual(float(obs["budget_condition"][0]), np.log2(0.75), places=4)
+        self.assertEqual(float(obs["budget_condition"][1]), 0.0)
 
     def test_03_env_noise_constraint(self):
         """Verify fheEnvUnified instantiation and reset with Noise ('noise') metric."""

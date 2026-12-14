@@ -30,6 +30,17 @@ CYAN    = "\033[36m"
 
 UNCONSTRAINED_BUDGET_THRESHOLD = 100_000
 
+# Memory budgets are relative to the program's own starting peak M0: B = r * M0 (the budget of a memory
+# limit given in MB, e.g. a device's RAM, is converted to r = B / M0 at reset). In training, r is
+# sampled per episode, log-uniformly in [r_min, r_max] (halving and doubling the budget are equally
+# likely), and a share of the episodes is unconstrained, as in constraint-conditioned safe RL (one
+# policy for every threshold, Yao et al., NeurIPS 2023). The range is provisional until the payoff
+# table (scripts/payoff_table.py) gives how far rewrites can lower memory.
+DEFAULT_MEM_BUDGET_RATIOS = (0.5, 1.5)
+DEFAULT_UNCONSTRAINED_SHARE = 0.25
+UNCONSTRAINED_MEM_BUDGET = 1_000_000   # MB; this or more means unconstrained, as in the previous budget lists
+BUDGET_LOG2_CLIP = 4.0                 # the policy sees log2(r) in [-4, 4]: budgets from M0/16 to 16 M0
+
 # ── Watchdog around RewriteRule.apply_rule ──────────────────────────────────
 # A de-rotate rule (or any pathological match) can grind for minutes inside
 # _apply_rule_everywhere -> deep validate_expression on huge expressions,
@@ -101,6 +112,8 @@ class fheEnvUnified(gym.Env):
         n_budget=5,
         env_idx=0,
         memory_backend=None,
+        budget_ratios=None,
+        unconstrained_share=DEFAULT_UNCONSTRAINED_SHARE,
     ):
         super().__init__()
 
@@ -189,6 +202,19 @@ class fheEnvUnified(gym.Env):
         self.budget_dim = len(self.budget_options)
         self.active_budgets = list(self.budget_options)
 
+        # Memory: budgets relative to the program's starting peak (see DEFAULT_MEM_BUDGET_RATIOS);
+        # budget_options is then unused. Noise keeps its absolute budgets and their one-hot.
+        self.relative_budget = self.constraint_metric == "mem"
+        if self.relative_budget:
+            lo, hi = budget_ratios if budget_ratios is not None else DEFAULT_MEM_BUDGET_RATIOS
+            self.set_budget_ratios(lo, hi)
+            if not 0.0 <= unconstrained_share <= 1.0:
+                raise ValueError(f"unconstrained_share must be in [0, 1], not {unconstrained_share}")
+            self.unconstrained_share = float(unconstrained_share)
+        self.budget_ratio = None
+        self.budget = None
+        self.budget_condition = np.array([BUDGET_LOG2_CLIP, 1.0], dtype=np.float32)
+
         # MORL & Preference configuration
         self.n_cycle = n_cycle
         self.episode_count = 0
@@ -218,11 +244,17 @@ class fheEnvUnified(gym.Env):
         # Unified Observation Space
         obs_dict = {
             "observation": spaces.Box(low=-np.inf, high=np.inf, shape=(self.embedding_dim,), dtype=np.float32),
-            "budget_one_hot_encoding": spaces.Box(low=0, high=1, shape=(self.budget_dim,), dtype=np.float32),
             "action_mask": spaces.Box(low=0, high=1, shape=(len(self.rules.keys()) * self.max_positions,), dtype=np.float32),
             "preference_vector": spaces.Box(low=0, high=1, shape=(2,), dtype=np.float32),
             "noise_ratio": spaces.Box(low=0, high=20, shape=(1,), dtype=np.float32),
         }
+        if self.relative_budget:
+            # [log2(B / M0), unconstrained]: the policy is conditioned on any budget, not on a list.
+            obs_dict["budget_condition"] = spaces.Box(low=np.array([-BUDGET_LOG2_CLIP, 0.0], dtype=np.float32),
+                                                      high=np.array([BUDGET_LOG2_CLIP, 1.0], dtype=np.float32),
+                                                      dtype=np.float32)
+        else:
+            obs_dict["budget_one_hot_encoding"] = spaces.Box(low=0, high=1, shape=(self.budget_dim,), dtype=np.float32)
         if self.constraint_method == "margin_barrier":
             obs_dict["budget_margin"] = spaces.Box(low=-1, high=1, shape=(1,), dtype=np.float32)
 
@@ -284,13 +316,16 @@ class fheEnvUnified(gym.Env):
         self.initial_ops, self.initial_keys = self.get_split_costs(self.expression)
         self.curr_ops, self.curr_keys = self.initial_ops, self.initial_keys
 
-        # Budget sampling
-        budget = int(self.np_random.choice(self.active_budgets))
-        if isinstance(options, dict):
-            budget = options.get("budget", budget)
-        self.set_noise_budget(budget)
-
         self.initial_constraint = self.curr_constraint = self._estimate(self.expression)
+
+        # Budget sampling (a relative budget needs the starting peak, estimated just above)
+        if self.relative_budget:
+            self._set_relative_budget(options if isinstance(options, dict) else {})
+        else:
+            budget = int(self.np_random.choice(self.active_budgets))
+            if isinstance(options, dict):
+                budget = options.get("budget", budget)
+            self.set_noise_budget(budget)
 
         # Preference sampling
         if isinstance(options, dict) and "preference_vector" in options:
@@ -339,11 +374,15 @@ class fheEnvUnified(gym.Env):
 
         obs = {
             "observation": embedding,
-            "budget_one_hot_encoding": self.budget_one_hot_encoding,
             "action_mask": self.get_action_mask(),
             "preference_vector": w,
             "noise_ratio": np.array([ratio], dtype=np.float32),
         }
+
+        if self.relative_budget:
+            obs["budget_condition"] = self.budget_condition
+        else:
+            obs["budget_one_hot_encoding"] = self.budget_one_hot_encoding
 
         if self.constraint_method == "margin_barrier":
             margin = np.clip((self.budget - constraint_val) / max(self.budget, 1), -1.0, 1.0)
@@ -487,7 +526,7 @@ class fheEnvUnified(gym.Env):
                 violation_ratio = (self.curr_constraint - self.budget) / max(self.budget, 1)
                 reward = cost_reward - 50.0 * (violation_ratio ** 2)
             else:
-                if self.budget <= UNCONSTRAINED_BUDGET_THRESHOLD:
+                if not self._unconstrained():
                     utilization = self.curr_constraint / max(self.budget, 1)
                     reward = cost_reward + utilization * 5.0
                 else:
@@ -499,7 +538,7 @@ class fheEnvUnified(gym.Env):
                 reward = -100.0
             else:
                 cost_reward = self.calculate_final_reward()
-                if self.budget <= UNCONSTRAINED_BUDGET_THRESHOLD:
+                if not self._unconstrained():
                     utilization = self.curr_constraint / max(self.budget, 1)
                     reward = cost_reward + utilization * 5.0
                 else:
@@ -723,6 +762,46 @@ class fheEnvUnified(gym.Env):
     def set_active_budgets(self, budgets):
         self.active_budgets = list(budgets)
 
+    def set_budget_ratios(self, lo: float, hi: float):
+        """Range [r_min, r_max] of the relative memory budgets sampled in training (also for a curriculum)."""
+        if not 0.0 < lo <= hi:
+            raise ValueError(f"budget ratios need 0 < r_min <= r_max, not ({lo}, {hi})")
+        self.budget_ratios = (float(lo), float(hi))
+
+    def _unconstrained(self) -> bool:
+        if self.budget is None:
+            return True
+        if self.relative_budget:
+            return self.budget >= UNCONSTRAINED_MEM_BUDGET
+        return self.budget > UNCONSTRAINED_BUDGET_THRESHOLD
+
+    def _set_relative_budget(self, options: dict):
+        """Memory budget of the episode, relative to the starting peak M0 = initial_constraint.
+
+        options["budget"] (MB, e.g. a device's RAM) or options["budget_ratio"] (r) set it; otherwise it
+        is sampled: unconstrained with probability unconstrained_share, else r log-uniform in budget_ratios.
+        """
+        m0 = max(float(self.initial_constraint), 1e-9)
+        if options.get("budget") is not None:
+            budget = float(options["budget"])
+            ratio = None if budget >= UNCONSTRAINED_MEM_BUDGET else budget / m0
+        elif "budget_ratio" in options:
+            ratio = options["budget_ratio"]
+            ratio = None if ratio is None else float(ratio)
+        elif self.np_random.random() < self.unconstrained_share:
+            ratio = None
+        else:
+            lo, hi = self.budget_ratios
+            ratio = float(np.exp(self.np_random.uniform(np.log(lo), np.log(hi))))
+        self.budget_ratio = ratio
+        if ratio is None:
+            self.budget = float(UNCONSTRAINED_MEM_BUDGET)
+            self.budget_condition = np.array([BUDGET_LOG2_CLIP, 1.0], dtype=np.float32)
+        else:
+            self.budget = ratio * m0
+            self.budget_condition = np.array([np.clip(np.log2(ratio), -BUDGET_LOG2_CLIP, BUDGET_LOG2_CLIP), 0.0],
+                                             dtype=np.float32)
+
     def get_action_mask(self) -> np.ndarray:
         n_actions = len(self.rules.keys()) * self.max_positions
         mask = np.zeros(n_actions, dtype=np.float32)
@@ -730,7 +809,7 @@ class fheEnvUnified(gym.Env):
             use_masking = (
                 self.constraint_method == "noise_masking"
                 and self.budget is not None
-                and self.budget < UNCONSTRAINED_BUDGET_THRESHOLD
+                and not self._unconstrained()
             )
         except Exception:
             use_masking = False

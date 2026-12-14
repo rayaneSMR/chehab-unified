@@ -87,7 +87,21 @@ def parse_arguments(args=None):
         "--budgets",
         type=str,
         default=None,
-        help="Comma-separated list of budgets (e.g., '1500,2000,2600,1000000' for mem, '230,236,369,9000000' for noise)",
+        help="Comma-separated list of noise budgets (e.g. '230,236,369,9000000'); memory budgets are "
+             "relative (--budget_ratios)",
+    )
+    train_parser.add_argument(
+        "--budget_ratios",
+        type=str,
+        default=None,
+        help="Memory budgets B = r * M0, M0 the program's starting peak: 'r_min,r_max', r sampled "
+             "log-uniformly per episode (default: env_unified.DEFAULT_MEM_BUDGET_RATIOS)",
+    )
+    train_parser.add_argument(
+        "--unconstrained_share",
+        type=float,
+        default=0.25,
+        help="Share of the training episodes without a memory budget (default: 0.25)",
     )
     train_parser.add_argument(
         "--timesteps",
@@ -591,6 +605,9 @@ def main(args=None):
                 rules_subset=getattr(parsed_args, "rules_subset", "all"),
                 eval_benchmarks=getattr(parsed_args, "eval_benchmarks", None),
                 eval_prefs=getattr(parsed_args, "eval_prefs", None),
+                budget_ratios=(tuple(float(r) for r in parsed_args.budget_ratios.split(","))
+                               if parsed_args.budget_ratios else None),
+                unconstrained_share=parsed_args.unconstrained_share,
             )
 
     # ─────────────────────────────── TEST ─────────────────────────────
