@@ -29,7 +29,8 @@ from .policy import HierarchicalMaskablePolicy
 from .policy_film_b import HierarchicalMaskablePolicyFiLMB
 from .utils import load_expressions, create_rules
 from .logger import log_training_details
-from .callbacks import linear_schedule, EntCoefScheduler, ParetoEvalCallback, UnifiedMetricsCallback
+from .callbacks import (linear_schedule, EntCoefScheduler, ParetoEvalCallback, UnifiedMetricsCallback,
+                        CurriculumCallback, curriculum_phases)
 from .pareto import generate_pref_list
 
 def set_random_seed(seed: int = 42):
@@ -420,6 +421,16 @@ def train_agent(
         pass
 
     callbacks = [ent_callback, pareto_eval_cb, checkpoint_callback, unified_metrics_cb]
+    if curriculum:
+        # Budgets from loose to tight over the training (it used to be accepted and ignored).
+        if constraint_metric == "mem":
+            from .env_unified import DEFAULT_MEM_BUDGET_RATIOS
+            phases, boundaries = curriculum_phases("mem", budget_ratios=budget_ratios or DEFAULT_MEM_BUDGET_RATIOS)
+        else:
+            from .env_unified import fheEnvUnified
+            phases, boundaries = curriculum_phases(constraint_metric,
+                                                   budget_options=budget_options or fheEnvUnified.DEFAULT_NOISE_BUDGETS)
+        callbacks.append(CurriculumCallback(phases, boundaries))
     if use_lagrange:
         _train_lagrangian_loop(
             model, env, val_env,

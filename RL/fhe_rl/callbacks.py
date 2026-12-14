@@ -344,13 +344,16 @@ class ParetoEvalCallback(BaseCallback):
 
 
 class CurriculumCallback(BaseCallback):
-    """Gradually widens the set of budgets sampled during training.
+    """Gradually widens the budgets sampled during training, from loose to tight.
 
     Parameters
     ----------
-    budget_phases : list[list[int]]
-        Budget lists for each phase.  Phase 0 is used from the start.
-        Example: [[60,80], [60,80,100,200], [60,80,100,200,1000000]]
+    budget_phases : list
+        One entry per phase; phase 0 is used from the start. An entry is either
+        - a tuple (r_min, r_max): the range of relative memory budgets B = r * M0
+          (fheEnvUnified.set_budget_ratios), e.g. [(1.0, 1.5), (0.71, 1.5), (0.5, 1.5)]; or
+        - a list of absolute budgets (noise constraint, set_active_budgets),
+          e.g. [[9000000, 369], [9000000, 369, 236], [9000000, 369, 236, 230]].
     phase_boundaries : list[float]
         Training progress thresholds (0→1) at which to advance.
         Example: [0.33, 0.66] means phase 1 starts at 33% and phase 2 at 66%.
@@ -358,6 +361,8 @@ class CurriculumCallback(BaseCallback):
 
     def __init__(self, budget_phases, phase_boundaries, verbose=0):
         super().__init__(verbose)
+        if len(budget_phases) != len(phase_boundaries) + 1:
+            raise ValueError("a curriculum needs one more phase than boundaries")
         self.budget_phases = budget_phases
         self.phase_boundaries = phase_boundaries
         self._current_phase = 0
@@ -381,7 +386,30 @@ class CurriculumCallback(BaseCallback):
         env = self.model.get_env()
         while hasattr(env, 'venv'):
             env = env.venv
-        env.env_method('set_active_budgets', budgets)
+        if isinstance(budgets, tuple):
+            env.env_method('set_budget_ratios', *budgets)
+        else:
+            env.env_method('set_active_budgets', budgets)
+
+
+def curriculum_phases(constraint_metric: str, budget_ratios=None, budget_options=None, n_phases: int = 3):
+    """Budget phases from loose to tight, ending on the full training range, and their boundaries
+    (equal shares of the training).
+
+    Memory: r_max stays; r_min goes geometrically from min(1, r_max) (budgets the starting program
+    already fits, or nearly) down to the full r_min. Noise: the absolute budgets from the loosest,
+    one group more per phase.
+    """
+    boundaries = [k / n_phases for k in range(1, n_phases)]
+    if constraint_metric == "mem":
+        lo, hi = budget_ratios
+        start = min(1.0, hi)
+        if lo >= start:
+            return [(lo, hi)] * n_phases, boundaries
+        return [(round(start * (lo / start) ** (k / (n_phases - 1)), 4), hi) for k in range(n_phases)], boundaries
+    loosest_first = sorted(budget_options, reverse=True)
+    sizes = [max(1, round(len(loosest_first) * (k + 1) / n_phases)) for k in range(n_phases)]
+    return [loosest_first[:n] for n in sizes], boundaries
 
 
 def linear_schedule(start: float, end: float = 0.0):
