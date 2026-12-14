@@ -57,6 +57,7 @@ def main(path: str, history: int = 60) -> int:
     double_rescales, first_error, bootstraps, statements = [], None, 0, 0
     lowest = top
     boot_inputs = Counter()                 # depth of each bootstrap's input
+    idle_boots = []                         # the first bootstraps of a ciphertext still at the top
 
     def note(name, lineno, text):
         hist[name].append((lineno, depth.get(name), text))
@@ -79,6 +80,8 @@ def main(path: str, history: int = 60) -> int:
         elif kind == "bootstrap":
             bootstraps += 1
             boot_inputs[depth.get(mt[2])] += 1
+            if depth.get(mt[2]) == top and len(idle_boots) < 3:   # bootstraps a ciphertext with every level left
+                idle_boots.append((lineno, line, list(hist[mt[2]])[-12:]))
             depth[mt[1]] = top
             multiplied[mt[1]] = False
             hist[mt[1]].clear()
@@ -122,6 +125,10 @@ def main(path: str, history: int = 60) -> int:
         print("depth of the bootstrap inputs (levels left unused):",
               ", ".join(f"{d} ({last - d}): {n}" if d is not None else f"unknown: {n}"
                         for d, n in sorted(boot_inputs.items(), key=lambda kv: (kv[0] is None, kv[0] or 0))))
+    for lineno, line, story in idle_boots:
+        print(f"bootstrap of a ciphertext with every level left, line {lineno}: {line}")
+        for ln, d, text in story:
+            print(f"   line {ln:>7}  depth after {d}  {text}")
     print(f"rescales of a ciphertext not multiplied since its last rescale: {len(double_rescales)}")
     for lineno, line in double_rescales[:10]:
         print(f"   line {lineno}: {line}")
