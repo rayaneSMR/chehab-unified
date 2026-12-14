@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 
 CT = r"(c\d+)"
 RULES = [
@@ -56,6 +56,7 @@ def main(path: str, history: int = 60) -> int:
     hist: dict[str, deque] = defaultdict(lambda: deque(maxlen=history))
     double_rescales, first_error, bootstraps, statements = [], None, 0, 0
     lowest = top
+    boot_inputs = Counter()                 # depth of each bootstrap's input
 
     def note(name, lineno, text):
         hist[name].append((lineno, depth.get(name), text))
@@ -77,6 +78,7 @@ def main(path: str, history: int = 60) -> int:
             depth["temp_rot"] = depth.get(mt[2])
         elif kind == "bootstrap":
             bootstraps += 1
+            boot_inputs[depth.get(mt[2])] += 1
             depth[mt[1]] = top
             multiplied[mt[1]] = False
             hist[mt[1]].clear()
@@ -116,6 +118,10 @@ def main(path: str, history: int = 60) -> int:
             first_error = (lineno, line, x, list(hist[x]))   # its history up to the error, frozen
 
     print(f"{statements} statements, {bootstraps} bootstraps, deepest depth reached {lowest} (Q0 only at {last})")
+    if boot_inputs:
+        print("depth of the bootstrap inputs (levels left unused):",
+              ", ".join(f"{d} ({last - d}): {n}" if d is not None else f"unknown: {n}"
+                        for d, n in sorted(boot_inputs.items(), key=lambda kv: (kv[0] is None, kv[0] or 0))))
     print(f"rescales of a ciphertext not multiplied since its last rescale: {len(double_rescales)}")
     for lineno, line in double_rescales[:10]:
         print(f"   line {lineno}: {line}")
