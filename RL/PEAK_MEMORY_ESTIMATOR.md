@@ -63,6 +63,8 @@ Sizes are in 64-bit words, with ring degree N, Q ciphertext primes and P key-swi
 
 `term_levels` gives each term its level. Inputs start at the top level (Q − 1). An operation takes the lowest level of its ciphertext operands, minus what the profile says it consumes (`level_drop`, for example one level for a product followed by a rescale). A bootstrap returns to the top.
 
+The profile can build the library's context on a larger ring than the circuit uses (`Profile.ring`). `Ring.q` is then the context's Q, which sizes temporaries and new ciphertexts, and `Ring.levels` the circuit's primes, which set its top level. Only HEonGPU with bootstrapping does this (section 6.1).
+
 ### 4.3 The sweep (`peak_memory`)
 
 The core walks the operations in program order and keeps the memory alive at each step:
@@ -167,6 +169,52 @@ The three phases inside one `Bootstrap`:
 
 There is no runtime constant: the pool counts only HEonGPU's own allocations.
 
+### 6.1 Bootstrapping
+
+`gen_func_heongpu` generates bootstrapping with `regular_bootstrapping` and Lattigo v5.0.7's default layout, so both libraries run the same scheme:
+- one context: the circuit's Q primes, then SlotsToCoeffs (3 × 39 bits), EvalMod (8 × 60) and CoeffsToSlots (4 × 56), and P = `log_p_boot`;
+- `EvalModConfig`'s defaults (K 16, cosine of degree 30, 3 double angles) and `EncodingMatrixConfig`'s (BSGS ratio 2; 4 pieces for CoeffsToSlots, 3 for SlotsToCoeffs);
+- a secret key of Hamming weight 192 and an ephemeral sparse key of weight 32;
+- inputs, plaintext inputs and constants are encrypted or encoded over all of Q, then dropped to the circuit's top level. Ciphertexts are dropped in place and keep their full buffer. Plaintexts are dropped out of place into a new plaintext, so the full one is freed;
+- a bootstrap drops its operand to level 0 in place and calls `regular_bootstrapping`. Its output is at the circuit's top level, in a buffer of the full context.
+
+Nothing is measured or fitted. `RL/fhe_rl/heongpu_bootstrap.py` ports the index logic of HEonGPU's `Vandermonde` class (`generate_E_diagonals_index`, `split_E`, `split_E_inv`, `bsgs_index`, `find_best_bsgs_split`, `generate_key_indexs`). At N = 2^16 it gives:
+- SlotsToCoeffs: 32, 63, 63 diagonals, 8 baby steps each;
+- CoeffsToSlots: 31, 31, 31, 8 diagonals, with 8, 8, 8, 4 baby steps;
+- 48 rotation keys, plus the conjugation key.
+
+With Q' = Q + P of the context, d the key-switching digits and q_c the circuit's primes:
+
+| Object | Formula | Source |
+|---|---|---|
+| encoded matrices | piece m of a matrix starting at level L, out of k pieces: one plaintext per diagonal over (L + 2 − k + m) Q primes and P. L = q_c + 2 for SlotsToCoeffs, q_c + 14 for CoeffsToSlots | `encode_V_matrixs`, `encode_V_inv_matrixs` |
+| bootstrapping Galois keys | (keys + 1) × 2 d Q' N | `bootstrapping_key_indexs`, `Galoiskey` |
+| switching keys | dense-to-sparse and sparse-to-dense, 2 × 2 d Q' N, plus the sparse secret key Q' N | `generate_switch_key`, `Secretkey` |
+| matrix generation (setup only) | 2 N per diagonal (the V matrices and their rotated copies) + Q' N (`temp_full`), while the bootstrapping keys do not exist yet | `generate_bootstrapping_params` |
+| inside one bootstrap | simulated call by call (below) | `regular_bootstrapping` |
+
+The `Simulator` replays `regular_bootstrapping` and allocates and frees what each HEonGPU function does on the pool:
+- the in-place drop to level 0 (temporary NQ);
+- `scale_up`, then `mod_up_from_q0`: dense-to-sparse key switch, INTT, raise, sparse-to-dense key switch;
+- `coeff_to_slot`: `multiply_matrix` over the 4 pieces, then conjugate, add and sub. Each piece holds its hoisted decomposition, baby-step results and giant-step buffers until its ModDown and rescale;
+- `eval_mod` twice: `gen_power`, `evaluate_poly_recurse` on the split degrees, then the double angles;
+- `slot_to_coeff`: add, then `multiply_matrix` over the 3 pieces.
+
+It uses the operation formulas of the table above. Scales are tracked in log2, because `evaluate_poly_recurse` chooses its splits from them. The model adds the bootstrap's peak on top of the memory alive before it, plus the copy of the operand when the generated code makes one (`cX = cY`).
+
+ResNet20 (N = 2^16, q_c = 11, 26 Q primes and 8 P primes), peak of one bootstrap in N words: CoeffsToSlots 1,736 (868 MB, the largest), EvalMod 1,642, SlotsToCoeffs 1,230, ModRaise 580. Predicted peak: 67.6 GB, at a bootstrap:
+
+| Component | MB |
+|---|---|
+| plaintexts | 33,132 |
+| circuit Galois keys | 22,304 |
+| bootstrapping Galois keys | 6,664 |
+| bootstrapping matrices | 3,298.5 |
+| inside the bootstrap | 868 |
+| ciphertext buffers | 784 |
+| switching keys | 289 |
+| relinearisation key | 136 |
+
 ## 7. Validation
 
 ### 7.1 Data
@@ -237,12 +285,7 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 ### 7.4 What could not be tested
 
-- **HEonGPU networks: none ran.** All failed when the generated parameters were rejected by HEonGPU:
-  - N = 2^9 is below its minimum of 2^12;
-  - primes of 26 and 29 bits are below its 30-bit minimum;
-  - lola and mlp exceed the 128-bit security bound once the generator raises P to 50 bits.
-
-  The parameter fix waits on the owner of `dnn_tensor_benchmarks.cpp`. HEonGPU is therefore validated on the 462 programs and the 24 probe programs only. Its networks rely on the same core and on the profile those programs check; the bootstrap is not modelled for HEonGPU.
+- **HEonGPU networks: not yet measured.** None had run: HEonGPU rejected their parameters, and the generator could not emit bootstrapping. Both are fixed (section 4 of the fixes document). HEonGPU is so far validated on the 462 programs and the 24 probe programs only. The bootstrap term (section 6.1) is derived but not measured; the network run (job 19874491) will check the bootstrapping setup steps with the probes and the ResNet peak.
 - **resnet50_relu / resnet50_silu (Lattigo):**
   - an earlier run was killed at 105 GB (exit 137);
   - the SiLU one failed (exit 2);
@@ -266,6 +309,8 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 |---|---|
 | `RL/fhe_rl/unified_memory.py` | the model: core, profiles, sweep |
 | `RL/fhe_rl/compiled_memory.py` | compiles RL states and calls the model (used by `env_unified.py`, `run.py`, `test.py`, `unified_bisection.py`, `preoptimize_dataset.py`) |
+| `RL/fhe_rl/heongpu_bootstrap.py` | HEonGPU's bootstrapping: matrix and key counts, setup objects, simulation of one bootstrap |
+| `src/fheco/code_gen/gen_func_heongpu.cpp` | generates HEonGPU code, bootstrapping included |
 | `RL/fhe_rl/bootstrap_counts/` | cached Lattigo bootstrap counts |
 | `benchmarks/memory_costs/btpcounts/` | asks Lattigo for the bootstrap counts |
 | `scripts/measure_unified_lattigo.sbatch`, `scripts/measure_unified_heongpu.sbatch` | measure the bench/train states and networks |

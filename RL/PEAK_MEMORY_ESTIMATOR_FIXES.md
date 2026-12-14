@@ -12,6 +12,7 @@ Before these fixes, the model under-predicted: bench median −5.0%, worst −31
 | 2 | The context's NTT/INTT tables and the encoder, encryptor and decryptor objects were missing | GPU pool probes after each setup step | context 2N per prime of Q and P; encoder FFT tables 2.25N; device copies of pk and sk | `b67f3ef0`, `0ecd229f` |
 | 3 | Several operation temporaries were wrong | pool probes around each operation (24 probe programs) | `negate` allocates a new output; `add_plain`/`sub_plain` work in place; `at_same_level` copies the operand that is above; relinearise and rescale temporaries from `relinearize`/`rescale_inplace` | `b67f3ef0` |
 | 4 | The peak of small programs is during input encryption, which the model did not consider | probes: setup + inputs matched to the byte except during encryption | `input_encryption`: NQ + 2 ciphertexts + 5N(Q+P) (`encrypt_ckks`'s `gpu_space`) | `0ecd229f` |
+| 4b | Bootstrapping was modelled for Lattigo only (counts from `btpcounts`); HEonGPU had none, since its generated code could not bootstrap | checking every branch: none generated HEonGPU bootstrapping | derived from HEonGPU's source (`heongpu_bootstrap.py`): matrix and key counts, setup objects, call-by-call simulation of `regular_bootstrapping`; the context's ring is separate from the circuit's levels, and inputs keep their full-Q buffer. Not yet measured | `0a648d7a` |
 
 ## 2. Lattigo model
 
@@ -56,8 +57,10 @@ Effect on Lattigo:
 | # | Issue | Status |
 |---|---|---|
 | 13 | conv2d, cryptonets and full_dnn used N = 2^9: HEonGPU's minimum is 2^12 ("Poly modulus degree is not supported"), and it is not 128-bit secure | N raised to the smallest secure one: conv2d 2^13, cryptonets and full_dnn 2^14 (`6bc1d5d5`) |
-| 14 | HEonGPU rejects primes below 30 bits; the networks use 26 and 29-bit primes ("invalid modulus bit size") | open: waiting on the owner of `dnn_tensor_benchmarks.cpp` |
-| 15 | lola and mlp fail HEonGPU's security check: the generator raises P primes to 50 bits (`std::max(50, log_p)`), giving 259 bits > 218 at N = 2^13 | open, same owner; Orion's configs were checked as a reference (no N = 2^9; lola N 2^13; mlp N 2^13 standard ring) |
+| 14 | HEonGPU rejects primes below 30 bits; the networks use 26 and 29-bit primes ("invalid modulus bit size") | all primes 30 bits or more, the same parameters for both libraries (`3ce2b591`) |
+| 15 | lola and mlp fail HEonGPU's security check: the generator raises P primes to 50 bits (`std::max(50, log_p)`), giving 259 bits > 218 at N = 2^13 | lola and mlp at N = 2^14 on the standard ring, P {50, 50} (`3ce2b591`) |
+| 15b | The ResNets never ran on HEonGPU: the generator had no bootstrapping, and their 61-bit P primes exceed HEonGPU's 60-bit limit | `regular_bootstrapping` generated with Lattigo's default layout; P lowered to 60 bits for both libraries (1,756 ≤ 1,761 bits at N = 2^16) (`9f0f9d23`) |
+| 15c | With bootstrapping, constants were encoded over all 26 primes and dropped in place, keeping the full buffer: about 82 GB of plaintexts for ResNet20 | plaintexts dropped out of place into a new plaintext, freeing the full one (`d8f54d49`) |
 | 16 | SiLU ResNets reached the bootstrap with an invalid scale | SiLU approximation built from ciphertext operations only (`e958de94`) |
 | 17 | resnet50_relu was killed at 105 GB (exit 137); resnet50_silu failed (exit 2) | rerun on a 1 TB node (job 19867791) waiting on the group memory quota (`AssocGrpMemLimit`) |
 | 18 | alexnet: the model predicts about 1.1 TB | never run |
@@ -76,5 +79,5 @@ Effect on Lattigo:
 ## 6. Open items
 
 1. resnet50 on Lattigo (job 19867791).
-2. HEonGPU network parameters (items 14 and 15), then the HEonGPU network measurements.
+2. The HEonGPU network measurements (job 19874491), which also check the bootstrap term (item 4b). The Lattigo ResNet bootstrap counts must be regenerated for the 60-bit P (done on first use).
 3. The memory budgets of the ε-constraint method, parked until the estimator was final.
