@@ -74,8 +74,8 @@ def setup_steps(program: dict, prof: HEonGPU, r) -> dict[str, int]:
     s = prof.setup(program, r)
     terms = program["terms"]
     n_in = len({t["label"] for t in terms if t["role"] == "input" and t["type"] == "cipher"})
-    n_plain = sum(1 for t in terms if t["role"] == "const") + len(
-        {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"})
+    # Constants are encoded in the circuit function, after this step: only plaintext inputs count.
+    n_plain = len({t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"})
     steps = {"context": s["context"], "secret_key": r.poly(r.q + r.p), "public_key": 2 * r.poly(r.q + r.p),
              "relin_key": s["relin_key"], "galois_keys": s["galois_keys"],
              "encoder_encryptor_ops": s["encoder_encryptor_ops"],
