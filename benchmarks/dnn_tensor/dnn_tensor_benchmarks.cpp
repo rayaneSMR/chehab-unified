@@ -385,14 +385,16 @@ ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
   }
   else if (benchmark == "resnet" || benchmark.rfind("resnet", 0) == 0)
   {
-    // Config for ResNet Parameter Set. Not run on HEonGPU, whose generator has no bootstrapping.
+    // Config for ResNet Parameter Set. Orion's 61-bit P primes exceed HEonGPU's 60 bits, and with
+    // the 15 primes of Lattigo's default bootstrapping its Q+P would be 1764 bits, above the 1761 of
+    // 128-bit security at 2^16: 60-bit P primes make it 1756.
     params.log_n = 16;
     params.log_q = {55, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40};
-    params.log_p = {61, 61, 61};
+    params.log_p = {60, 60, 60};
     params.log_scale = 40;
     params.hamming_weight = 192;
     params.ring_type = ckks::RingType::Standard;
-    params.log_p_boot = {61, 61, 61, 61, 61, 61, 61, 61};
+    params.log_p_boot = {60, 60, 60, 60, 60, 60, 60, 60};
     params.enable_bootstrap = true;
   }
   else if (benchmark == "alexnet")

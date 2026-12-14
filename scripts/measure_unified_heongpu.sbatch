@@ -23,7 +23,7 @@
 #   train  the same on 50 expressions of the training set
 #   probe  the states of $PROBE_SOURCES (bench set) again, with the exact peak of every circuit
 #          statement: the sources the model underpredicted most in the first GPU measurements
-#   nets   the networks of $NETWORKS (those that need bootstrapping fail: HEonGPU's generator has none)
+#   nets   the networks of $NETWORKS (alexnet fails: it needs N = 2^17, above HEonGPU's 2^16)
 #
 #   sbatch scripts/measure_unified_heongpu.sbatch
 #   SETS=probe sbatch scripts/measure_unified_heongpu.sbatch

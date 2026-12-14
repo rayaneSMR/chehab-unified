@@ -27,6 +27,20 @@ namespace fheco::code_gen::heongpu
 namespace
 {
 
+// Bootstrapping is Lattigo v5.0.7's default (hefloat/bootstrapping/parameters_literal.go), which the
+// Lattigo generator uses: the same primes in the same order above the circuit's, the same EvalMod
+// (K 16, Mod1Degree 30, 3 double angles, message ratio 2^8: HEonGPU's EvalModConfig defaults) and an
+// ephemeral secret of the same weight, so that both libraries run the same bootstrapping. EvalMod
+// takes bits.Len(30) = 5 levels for its polynomial and 3 for the double angles.
+constexpr int stc_levels = 3, stc_log_scale = 39;
+constexpr int eval_mod_levels = 8, eval_mod_log_scale = 60;
+constexpr int cts_levels = 4, cts_log_scale = 56;
+constexpr int boot_levels = stc_levels + eval_mod_levels + cts_levels;
+constexpr int ephemeral_secret_weight = 32;
+
+// Whether the program being generated bootstraps, set by gen_func_heongpu.
+bool bootstrapping = false;
+
 string reference_name(size_t term_id)
 {
   return "ref_" + to_string(term_id);
@@ -222,7 +236,14 @@ void gen_func_heongpu(
   const ckks::CKKSParams* ckks_params)
 {
   passes::prepare_code_gen(func);
-  
+
+  size_t bootstrap_count = 0;
+  for (auto term : func->get_top_sorted_terms())
+    bootstrap_count += term->is_operation() && term->op_code().type() == ir::OpCode::Type::bootstrap;
+  bootstrapping = scheme == 1 && ckks_params && ckks_params->enable_bootstrap;
+  if (bootstrap_count && !bootstrapping)
+    throw logic_error("HEonGPU code generation: the program bootstraps but its CKKS parameters do not enable bootstrapping");
+
   os << header_includes << "\n";
   os << source_includes << "\n";
   os << source_usings << "\n";
@@ -240,6 +261,31 @@ void gen_func_heongpu(
     first = false;
   }
   os << "};\n}\n\n";
+
+  os << "// Primes above the circuit's, used only by bootstrapping.\n";
+  os << "constexpr int BOOT_LEVELS = " << (bootstrapping ? boot_levels : 0) << ";\n\n";
+  if (bootstrapping)
+  {
+    os << "// Bootstrapping keys, made in main: the Galois keys of its linear transforms, apart from the\n"
+          "// circuit's as in Lattigo, and the switching keys to and from the sparse ephemeral secret.\n";
+    os << "heongpu::Galoiskey<SCHEME>* boot_galois_keys = nullptr;\n";
+    os << "heongpu::Switchkey<SCHEME>* swk_dense_to_sparse = nullptr;\n";
+    os << "heongpu::Switchkey<SCHEME>* swk_sparse_to_dense = nullptr;\n\n";
+    os << "// Ciphertexts and plaintexts are made at the top of the whole chain: the circuit starts below the\n"
+          "// bootstrapping primes, at the level Lattigo starts it.\n";
+    os << "template <typename T>\n";
+    os << "void to_circuit_level(heongpu::HEArithmeticOperator<SCHEME>& ops, T& x) {\n";
+    os << "    while (x.depth() < BOOT_LEVELS) ops.mod_drop_inplace(x);\n";
+    os << "}\n\n";
+    os << "// regular_bootstrapping takes a ciphertext holding Q0 only: x is dropped there in place (Lattigo's\n"
+          "// ScaleDown also resizes its input). The result is at the circuit's top level.\n";
+    os << "heongpu::Ciphertext<SCHEME> bootstrap(heongpu::HEArithmeticOperator<SCHEME>& ops, "
+          "heongpu::Ciphertext<SCHEME>& x, heongpu::Relinkey<SCHEME>& relin_key) {\n";
+    os << "    while (x.level() > 0) ops.mod_drop_inplace(x);\n";
+    os << "    return ops.regular_bootstrapping(x, *boot_galois_keys, relin_key, swk_dense_to_sparse, "
+          "swk_sparse_to_dense);\n";
+    os << "}\n\n";
+  }
 
   if (scheme == 1)
   {
@@ -363,16 +409,25 @@ void gen_func_heongpu(
   } else { // CKKS
     if (ckks_params) {
         os << "    int poly_modulus_degree = " << ckks_params->poly_modulus_degree() << ";\n";
+        // With bootstrapping, one context holds the circuit's primes and, above them, those of
+        // SlotsToCoeffs, EvalMod and CoeffsToSlots, in that order; P is the bootstrapping one.
+        std::vector<int> q = ckks_params->log_q;
+        if (bootstrapping) {
+            q.insert(q.end(), stc_levels, stc_log_scale);
+            q.insert(q.end(), eval_mod_levels, eval_mod_log_scale);
+            q.insert(q.end(), cts_levels, cts_log_scale);
+        }
+        const std::vector<int>& p = bootstrapping ? ckks_params->bootstrap_log_p() : ckks_params->log_p;
         os << "    std::vector<int> q_bits = {";
-        for (size_t i = 0; i < ckks_params->log_q.size(); ++i) {
+        for (size_t i = 0; i < q.size(); ++i) {
             if (i > 0) os << ", ";
-            os << ckks_params->log_q[i];
+            os << q[i];
         }
         os << "};\n";
         os << "    std::vector<int> p_bits = {";
-        for (size_t i = 0; i < ckks_params->log_p.size(); ++i) {
+        for (size_t i = 0; i < p.size(); ++i) {
             if (i > 0) os << ", ";
-            os << std::max(50, ckks_params->log_p[i]);
+            os << std::max(50, p[i]);
         }
         os << "};\n";
         os << "    double scale = pow(2.0, " << ckks_params->log_scale << ");\n";
@@ -391,7 +446,10 @@ void gen_func_heongpu(
   os << "    context->generate();\n\n";
 
   os << "    heongpu::HEKeyGenerator<SCHEME> keygen(context);\n";
-  os << "    heongpu::Secretkey<SCHEME> secret_key(context);\n";
+  if (bootstrapping)
+    os << "    heongpu::Secretkey<SCHEME> secret_key(context, " << ckks_params->hamming_weight << ");\n";
+  else
+    os << "    heongpu::Secretkey<SCHEME> secret_key(context);\n";
   os << "    keygen.generate_secret_key(secret_key);\n";
   os << "    heongpu::Publickey<SCHEME> public_key(context);\n";
   os << "    keygen.generate_public_key(public_key, secret_key);\n";
@@ -425,6 +483,32 @@ void gen_func_heongpu(
   os << "    heongpu::HEDecryptor<SCHEME> decryptor(context, secret_key);\n";
   os << "    heongpu::HEArithmeticOperator<SCHEME> ops(context, encoder);\n\n";
 
+  if (bootstrapping)
+  {
+    // Each phase starts at its top prime: SlotsToCoeffs right above the circuit's primes.
+    const int stc_start = static_cast<int>(ckks_params->log_q.size()) + stc_levels - 1;
+    const int eval_mod_start = stc_start + eval_mod_levels;
+    const int cts_start = eval_mod_start + cts_levels;
+    os << "    // Bootstrapping, made after the circuit's keys as in Lattigo.\n";
+    os << "    heongpu::BootstrappingConfig boot_config(\n";
+    os << "        heongpu::EncodingMatrixConfig(heongpu::LinearTransformType::SLOTS_TO_COEFFS, " << stc_start << "),\n";
+    os << "        heongpu::EvalModConfig(" << eval_mod_start << "),\n";
+    os << "        heongpu::EncodingMatrixConfig(heongpu::LinearTransformType::COEFFS_TO_SLOTS, " << cts_start << "));\n";
+    os << "    ops.generate_bootstrapping_params(scale, boot_config);\n";
+    os << "    std::vector<int> boot_rotations = ops.bootstrapping_key_indexs();\n";
+    os << "    heongpu::Galoiskey<SCHEME> boot_galois(context, boot_rotations);\n";
+    os << "    keygen.generate_galois_key(boot_galois, secret_key);\n";
+    os << "    boot_galois_keys = &boot_galois;\n";
+    os << "    heongpu::Secretkey<SCHEME> sparse_secret_key(context, " << ephemeral_secret_weight << ");\n";
+    os << "    keygen.generate_secret_key(sparse_secret_key);\n";
+    os << "    heongpu::Switchkey<SCHEME> dense_to_sparse(context);\n";
+    os << "    keygen.generate_switch_key(dense_to_sparse, sparse_secret_key, secret_key);\n";
+    os << "    heongpu::Switchkey<SCHEME> sparse_to_dense(context);\n";
+    os << "    keygen.generate_switch_key(sparse_to_dense, secret_key, sparse_secret_key);\n";
+    os << "    swk_dense_to_sparse = &dense_to_sparse;\n";
+    os << "    swk_sparse_to_dense = &sparse_to_dense;\n\n";
+  }
+
   os << "    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> encryptedInputs;\n";
   os << "    std::unordered_map<std::string, heongpu::Plaintext<SCHEME>> encodedInputs;\n";
   os << "    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> encryptedOutputs;\n";
@@ -448,6 +532,7 @@ void gen_func_heongpu(
     else os << "        encoder.encode(pt, values, scale);\n";
     os << "        heongpu::Ciphertext<SCHEME> ct(context);\n";
     os << "        encryptor.encrypt(ct, pt);\n";
+    if (bootstrapping) os << "        to_circuit_level(ops, ct);\n";
     os << "        encryptedInputs[\"" << label << "\"] = ct;\n";
     os << "    }\n";
   }
@@ -456,6 +541,7 @@ void gen_func_heongpu(
     os << "        heongpu::Plaintext<SCHEME> pt(context);\n";
     if (scheme == 0) os << "        encoder.encode(pt, values);\n";
     else os << "        encoder.encode(pt, values, scale);\n";
+    if (bootstrapping) os << "        to_circuit_level(ops, pt);\n";
     os << "        encodedInputs[\"" << label << "\"] = pt;\n";
     os << "    }\n";
   }
@@ -518,7 +604,7 @@ void gen_func_heongpu(
   os << "    std::cout << \"galois_keys_generation_time_(ms): \" << keys_elapsed << \"\\n\";\n";
   os << "    std::cout << \"total_execution_time_(ms): \" << (compute_ms + keys_elapsed) << \"\\n\";\n";
 
-  os << "    int level_start = (SCHEME == heongpu::Scheme::CKKS) ? static_cast<int>(q_bits.size()) - 1 : 0;\n";
+  os << "    int level_start = (SCHEME == heongpu::Scheme::CKKS) ? static_cast<int>(q_bits.size()) - 1 - BOOT_LEVELS : 0;\n";
   os << "    int level_end = -1;\n";
  os << "    for (auto& [name, ct] : encryptedOutputs) {\n";
 if (scheme == 1)
@@ -533,7 +619,7 @@ else
   os << "              << \",\\\"compute_ms\\\":\" << compute_ms\n";
   os << "              << \",\\\"decrypt_ms\\\":\" << decrypt_ms\n";
   os << "              << \",\\\"galois_keys\\\":\" << rotations.size()\n";
-  os << "              << \",\\\"bootstrap_count\\\":0\"\n";
+  os << "              << \",\\\"bootstrap_count\\\":" << bootstrap_count << "\"\n";
   os << "              << \",\\\"level_start\\\":\" << level_start\n";
   os << "              << \",\\\"level_end\\\":\" << level_end\n";
   os << "              << \",\\\"max_abs_error\\\":\" << max_err_json\n";
@@ -695,6 +781,11 @@ void gen_const_terms(
           os << "    }\n";
         }
       }
+      if (bootstrapping) {
+        os << "    to_circuit_level(ops, ";
+        gen_plain_var_id(object_id, os);
+        os << ");\n";
+      }
     }
   }
 }
@@ -800,6 +891,26 @@ void gen_term_eval(
     os << ", ";
     gen_plain_var_id(term->operands()[0]->id(), os);
     os << ");\n";
+    if (bootstrapping) {
+      os << "    to_circuit_level(ops, ";
+      gen_cipher_var_id(term_object_id, os);
+      os << ");\n";
+    }
+  }
+  else if (term->op_code().type() == ir::OpCode::Type::bootstrap)
+  {
+    if (term_object_id != operands_ctxt_objects_ids[0]) {
+        os << "    ";
+        gen_cipher_var_id(term_object_id, os);
+        os << " = ";
+        gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
+        os << ";\n";
+    }
+    os << "    ";
+    gen_cipher_var_id(term_object_id, os);
+    os << " = bootstrap(ops, ";
+    gen_cipher_var_id(term_object_id, os);
+    os << ", relin_key);\n";
   }
   else if (term->op_code().type() == ir::OpCode::Type::rotate)
   {
@@ -908,7 +1019,7 @@ void gen_term_eval(
     auto op_type = ir::OpType{term->op_code().type(), std::move(operands_types)};
     auto op_it = operation_mapping.find(op_type);
     if (op_it == operation_mapping.end())
-      // Skipping it (e.g. bootstrap) would generate a program that computes something else.
+      // Skipping it would generate a program that computes something else.
       throw logic_error("HEonGPU code generation: unsupported operation " + term->op_code().str_repr());
     string op_name(op_it->second);
 
