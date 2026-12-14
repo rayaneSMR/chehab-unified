@@ -526,23 +526,16 @@ class fheEnvUnified(gym.Env):
                 violation_ratio = (self.curr_constraint - self.budget) / max(self.budget, 1)
                 reward = cost_reward - 50.0 * (violation_ratio ** 2)
             else:
-                if not self._unconstrained():
-                    utilization = self.curr_constraint / max(self.budget, 1)
-                    reward = cost_reward + utilization * 5.0
-                else:
-                    reward = cost_reward
+                # Within budget: the speed reward alone. A bonus of 5 x (memory / budget) was removed: it
+                # paid the agent for using more of its budget even when that bought no speed.
+                reward = cost_reward
 
         # ── Margin Barrier Hard Penalty ──
         if self.constraint_method == "margin_barrier" and (terminated or truncated):
             if self.curr_constraint > self.budget:
                 reward = -100.0
             else:
-                cost_reward = self.calculate_final_reward()
-                if not self._unconstrained():
-                    utilization = self.curr_constraint / max(self.budget, 1)
-                    reward = cost_reward + utilization * 5.0
-                else:
-                    reward = cost_reward
+                reward = self.calculate_final_reward()   # no budget-use bonus (see NATO-SC)
 
         cost_red = ((self.initial_cost - self.current_cost) / max(self.initial_cost, 1e-6)) * 100.0
         ops_red = ((self.initial_ops - self.curr_ops) / max(self.initial_ops, 1e-6)) * 100.0

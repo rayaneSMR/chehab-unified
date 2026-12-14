@@ -206,12 +206,7 @@ class fheEnv(gym.Env):
             if self.curr_constraint > self.budget:
                 reward = -100.0
             else:
-                cost_reward = self.calculate_final_reward()
-                if self.budget <= UNCONSTRAINED_BUDGET_THRESHOLD:
-                    utilization = self.curr_constraint / max(self.budget, 1)
-                    reward = cost_reward + utilization * 5.0
-                else:
-                    reward = cost_reward
+                reward = self.calculate_final_reward()   # no budget-use bonus (see NATO-SC)
 
         # ── NATO-SC ──
         if self.constraint_method in ("nato_sc", "lagrangian_pid_nato") and (terminated or truncated):
@@ -220,11 +215,9 @@ class fheEnv(gym.Env):
                 violation_ratio = (self.curr_constraint - self.budget) / max(self.budget, 1)
                 reward = cost_reward - 50.0 * (violation_ratio ** 2)
             else:
-                if self.budget <= UNCONSTRAINED_BUDGET_THRESHOLD:
-                    utilization = self.curr_constraint / max(self.budget, 1)
-                    reward = cost_reward + utilization * 5.0
-                else:
-                    reward = cost_reward
+                # Within budget: the speed reward alone. A bonus of 5 x (memory / budget) was removed: it
+                # paid the agent for using more of its budget even when that bought no speed.
+                reward = cost_reward
 
         if terminated or truncated:
             info["episode"] = {"r": reward, "l": self.steps, "t": None}
