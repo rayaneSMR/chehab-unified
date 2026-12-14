@@ -87,7 +87,11 @@ measure_network() {
   python3 "$PROJ_ROOT/scripts/add_gpu_probes.py" heongpu/generated_fhe.cu project/generated_fhe.cu
   cp "$PROJ_ROOT/benchmarks/box_blur/heongpu/CMakeLists.txt" project/
   local start=$(date +%s)
-  ( cd project && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
+  # Host code at -O0: a network's circuit and main are each a function of hundreds of thousands of
+  # lines, which gcc takes hours to optimise. The host code only calls libheongpu.a (built
+  # optimised), so the GPU pool's allocations do not change.
+  ( cd project && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_FLAGS_RELEASE="-O0 -DNDEBUG" \
+      -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
       && cmake --build build -j "${SLURM_CPUS_PER_TASK:-4}" ) > build.log 2>&1 || { tail -n 20 build.log >&2; return 1; }
   local build_s=$(( $(date +%s) - start ))
   for run in $(seq 1 "$RUNS"); do
