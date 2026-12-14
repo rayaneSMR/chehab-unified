@@ -42,7 +42,7 @@ RULES = [
 ]
 
 
-def main(path: str, history: int = 12) -> int:
+def main(path: str, history: int = 60) -> int:
     src = open(path).read()
     main_at = src.index("int main(")
     q_bits = [int(x) for x in re.search(r"q_bits = \{([^}]*)\}", src[main_at:])[1].split(",")]
@@ -88,10 +88,13 @@ def main(path: str, history: int = 12) -> int:
             x, y = (mt["x"], mt["y"]) if kind == "aligned" else (mt[1], mt[2])
             op = mt["op"] if kind == "aligned" else kind
             dx, dy = depth.get(x), depth.get(y)
+            line = f"{line}    [{x} at {dx}, {y} at {dy}]"
             if dx is None or dy is None:
                 print(f"line {lineno}: operand without a level: {line}")
             else:
                 depth[x] = max(dx, dy)
+                if dy > dx and y.startswith("c"):   # the deeper operand's history is the one that matters
+                    hist[x] = deque(hist[y], maxlen=history)
             if "multiply" in op:
                 multiplied[x] = True
             elif multiplied.get(y):
@@ -99,8 +102,7 @@ def main(path: str, history: int = 12) -> int:
         elif kind == "drop":
             x = mt[2]
             d = depth.get(x)
-            if d is not None and d >= last and first_error is None:
-                first_error = (lineno, line, x)
+            error_here = d is not None and d >= last and first_error is None
             if mt[1] == "rescale" and not multiplied[x]:
                 double_rescales.append((lineno, line))
             if d is not None:
@@ -110,6 +112,8 @@ def main(path: str, history: int = 12) -> int:
         name = mt["x"] if kind == "aligned" else mt[2] if kind == "drop" else mt[1]
         if name.startswith("c"):
             note(name, lineno, line)
+        if kind == "drop" and error_here:
+            first_error = (lineno, line, x, list(hist[x]))   # its history up to the error, frozen
 
     print(f"{statements} statements, {bootstraps} bootstraps, deepest depth reached {lowest} (Q0 only at {last})")
     print(f"rescales of a ciphertext not multiplied since its last rescale: {len(double_rescales)}")
@@ -118,9 +122,9 @@ def main(path: str, history: int = 12) -> int:
     if first_error is None:
         print("no rescale or mod_switch below Q0: the levels are consistent")
         return 0
-    lineno, line, x = first_error
+    lineno, line, x, story = first_error
     print(f"\nFIRST ERROR, line {lineno}: {line}\n   {x} holds Q0 only; HEonGPU throws here. Its last statements:")
-    for ln, d, text in hist[x]:
+    for ln, d, text in story:
         print(f"   line {ln:>7}  depth after {d}  {text}")
     return 1
 
