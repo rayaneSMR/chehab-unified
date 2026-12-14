@@ -50,6 +50,10 @@ BUDGET_LOG2_CLIP = 4.0                 # the policy sees log2(r) in [-4, 4]: bud
 _APPLY_RULE_TIMEOUT_S = float(os.environ.get("FHE_APPLY_RULE_TIMEOUT_S", "20"))
 
 
+class EstimateError(RuntimeError):
+    """The constraint of a program could not be estimated (for memory: the compiler rejected it)."""
+
+
 class _ApplyRuleTimeout(Exception):
     """Raised by the SIGALRM watchdog when apply_rule exceeds its budget."""
 
@@ -237,7 +241,8 @@ class fheEnvUnified(gym.Env):
         self.curr_keys = 0
         self.initial_constraint = 0.0
         self.curr_constraint = 0.0
-        self._last_val = 0.0
+        self.estimate_failures = 0      # estimates that failed (rewrites undone, expressions skipped)
+        self.skipped_expressions = 0    # training expressions skipped at reset
 
         self.action_space = spaces.Discrete(len(self.rules.keys()) * self.max_positions)
 
@@ -291,23 +296,42 @@ class fheEnvUnified(gym.Env):
         super().close()
 
     def _estimate(self, expr_str):
+        """The constraint of a program; raises EstimateError if it cannot be estimated.
+
+        It used to return the previous value on failure, so a program the compiler rejects silently
+        got another program's memory (and, with relative budgets, another program's budget).
+        """
         try:
-            val = float(self.estimator.estimate(expr_str))
-            self._last_val = val
-            return val
-        except Exception:
-            return getattr(self, "_last_val", 0.0)
+            return float(self.estimator.estimate(expr_str))
+        except Exception as e:
+            self.estimate_failures += 1
+            raise EstimateError(f"{type(e).__name__}: {e}"[:300]) from e
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         if not hasattr(self, "current_index"):
             self.current_index = 0
 
-        if isinstance(options, dict) and "expression" in options:
-            self.expression = options["expression"]
+        # A program whose constraint cannot be estimated cannot get a budget. One asked for explicitly
+        # (evaluation, deployment) is an error; in training it is skipped for the next one, and counted.
+        explicit = isinstance(options, dict) and "expression" in options
+        for _ in range(1 if explicit else len(self.expressions)):
+            if explicit:
+                self.expression = options["expression"]
+            else:
+                self.expression = self.expressions[self.current_index]
+                self.current_index = (self.current_index + 1) % len(self.expressions)
+            try:
+                self.initial_constraint = self.curr_constraint = self._estimate(self.expression)
+                break
+            except EstimateError as e:
+                if explicit:
+                    raise EstimateError(f"cannot estimate the {self.metric_name} of {self.expression[:200]}: {e}") from e
+                self.skipped_expressions += 1
+                if self.verbose:
+                    print(f"[env] skipping an expression whose {self.metric_name} cannot be estimated: {e}")
         else:
-            self.expression = self.expressions[self.current_index]
-            self.current_index = (self.current_index + 1) % len(self.expressions)
+            raise EstimateError(f"the {self.metric_name} of none of the {len(self.expressions)} expressions can be estimated")
         self.initial_expression = self.expression
         self.steps = 0
 
@@ -315,8 +339,6 @@ class fheEnvUnified(gym.Env):
         self.initial_cost = self.current_cost = self.get_cost(self.expression)
         self.initial_ops, self.initial_keys = self.get_split_costs(self.expression)
         self.curr_ops, self.curr_keys = self.initial_ops, self.initial_keys
-
-        self.initial_constraint = self.curr_constraint = self._estimate(self.expression)
 
         # Budget sampling (a relative budget needs the starting peak, estimated just above)
         if self.relative_budget:
@@ -430,7 +452,7 @@ class fheEnvUnified(gym.Env):
             terminated = True
             truncated = False
             reward = self.calculate_final_reward()
-            self.curr_constraint = self._estimate(self.expression)
+            # self.curr_constraint is already the current program's (every state kept was estimated)
         else:
             try:
                 parsed = parse_sexpr(self.expression)
@@ -476,14 +498,24 @@ class fheEnvUnified(gym.Env):
                 reward = self.calculate_final_reward()
                 obs = self._get_obs(self.curr_constraint)
                 return obs, reward, terminated, True, self._step_info(reward, terminated, True)
+            try:
+                new_constraint = self._estimate(temp)
+            except EstimateError as e:
+                # The rewrite gives a program whose constraint cannot be estimated (the compiler
+                # rejects it): undo it and penalize it like any invalid action.
+                if self.verbose:
+                    print(f"[env] rewrite {rule_name} undone: {e}")
+                reward = -1.0
+                obs = self._get_obs(self.curr_constraint)
+                return obs, reward, False, False, self._step_info(reward, False, False)
             self.expression = temp
+            self.curr_constraint = new_constraint
 
             try:
                 new_cost = self.get_cost(self.expression)
                 new_ops, new_keys = self.get_split_costs(self.expression)
             except Exception:
                 new_cost, new_ops, new_keys = self.current_cost, self.curr_ops, self.curr_keys
-            self.curr_constraint = self._estimate(self.expression)
 
             reward = self.calculate_intermediate_reward(new_ops, new_keys)
 
@@ -596,6 +628,9 @@ class fheEnvUnified(gym.Env):
         info = {
             "expression": getattr(self, "expression", ""),
             "budget": getattr(self, "budget", None),
+            "budget_ratio": getattr(self, "budget_ratio", None),
+            "estimate_failures": getattr(self, "estimate_failures", 0),
+            "skipped_expressions": getattr(self, "skipped_expressions", 0),
             "constraint_value": getattr(self, "curr_constraint", 0.0),
             "noise": getattr(self, "curr_constraint", 0.0),
             "cost": getattr(self, "current_cost", 0),
