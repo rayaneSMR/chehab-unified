@@ -301,6 +301,9 @@ void Compiler::gen_heongpu_code(
       ckks_params.enable_bootstrap = false;
     }
 
+    // gen_func_heongpu rescales every multiply_plain, so the bootstrap placement must count it.
+    ckks_params.plain_mul_consumes_level = true;
+
     if (insert_rescale)
     {
       ckks::CKKSScaleManager scale_manager(func, ckks_params);

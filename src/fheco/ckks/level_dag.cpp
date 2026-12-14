@@ -32,9 +32,13 @@ int LevelDAG::estimate_term_depth(const ir::Term* term) const
     auto arg1 = term->operands()[0];
     auto arg2 = term->operands()[1];
     
-    // Only cipher-cipher multiplication consumes a level
-    if (arg1->type() == ir::Term::Type::cipher && 
-        arg2->type() == ir::Term::Type::cipher)
+    // A cipher-cipher multiplication consumes a level; a cipher-plain one only where the code
+    // generator rescales it (HEonGPU, see CKKSParams::plain_mul_consumes_level).
+    const bool cipher1 = arg1->type() == ir::Term::Type::cipher;
+    const bool cipher2 = arg2->type() == ir::Term::Type::cipher;
+    if (cipher1 && cipher2)
+      return 1;
+    if ((cipher1 || cipher2) && params_.plain_mul_consumes_level)
       return 1;
     return 0;
   }
@@ -50,8 +54,7 @@ int LevelDAG::estimate_term_depth(const ir::Term* term) const
     const auto *operand = term->operands()[0];
     const auto operand_type = operand->is_operation() ? operand->op_code().type() : ir::OpCode::Type::nop;
     const bool rescaled_product = operand_type == ir::OpCode::Type::square ||
-      (operand_type == ir::OpCode::Type::mul && operand->operands()[0]->type() == ir::Term::Type::cipher &&
-       operand->operands()[1]->type() == ir::Term::Type::cipher);
+      (operand_type == ir::OpCode::Type::mul && estimate_term_depth(operand) > 0);
     return rescaled_product ? 0 : 1;
   }
   if (op_type == ir::OpCode::Type::mod_switch)
