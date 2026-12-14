@@ -179,8 +179,9 @@ class Profile:
         """Number of digits of the key-switching decomposition."""
         return math.ceil(r.q / r.p)
 
-    def level_drop(self, term: dict, by_id: dict, rescaled: set[int]) -> int:
-        """Levels the term's result is below its lowest operand."""
+    def level_drop(self, term: dict, by_id: dict, unrescaled: set[int]) -> int:
+        """Levels the term's result is below its lowest operand. ``unrescaled``: the terms before it
+        that hold a ciphertext product not rescaled yet, or a value computed from one."""
         raise NotImplementedError
 
     def setup(self, program: dict, r: Ring) -> dict[str, int]:
@@ -395,7 +396,7 @@ class Lattigo(Profile):
 
     # gen_func_lattigo emits MulRelin + Rescale for cipher x cipher products and squares, and an
     # explicit rescale / mod_switch term otherwise.
-    def level_drop(self, term, by_id, rescaled):
+    def level_drop(self, term, by_id, unrescaled):
         op = term["op"]
         if op == "square" or is_cipher_mul(term, by_id) or op in ("rescale", "mod_switch"):
             return 1
@@ -510,15 +511,15 @@ class HEonGPU(Profile):
         return r.q if r.p == 1 else math.ceil(r.q / r.p)
 
     # gen_func_heongpu emits rescale_inplace after relinearize, after multiply_plain and after a
-    # square; an explicit rescale term only rescales an operand not rescaled yet.
-    def level_drop(self, term, by_id, rescaled):
+    # square; an explicit rescale term only rescales an operand holding a product not rescaled yet.
+    def level_drop(self, term, by_id, unrescaled):
         op = term["op"]
         if op in ("relin", "square", "mod_switch"):
             return 1
         if op == "mul" and not is_cipher_mul(term, by_id):
             return 1  # multiply_plain_inplace + rescale_inplace
         if op == "rescale":
-            return 0 if term["operands"][0] in rescaled else 1
+            return 1 if term["operands"][0] in unrescaled else 0
         return 0
 
     def setup(self, program, r):
@@ -572,7 +573,9 @@ class HEonGPU(Profile):
             temp = max(r.n * r.q * qp + 2 * r.n * qp, 4 * r.n * qp)
             return size, transient + temp + (size if op == "square" else 0)
         if op == "rescale":
-            return src, transient + 4 * r.n * qp
+            # Only an operand holding a product not rescaled yet is rescaled (level_drop).
+            done = level == levels[ops[0]]
+            return src, transient + (0 if done else 4 * r.n * qp)
         if op == "mod_switch":
             return src, transient + r.n * r.q  # temp_mod_drop_ N*Q, buffer kept
         if op == "rotate":
@@ -631,7 +634,9 @@ PROFILES = {"lattigo": Lattigo, "heongpu": HEonGPU}
 def term_levels(program: dict, r: Ring, profile: Profile) -> dict[int, int]:
     by_id = {t["id"]: t for t in program["terms"]}
     level: dict[int, int] = {}
-    rescaled: set[int] = set()
+    # A ciphertext product before its relinearisation, and what is computed from one before a
+    # rescale (the rule of gen_func_heongpu; Lattigo's profile does not use it).
+    unrescaled: set[int] = set()
     for t in program["terms"]:
         if t["type"] != "cipher":
             continue
@@ -645,9 +650,10 @@ def term_levels(program: dict, r: Ring, profile: Profile) -> dict[int, int]:
             continue
         cipher_ops = [o for o in t["operands"] if by_id[o]["type"] == "cipher"]
         lv = min(level[o] for o in cipher_ops) if cipher_ops else r.max_level
-        drop = profile.level_drop(t, by_id, rescaled)
-        if drop or (t["op"] == "rescale" and t["operands"][0] in rescaled):
-            rescaled.add(t["id"])
+        drop = profile.level_drop(t, by_id, unrescaled)
+        if is_cipher_mul(t, by_id) or (t["op"] not in ("mul", "square", "relin", "rescale")
+                                       and any(o in unrescaled for o in cipher_ops)):
+            unrescaled.add(t["id"])
         level[t["id"]] = lv - drop
     return level
 

@@ -8,6 +8,9 @@
 #SBATCH -N 1
 #SBATCH -n 1
 #SBATCH -c 8
+# Host memory: without it the job gets 3.75 GB per CPU (30 GB), which compiling lenet's program and
+# running ResNet20's bootstrapping setup exceeded (OUT_OF_MEMORY).
+#SBATCH --mem=128G
 #SBATCH -t 48:00:00
 #SBATCH -J unified-heongpu
 #SBATCH -o unified_heongpu.%j.log

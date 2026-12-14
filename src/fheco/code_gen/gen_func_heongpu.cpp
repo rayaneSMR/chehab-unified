@@ -864,9 +864,29 @@ void gen_sum_vec(
 void gen_term_eval(
   const ir::Term *term, TermsCtxtObjectsInfo &terms_ctxt_objects_info, std::ostream &os, int scheme)
 {
-  static std::unordered_set<size_t> rescaled_terms;
+  // Terms holding a product not rescaled yet: a ciphertext product (its relin term rescales it), and
+  // what is computed from one before a rescale. Every other product is rescaled where it is computed
+  // (multiply_plain, square, relin), so a rescale term is emitted only on an operand of this set:
+  // HEonGPU refuses to rescale twice ("Ciphertexts can not be rescaled!"), and it would divide the
+  // scale again. The CKKS rescaling pass puts a rescale after a sum of products, which the eager
+  // rescales already did.
+  static std::unordered_set<size_t> unrescaled;
   if (terms_ctxt_objects_info.empty()) {
-    rescaled_terms.clear();
+    unrescaled.clear();
+  }
+  {
+    const auto type = term->op_code().type();
+    bool cipher_mul = type == ir::OpCode::Type::mul && term->operands().size() == 2 &&
+      term->operands()[0]->type() == ir::Term::Type::cipher &&
+      term->operands()[1]->type() == ir::Term::Type::cipher;
+    bool from_unrescaled = false;
+    for (const auto *operand : term->operands())
+      if (operand->type() == ir::Term::Type::cipher && unrescaled.count(operand->id()))
+        from_unrescaled = true;
+    if (cipher_mul || (from_unrescaled && type != ir::OpCode::Type::mul && type != ir::OpCode::Type::square &&
+                       type != ir::OpCode::Type::relin && type != ir::OpCode::Type::rescale &&
+                       type != ir::OpCode::Type::bootstrap))
+      unrescaled.insert(term->id());
   }
 
   auto term_object_id = term->id();
@@ -992,7 +1012,6 @@ void gen_term_eval(
         os << "    ops.rescale_inplace(";
         gen_cipher_var_id(term_object_id, os);
         os << ");\n";
-        rescaled_terms.insert(term->id());
     }
   }
   else if (term->op_code().type() == ir::OpCode::Type::relin)
@@ -1011,7 +1030,6 @@ void gen_term_eval(
         os << "    ops.rescale_inplace(";
         gen_cipher_var_id(term_object_id, os);
         os << ");\n";
-        rescaled_terms.insert(term->id());
     }
   }
   else if (term->op_code().type() == ir::OpCode::Type::rescale)
@@ -1023,12 +1041,11 @@ void gen_term_eval(
         gen_cipher_var_id(operands_ctxt_objects_ids[0], os);
         os << ";\n";
     }
-    if (!rescaled_terms.count(term->operands()[0]->id())) {
+    if (unrescaled.count(term->operands()[0]->id())) {
         os << "    ops.rescale_inplace(";
         gen_cipher_var_id(term_object_id, os);
         os << ");\n";
     }
-    rescaled_terms.insert(term->id());
   }
   else if (term->op_code().type() == ir::OpCode::Type::mod_switch)
   {
@@ -1130,7 +1147,6 @@ void gen_term_eval(
         os << "    ops.rescale_inplace(";
         gen_cipher_var_id(term_object_id, os);
         os << ");\n";
-        rescaled_terms.insert(term->id());
     }
   }
 }
