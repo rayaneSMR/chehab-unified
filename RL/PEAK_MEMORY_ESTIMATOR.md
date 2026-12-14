@@ -290,8 +290,8 @@ All twelve measured networks are within −1.7% to +0.7%, except conv2d, which i
 | lola (N 2^14) | 402.4 | 402.7 | −0.1% | a rotation |
 | mlp (N 2^14) | 481.8 | 482.3 | −0.1% | a rotation |
 | lenet | 13,394.3 | 13,941.5 | −3.9% (547 MB) | a rotation |
-| resnet20_relu (N 2^16, bootstrapping) | 67,981.6 | 68,113.8 | −0.2% | a bootstrap |
-| resnet20_silu (N 2^16, bootstrapping) | 67,982.6 | 68,127.8 | −0.2% | a bootstrap |
+| resnet20_relu (N 2^16, bootstrapping, old placement: 19 bootstraps) | 67,981.6 | 68,113.8 | −0.2% | a bootstrap |
+| resnet20_silu (N 2^16, bootstrapping, old placement) | 67,982.6 | 68,127.8 | −0.2% | a bootstrap |
 
 Every setup step (context, keys, Galois keys, encoder/encryptor/operator, inputs) matches the probes within 0.1 MB on all six. lenet's gap is in the circuit, at a rotation; it has not been traced with per-operation probes yet. Output errors are 5e-5 to 3e-3, as on Lattigo.
 
@@ -321,7 +321,7 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 ### 7.4 What could not be tested
 
-- **HEonGPU resnet34 and resnet50:** running (jobs 19879314, 19879315, on 141 GB H200s); resnet34 is predicted at about 77.4 GB. ResNet20 has validated the bootstrap term (section 7.3).
+- **HEonGPU resnet34 and resnet50:** the first resnet34 run aborted on a level error, which led to three fixes of the HEonGPU bootstrap placement (fixes, items 33–35): ResNet20 went from 19 bootstraps to 6, ResNet34 has 11. ResNet20, ResNet34 and ResNet50 are being measured on the corrected placement (jobs 19883407, 19883408). The ResNet20 results of section 7.3 are on the old placement; the model is the same, only the program changed.
 - **alexnet:** never run. The (older) model predicts about 1.1 TB, more than any node has.
 - **Lattigo at N = 2^16 without bootstrapping, other P counts:** every program measured has P = 2 except the bootstrapping keys (P = 4).
 
