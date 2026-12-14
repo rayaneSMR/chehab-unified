@@ -46,9 +46,10 @@ struct CKKSParams
   int hamming_weight = 192;       // Secret key Hamming weight (H), default 192 for security
   RingType ring_type = RingType::Standard;  // Ring type
   int log_slots = -1;             // log2(number of slots), -1 means use max
-  // Whether a cipher x plain product costs a level in the bootstrap placement. The HEonGPU code
-  // generator rescales every multiply_plain right after it, so there it does; Lattigo leaves the
-  // scale to grow and its bootstrapper scales the input down, so there it does not.
+  // Whether the bootstrap placement charges levels the HEonGPU way. Its code generator rescales
+  // every product where it is computed (multiply_plain included), so each product costs a level and
+  // an explicit rescale term none. Lattigo leaves a cipher x plain product's scale to grow and
+  // rescales where the rescale terms are, and its bootstrapper scales the input down.
   bool plain_mul_consumes_level = false;
 
   // Computed values

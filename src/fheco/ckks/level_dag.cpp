@@ -51,6 +51,12 @@ int LevelDAG::estimate_term_depth(const ir::Term* term) const
   // an explicit rescale of that product, so such a rescale costs nothing more.
   if (op_type == ir::OpCode::Type::rescale)
   {
+    // HEonGPU: every product is rescaled where it is computed (multiply_plain, square, and the
+    // relin that follows each cipher x cipher product), so the generator emits no rescale for a
+    // rescale term (its operand is never a product left unrescaled), e.g. the one matmul puts on its
+    // sum of plaintext products. Charging it would count that layer's level twice.
+    if (params_.plain_mul_consumes_level)
+      return 0;
     const auto *operand = term->operands()[0];
     const auto operand_type = operand->is_operation() ? operand->op_code().type() : ir::OpCode::Type::nop;
     const bool rescaled_product = operand_type == ir::OpCode::Type::square ||
@@ -646,8 +652,11 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
     // reach level 0: the bootstrap then comes before the next product, on the rescaled
     // ciphertext at level 0, which is what the bootstrapping circuit starts from.
     const auto op_type = term->op_code().type();
+    // In HEonGPU every level-consuming op ends with its rescale (see estimate_term_depth), so a
+    // product may reach level 0 as well; its bootstrap() drops to Q0 before bootstrapping anyway.
     const int min_output_level =
-      op_type == ir::OpCode::Type::rescale || op_type == ir::OpCode::Type::mod_switch ? 0 : 1;
+      op_type == ir::OpCode::Type::rescale || op_type == ir::OpCode::Type::mod_switch ||
+      params_.plain_mul_consumes_level ? 0 : 1;
     if (is_level_consuming && output_level < min_output_level && has_more_ops && lowest_operand != nullptr)
     {
       bootstrap_locations_.push_back(lowest_operand->id());
