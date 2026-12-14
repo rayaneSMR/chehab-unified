@@ -591,7 +591,14 @@ void gen_func_heongpu(
   os << "    context->set_poly_modulus_degree(poly_modulus_degree);\n";
   os << "    context->set_coeff_modulus_bit_sizes(q_bits, p_bits);\n";
   if (scheme == 0) os << "    context->set_plain_modulus(plain_modulus);\n";
-  os << "    context->generate();\n\n";
+  // HEonGPU's host buffers come from a pool of pinned memory whose default maximum is 40% of the
+  // node's free RAM (sysinfo, blind to the job's memory limit). The first time the pool runs out
+  // (a host copy of one ResNet Galois key, a few hundred MB), RMM grows it to that maximum at once,
+  // and pinning hundreds of GB gets the job killed. A fixed maximum keeps the pinned memory bounded.
+  // The device pool, which is the memory measured, keeps its defaults.
+  os << "    heongpu::MemoryPoolConfig pool_config = heongpu::MemoryPoolConfig::Defaults();\n";
+  os << "    pool_config.max_host_bytes = static_cast<size_t>(16) << 30;\n";
+  os << "    context->generate(pool_config);\n\n";
 
   os << "    heongpu::HEKeyGenerator<SCHEME> keygen(context);\n";
   if (bootstrapping)
