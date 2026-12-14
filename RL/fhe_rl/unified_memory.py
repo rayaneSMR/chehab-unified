@@ -41,6 +41,11 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+try:  # a module of the fhe_rl package, or imported from its folder
+    from . import heongpu_bootstrap
+except ImportError:
+    import heongpu_bootstrap
+
 WORD = 8  # bytes per 64-bit coefficient
 MB = 1024 * 1024
 
@@ -52,8 +57,11 @@ MB = 1024 * 1024
 @dataclass(frozen=True)
 class Ring:
     log_n: int
-    q: int  # ciphertext primes (max level + 1)
+    q: int  # primes of Q, of the whole context
     p: int  # key-switching primes
+    # Primes of the circuit's ciphertexts, when the context holds more above them (HEonGPU's
+    # bootstrapping primes); 0: all of Q.
+    levels: int = 0
 
     @property
     def n(self) -> int:
@@ -61,7 +69,8 @@ class Ring:
 
     @property
     def max_level(self) -> int:
-        return self.q - 1
+        """The top level of the circuit's ciphertexts."""
+        return (self.levels or self.q) - 1
 
     def poly(self, primes: int) -> int:
         return primes * self.n
@@ -193,6 +202,14 @@ class Profile:
         temporaries. ``sizes`` maps each operand id to the words of the buffer holding it.
         """
         raise NotImplementedError
+
+    def ring(self, program: dict) -> Ring:
+        """The ring the library's context is built on."""
+        return ring_of(program)
+
+    def input_words(self, r: Ring) -> int:
+        """Words of the buffer of an encrypted input."""
+        return r.ciphertext(r.max_level)
 
     def setup_transient(self, program: dict, r: Ring) -> int:
         """Words the setup holds only while it builds its objects, before any input is encrypted.
@@ -452,6 +469,40 @@ class HEonGPU(Profile):
 
     def __init__(self, baseline_bytes: dict | None = None):
         self.baseline_bytes = baseline_bytes or {}
+        self._params: dict = {}  # the program's parameters, set by setup()
+
+    def ring(self, program):
+        # gen_func_heongpu puts a bootstrapping program in one context: the circuit's primes, the
+        # bootstrapping primes above them, and log_p_boot as P.
+        r = ring_of(program)
+        if not has_bootstrap(program):
+            return r
+        return Ring(r.log_n, r.q + heongpu_bootstrap.BOOT_PRIMES, len(program["params"]["log_p_boot"]), r.q)
+
+    def input_words(self, r):
+        # An input is encrypted over all of Q, then dropped in place: mod_drop_inplace keeps its buffer.
+        return r.ciphertext(r.q - 1)
+
+    def bootstrapping(self, program, r):
+        """The bootstrapping objects, made after the circuit's keys: the encoded matrices
+        (generate_bootstrapping_params), its Galois keys (bootstrapping_key_indexs and the
+        conjugation key), the ephemeral sparse secret key (Q' * N) and its two switching keys."""
+        key = r.switching_key(self.digits(r))
+        s = heongpu_bootstrap.structure(r.log_n)
+        return {
+            "bootstrap_matrices": heongpu_bootstrap.matrix_words(r.log_n, r.levels, r.p),
+            "bootstrap_galois_keys": (s.keys + 1) * key,
+            "bootstrap_switch_keys": 2 * key + r.poly(r.q + r.p),
+        }
+
+    def setup_transient(self, program, r):
+        # generate_bootstrapping_params holds the Vandermonde matrices while it encodes them, before
+        # the bootstrapping keys exist: the setup's peak there is its objects without those keys.
+        if not has_bootstrap(program):
+            return 0
+        objects = self.bootstrapping(program, r)
+        later = objects["bootstrap_galois_keys"] + objects["bootstrap_switch_keys"]
+        return max(0, heongpu_bootstrap.matrix_generation_words(r.log_n, r.q, r.p) - later)
 
     def digits(self, r):
         # context.cu: one P prime selects KEYSWITCHING_METHOD_I (one digit per Q prime), more select
@@ -471,6 +522,7 @@ class HEonGPU(Profile):
         return 0
 
     def setup(self, program, r):
+        self._params = program["params"]
         n_keys = len(program["rotation_steps"])
         key = r.switching_key(self.digits(r))  # evaluationkey.cu: 2 * d * Q' * N (method II)
         qp = r.poly(r.q + r.p)
@@ -489,18 +541,25 @@ class HEonGPU(Profile):
             "secret_public_key": 3 * qp,
             "relin_key": key,
             "galois_keys": (n_keys + 1) * key if n_keys else 0,
-        }
+        } | (self.bootstrapping(program, r) if has_bootstrap(program) else {})
 
     def operation(self, term, by_id, r, level, levels, buffer, sizes):
         op = term["op"]
         ops = term["operands"]
         cur = level + 1  # Q - depth: primes of the result
-        src = sizes.get(ops[0], r.ciphertext(r.max_level)) if ops else 0
+        src = sizes.get(ops[0], self.input_words(r)) if ops else 0
         transient = 0
         if buffer is None:
             # `heongpu::Ciphertext cX(context)` allocates a full ciphertext, then `cX = cY` copies.
-            transient += r.ciphertext(r.max_level)
+            transient += r.ciphertext(r.q - 1)
         qp = r.q + r.p
+        if op == "bootstrap":
+            # `cX = cY` copies the operand unless cX is its buffer, then `cX = bootstrap(ops, cX)`
+            # (heongpu_bootstrap): the new ciphertext replaces the buffer once the call returns.
+            copy = 0 if by_id[ops[0]].get("object") == term.get("object") else src
+            out, work = heongpu_bootstrap.bootstrap_work(
+                r.log_n, self._params["log_q"], r.p, self._params["log_scale"], src, levels[ops[0]])
+            return out, max(transient, work) + copy
         if op == "mul" and is_cipher_mul(term, by_id):
             # multiply_ckks: a new 3-polynomial output while the operands are alive.
             out = r.ciphertext(level, 3)
@@ -553,7 +612,7 @@ class HEonGPU(Profile):
         # gpu_space, 5*N*(Q+P) for u, the two errors and pk*u), then a copy into encryptedInputs;
         # pt and ct are freed at the end of the block. The peak is at the encryption of the last
         # input, before any plaintext is encoded.
-        return r.poly(r.q) + 2 * r.ciphertext(r.max_level) + 5 * r.poly(r.q + r.p)
+        return r.poly(r.q) + 2 * r.ciphertext(r.q - 1) + 5 * r.poly(r.q + r.p)
 
     def outputs_copied(self):
         return True  # encryptedOutputs["c.."] = cX copies the ciphertext
@@ -600,7 +659,7 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
     own work buffers and new output) for every operation.
     """
     profile = profile or PROFILES[program["backend"]]()
-    r = ring_of(program)
+    r = profile.ring(program)
     terms = program["terms"]
     by_id = {t["id"]: t for t in terms}
     level = term_levels(program, r, profile)
@@ -632,8 +691,8 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         if obj not in pinned:
             dies_after.setdefault(i, []).append(obj)
 
-    held = {obj: r.ciphertext(r.max_level) for obj in input_objects}  # words per buffer
-    term_size = {t["id"]: r.ciphertext(r.max_level) for t in inputs}  # words of the buffer of each term
+    held = {obj: profile.input_words(r) for obj in input_objects}  # words per buffer
+    term_size = {t["id"]: profile.input_words(r) for t in inputs}  # words of the buffer of each term
     base = profile.baseline(program, r)
 
     def components(transient: int) -> dict[str, int]:
@@ -659,7 +718,7 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
         # While the last input is encrypted: the setup, the other inputs, no plaintext yet.
         comps = components(encryption)
         comps["plaintexts"] = 0
-        comps["input_ciphertexts"] -= WORD * r.ciphertext(r.max_level)
+        comps["input_ciphertexts"] -= WORD * profile.input_words(r)
         if sum(comps.values()) > best.total:
             best = Peak(comps, None)
     for i, t in enumerate(ops):

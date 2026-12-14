@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "RL" / "fhe_rl"))
-from unified_memory import MB, WORD, HEonGPU, is_cipher_mul, load, peak_memory, ring_of  # noqa: E402
+from unified_memory import MB, WORD, HEonGPU, is_cipher_mul, load, peak_memory  # noqa: E402
 
 COPY = re.compile(r"^(c\d+ = c\d+;|heongpu::Ciphertext<SCHEME> c\d+\(context\);)$")
 METHOD = re.compile(r"ops\.(\w+)\(")
@@ -104,8 +104,8 @@ def analyze(work: Path, detail: bool, rows: list):
     if not statements:
         return
     program = load(work / "program.json")
-    r = ring_of(program)
     prof = HEonGPU()
+    r = prof.ring(program)
     terms = program["terms"]
     by_id = {t["id"]: t for t in terms}
     ops = [t for t in terms if t["role"] == "op"]
@@ -118,7 +118,10 @@ def analyze(work: Path, detail: bool, rows: list):
         {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"})
     model_step = {"secret_key": r.poly(r.q + r.p), "public_key": 2 * r.poly(r.q + r.p),
                   "relin_key": s["relin_key"], "galois_keys": s["galois_keys"],
-                  "inputs": n_in * r.ciphertext(r.max_level) + n_plain * r.plaintext()}
+                  "inputs": n_in * prof.input_words(r) + n_plain * r.plaintext()}
+    if "bootstrap_matrices" in s:  # the steps of a bootstrapped program
+        model_step |= {"boot_matrices": s["bootstrap_matrices"], "boot_galois_keys": s["bootstrap_galois_keys"],
+                       "boot_switch_keys": s["bootstrap_switch_keys"]}
     prev = 0
     line = []
     for step, value in setup:
