@@ -262,20 +262,12 @@ void Compiler::gen_heongpu_code(
           depth = std::max(depth, it->second);
       }
       
+      // gen_func_heongpu rescales every product of a ciphertext, by a ciphertext or by a plaintext
+      // (multiply_plain), so each one takes a prime (CKKSParams::plain_mul_consumes_level).
       auto op_type = term->op_code().type();
-      if (op_type == ir::OpCode::Type::mul || op_type == ir::OpCode::Type::square)
-      {
-        bool is_ctxt_ctxt = (op_type == ir::OpCode::Type::square);
-        if (!is_ctxt_ctxt && term->operands().size() >= 2)
-        {
-          auto* op1 = term->operands()[0];
-          auto* op2 = term->operands()[1];
-          is_ctxt_ctxt = (op1->type() == ir::Term::Type::cipher && 
-                          op2->type() == ir::Term::Type::cipher);
-        }
-        if (is_ctxt_ctxt)
-          ++depth;
-      }
+      if (term->type() == ir::Term::Type::cipher &&
+          (op_type == ir::OpCode::Type::mul || op_type == ir::OpCode::Type::square))
+        ++depth;
       
       term_mul_depth[term->id()] = depth;
       max_mul_depth = std::max(max_mul_depth, depth);

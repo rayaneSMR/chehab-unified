@@ -616,8 +616,7 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
   // Process ALL cipher terms in topological order so that levels propagate
   // correctly through non-level-consuming operations (add_plain, etc.)
   // The IR replaces every use of a bootstrapped term with the bootstrap's result, also in the terms
-  // already processed, so with the HEonGPU charging their levels are recomputed after each one.
-  const bool heongpu = params_.plain_mul_consumes_level;
+  // already processed, so their levels are recomputed after each one.
   std::unordered_set<size_t> bootstrapped;
   auto min_cipher_operand_level = [&](const ir::Term* t) {
     int level = l_eff_;
@@ -665,22 +664,43 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
     // Level after this operation (without bootstrap)
     int output_level = min_operand_level - local_depth;
     
-    // Bootstrap when a level-consuming op would reach level 0 (or below)
-    // AND there are more level-consuming operations remaining. A rescale or mod_switch may
-    // reach level 0: the bootstrap then comes before the next product, on the rescaled
-    // ciphertext at level 0, which is what the bootstrapping circuit starts from.
+    // A rescale or mod_switch may reach level 0: the bootstrap then comes before the next product,
+    // on the rescaled ciphertext at level 0, which is what the bootstrapping circuit starts from.
     const auto op_type = term->op_code().type();
     // In HEonGPU every level-consuming op ends with its rescale (see estimate_term_depth), so a
     // product may reach level 0 as well; its bootstrap() drops to Q0 before bootstrapping anyway.
     const int min_output_level =
       op_type == ir::OpCode::Type::rescale || op_type == ir::OpCode::Type::mod_switch ||
       params_.plain_mul_consumes_level ? 0 : 1;
-    if (is_level_consuming && output_level < min_output_level && has_more_ops && lowest_operand != nullptr)
+    // Below level 0 the operation cannot run: a bootstrap is always needed. Level 0 itself is
+    // avoided only when a level-consuming operation follows. Every operand too low is
+    // bootstrapped (a product of two ciphertexts both at the bottom needs both).
+    auto needs_bootstrap = [&]() {
+      return is_level_consuming &&
+        (output_level < 0 || (output_level < min_output_level && has_more_ops));
+    };
+    while (needs_bootstrap())
     {
-      // A rotation or negation keeps the level: with the HEonGPU charging, bootstrap the ciphertext
-      // it comes from instead, so one bootstrap serves all its rotations (a matmul's baby steps).
+      lowest_operand = nullptr;
+      int lowest_level = l_eff_;
+      for (auto* operand : term->operands())
+      {
+        if (operand->type() != ir::Term::Type::cipher)
+          continue;
+        auto it = current_levels.find(operand->id());
+        if (it != current_levels.end() && it->second < lowest_level)
+        {
+          lowest_level = it->second;
+          lowest_operand = operand;
+        }
+      }
+      if (lowest_operand == nullptr)
+        break;  // every operand at the top already: the operation alone exceeds the levels
+
+      // A rotation or negation keeps the level: bootstrap the ciphertext it comes from instead, so
+      // one bootstrap serves all its rotations (a matmul's baby steps).
       const ir::Term* target = lowest_operand;
-      while (heongpu && target->is_operation() &&
+      while (target->is_operation() &&
              (target->op_code().type() == ir::OpCode::Type::rotate ||
               target->op_code().type() == ir::OpCode::Type::negate))
       {
@@ -701,24 +721,16 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
       current_levels[target->id()] = l_eff_;
       bootstrapped.insert(target->id());
       
-      // Recalculate output level after bootstrap
-      if (heongpu)
+      // Recalculate the levels after the bootstrap
+      for (size_t before = 0; before < index; ++before)
       {
-        for (size_t before = 0; before < index; ++before)
-        {
-          const ir::Term* t = cipher_terms[before];
-          if (t->is_leaf() || bootstrapped.count(t->id()))
-            continue;
-          current_levels[t->id()] = std::max(0, min_cipher_operand_level(t) - estimate_term_depth(t));
-        }
-        min_operand_level = min_cipher_operand_level(term);
-        output_level = min_operand_level - local_depth;
+        const ir::Term* t = cipher_terms[before];
+        if (t->is_leaf() || bootstrapped.count(t->id()))
+          continue;
+        current_levels[t->id()] = std::max(0, min_cipher_operand_level(t) - estimate_term_depth(t));
       }
-      else
-      {
-        min_operand_level = l_eff_;
-        output_level = l_eff_ - local_depth;
-      }
+      min_operand_level = min_cipher_operand_level(term);
+      output_level = min_operand_level - local_depth;
       
 #ifdef FHECO_LOGGING
       std::clog << "  Bootstrap #" << total_bootstraps_ << " on $" 
