@@ -40,6 +40,8 @@ CompiledMemoryEstimator().estimate("(Vec (+ a b) (* c d))")                     
 CompiledMemoryEstimator(backend="heongpu").estimate("(Vec (+ a b) (* c d))")    # HEonGPU, MB
 ```
 
+It is the only memory estimator on this branch. The previous ones (the calibrated model `memory.py` and `pytrs/ckks_memory_estimator.py`, the GC simulation `program_memory.py` with its cost tables and profiler, and the calibration pipeline) were removed; the GC simulation is kept on branch `GOGC-Simulator`.
+
 From the command line, on an export:
 
 ```bash
@@ -162,6 +164,7 @@ The three phases inside one `Bootstrap`:
 | lifetime | every ciphertext freed only when the circuit function returns | generated code declares them as locals |
 | product of ciphertexts | new 3-polynomial output | `multiply_ckks` |
 | relinearise / square | temp N Q Q' + 2N Q', then rescale 4N Q' (the larger) | `relinearize`, `rescale_inplace` |
+| program rescale | a level and 4N Q' only on a product not rescaled yet (a cipher × cipher product, or a sum of one); otherwise skipped, as in the generated code | `rescale_inplace` throws on a rescaled ciphertext; `level_drop`, `term_levels` |
 | rotation | output + 5NQ + 2N d Q' + 2N Q' | `apply_galois` method II |
 | add/sub/multiply_plain | new output (add_plain/sub_plain in place) + operand copies at the same level | `memory_set`, `at_same_level` |
 | input encryption | NQ + 2 ciphertexts + 5N(Q+P) for the last input | `encrypt_ckks` (`gpu_space`) |
@@ -224,7 +227,7 @@ ResNet20 (N = 2^16, q_c = 11, 26 Q primes and 8 P primes), peak of one bootstrap
 | bench | CHEHAB benchmark programs at several RL rewriting states | 270 measured | 269 measured |
 | train | expressions of the RL training set | 196 measured | 193 measured |
 | probes | per-step memory inside a program | RSS before every operation, all states | GPU pool after every setup step and operation, 24 programs |
-| networks | `dnn_tensor` benchmarks | see 7.3 | none ran (see 7.4) |
+| networks | `dnn_tensor` benchmarks | 11 networks (7.3) | 6 networks, ResNets running (7.3, 7.4) |
 
 Each Lattigo program was run 3 times; the comparison uses the highest. Run-to-run spread: median 1.0%, maximum 14%. All parameters are 128-bit secure; ring degrees are N = 2^14 and 2^15, plus N = 2^16 with bootstrapping.
 
@@ -233,7 +236,7 @@ The measurement jobs are:
 - `scripts/measure_unified_heongpu.sbatch`;
 - for the networks, `scripts/measure_lattigo_memory.sbatch`.
 
-The comparison is `scripts/compare_unified_memory.py <sets> --repredict`.
+The comparison is `scripts/compare_unified_memory.py <sets> --repredict` for the programs and `scripts/compare_network_memory.py` for the networks (both libraries, latest job per network, setup steps of the HEonGPU probes).
 
 ### 7.2 Results on the programs
 
@@ -256,22 +259,40 @@ Lattigo by parameter set (bench), median error:
 
 The largest Lattigo misses are small programs (30–60 MB), where a 2 MB page or the setup's leftovers weigh most. HEonGPU's setup and input-encryption phases match the pool probes to the byte. Its remaining misses (2–8 MB) are products of ciphertexts at different levels. At N = 2^15 every HEonGPU program is within 1.3%.
 
-### 7.3 Results on the networks (Lattigo)
+### 7.3 Results on the networks
+
+**Lattigo** (peak RSS):
 
 | Network | Predicted (MB) | Measured (MB) | Error |
 |---|---|---|---|
 | conv2d (N 2^13) | 23.1 | 21.3–21.5 | +7.4 to +8.5% (+1.7 MB) |
 | lola (N 2^13) | 222.2 | 221–224 | −0.6 to +0.4% |
 | mlp (N 2^13) | 262.0 | 263–266 | −1.5 to −0.5% |
-| cryptonets (N 2^14) | 436.9 | 435–439 | −0.5 to +0.4% |
-| full_dnn (N 2^14) | 476.0 | 471–479 | −0.6 to +1.1% |
+| cryptonets (N 2^14) | 436.9 | 436.6 | +0.1% |
+| full_dnn (N 2^14) | 476.0 | 472.7 | +0.7% |
 | lenet | 13,627 | 13,775–13,781 | −1.1% |
 | resnet20_relu (N 2^16, bootstrapping) | 55,210 | 55,868–55,963 | −1.3 to −1.2% |
 | resnet20_silu (N 2^16, bootstrapping) | 55,194 | 55,850–55,922 | −1.3 to −1.2% |
 | resnet34_relu (N 2^16, bootstrapping) | 65,042 | 65,898–65,985 | −1.4 to −1.3% |
 | resnet34_silu (N 2^16, bootstrapping) | 65,057 | 65,820–65,874 | −1.2% |
+| resnet50_relu (N 2^16, bootstrapping) | 163,521 | 166,368 | −1.7% |
 
-All ten measured networks are within −1.5% to +1.1%, except conv2d, which is 1.7 MB over on a 21 MB program.
+All eleven measured networks are within −1.7% to +0.7%, except conv2d, which is 1.7 MB over on a 21 MB program. cryptonets and full_dnn were remeasured with a 40-bit first prime (fixes, item 25); memory depends on the number of primes, not their size, and did not change beyond the run-to-run spread.
+
+**HEonGPU** (exact peak of the GPU memory pool, job 19879179, 3 runs each, no spread):
+
+| Network | Predicted (MB) | Measured (MB) | Error | Peak at |
+|---|---|---|---|---|
+| conv2d (N 2^13) | 8.5 | 8.6 | −1.5% | a rotation |
+| cryptonets (N 2^14) | 414.5 | 415.3 | −0.2% | a rotation |
+| full_dnn (N 2^14) | 450.5 | 450.8 | −0.1% | a rotation |
+| lola (N 2^14) | 402.4 | 402.7 | −0.1% | a rotation |
+| mlp (N 2^14) | 481.8 | 482.3 | −0.1% | a rotation |
+| lenet | 13,394.3 | 13,941.5 | −3.9% (547 MB) | a rotation |
+
+Every setup step (context, keys, Galois keys, encoder/encryptor/operator, inputs) matches the probes within 0.1 MB on all six. lenet's gap is in the circuit, at a rotation; it has not been traced with per-operation probes yet. Output errors are 5e-5 to 3e-3, as on Lattigo.
+
+For resnet20_relu, the probes match the model exactly through the Galois keys: 22,525.2 MiB measured against 22,525.0 cumulated. The run was then killed by the host, not the GPU (fixes, item 30); the rerun will measure the bootstrapping steps (model: 3,298.5 MB of matrices, 6,664 MB of bootstrapping Galois keys, 289 MB of switching keys) and the peak (67,981.6 MB).
 
 **Where the ResNets' −1.2% comes from.** A probe run of resnet20_silu (25,653 per-operation probes) matches every Lattigo object within 0.5%:
 
@@ -285,13 +306,8 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 ### 7.4 What could not be tested
 
-- **HEonGPU networks: not yet measured.** None had run: HEonGPU rejected their parameters, and the generator could not emit bootstrapping. Both are fixed (section 4 of the fixes document). HEonGPU is so far validated on the 462 programs and the 24 probe programs only. The bootstrap term (section 6.1) is derived but not measured; the network run (job 19874491) will check the bootstrapping setup steps with the probes and the ResNet peak.
-- **resnet50_relu / resnet50_silu (Lattigo):**
-  - an earlier run was killed at 105 GB (exit 137);
-  - the SiLU one failed (exit 2);
-  - older runs, before GOGC=1, peaked at 230–235 GB.
-
-  A new run (job 19867791: `SETS=nets NETWORKS=resnet50_relu`, 3 runs, 300 GB on a 1 TB node) is waiting on the group memory quota.
+- **HEonGPU ResNets:** resnet20 is being rerun (job 19879390), then resnet34 (predicted about 77.4 GB) and resnet50 (jobs 19879314, 19879315, on 141 GB H200s). The bootstrap term (section 6.1) is derived but its three setup steps and the ResNet peaks are not measured yet.
+- **resnet50_silu (Lattigo):** failed (exit 2) before the SiLU fix; rerun with 220 GB (job 19879316).
 - **alexnet:** never run. The (older) model predicts about 1.1 TB, more than any node has.
 - **Lattigo at N = 2^16 without bootstrapping, other P counts:** every program measured has P = 2 except the bootstrapping keys (P = 4).
 
@@ -299,7 +315,7 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 - **Lattigo ceiling on work buffers:** up to +16% (+8 MB) on small programs and +2–9% (up to ~40 MB) at N = 2^15.
 - **Lattigo with bootstrapping at N = 2^16:** −0.4% on small programs, −1.2 to −1.4% on the ResNets (Go keeping freed setup pages, section 7.3).
-- **Large Lattigo networks without bootstrapping:** lenet is −1.1% (about 150 MB); not traced further.
+- **Large networks without bootstrapping:** lenet is −1.1% (about 150 MB) on Lattigo and −3.9% (547 MB) on HEonGPU; not traced further.
 - **Small programs:** a few MB of Go page placement (2 MB huge pages, reuse of freed pages) cannot come from the source. Worst under-predictions: −9.7% on bench, −6.4% on train.
 - **Version dependence:** the formulas cite Lattigo v5.0.7 and HEonGPU 1.1.4. A new version needs its profile checked against its source, not refitted. Bootstrap counts are read from whichever Lattigo version `btpcounts` is built with.
 
@@ -308,7 +324,7 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 | File | Role |
 |---|---|
 | `RL/fhe_rl/unified_memory.py` | the model: core, profiles, sweep |
-| `RL/fhe_rl/compiled_memory.py` | compiles RL states and calls the model (used by `env_unified.py`, `run.py`, `test.py`, `unified_bisection.py`, `preoptimize_dataset.py`) |
+| `RL/fhe_rl/compiled_memory.py` | compiles RL states and calls the model; `details` (parameters, rotation keys, peak by component), `rotation_steps` and `extra_metrics` for the evaluation columns. Used by `env_unified.py`, `env.py`, `env_mo.py`, `run.py`, `test.py`, `unified_bisection.py`, `preoptimize_dataset.py` |
 | `RL/fhe_rl/heongpu_bootstrap.py` | HEonGPU's bootstrapping: matrix and key counts, setup objects, simulation of one bootstrap |
 | `src/fheco/code_gen/gen_func_heongpu.cpp` | generates HEonGPU code, bootstrapping included |
 | `RL/fhe_rl/bootstrap_counts/` | cached Lattigo bootstrap counts |
@@ -316,5 +332,6 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 | `scripts/measure_unified_lattigo.sbatch`, `scripts/measure_unified_heongpu.sbatch` | measure the bench/train states and networks |
 | `scripts/measure_lattigo_memory.sbatch` | measures one network on Lattigo |
 | `scripts/compare_unified_memory.py` | prediction vs measurement, `--repredict` with the current model |
+| `scripts/compare_network_memory.py` | the same for the networks, both libraries, with the HEonGPU setup steps |
 | `scripts/add_lattigo_probes.py`, `scripts/add_gpu_probes.py`, `scripts/analyze_gpu_probes.py` | per-step probes |
 | `RL/fhe_rl/datasets/memory_validation/` | measurements, probes and per-network results |

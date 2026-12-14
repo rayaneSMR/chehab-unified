@@ -62,8 +62,22 @@ Effect on Lattigo:
 | 15b | The ResNets never ran on HEonGPU: the generator had no bootstrapping, and their 61-bit P primes exceed HEonGPU's 60-bit limit | `regular_bootstrapping` generated with Lattigo's default layout; P lowered to 60 bits for both libraries (1,756 ≤ 1,761 bits at N = 2^16) (`9f0f9d23`) |
 | 15c | With bootstrapping, constants were encoded over all 26 primes and dropped in place, keeping the full buffer: about 82 GB of plaintexts for ResNet20 | plaintexts dropped out of place into a new plaintext, freeing the full one (`d8f54d49`) |
 | 16 | SiLU ResNets reached the bootstrap with an invalid scale | SiLU approximation built from ciphertext operations only (`e958de94`) |
-| 17 | resnet50_relu was killed at 105 GB (exit 137); resnet50_silu failed (exit 2) | rerun on a 1 TB node (job 19867791) waiting on the group memory quota (`AssocGrpMemLimit`) |
+| 17 | resnet50_relu was killed at 105 GB (exit 137); resnet50_silu failed (exit 2) | resnet50_relu measured on a 1 TB node: 166,368 MB, model −1.7%. resnet50_silu rerun after the SiLU fix (job 19879316) |
 | 18 | alexnet: the model predicts about 1.1 TB | never run |
+| 25 | full_dnn's outputs (about 48) overflowed its 33-bit first prime on both libraries: the last level holds values only up to about 2^(bits(Q0) − scale − 1) | first prime 40 bits for full_dnn and cryptonets, 320 bits in all; output error 1e-3 to 4e-3 on outputs of about 48 (`32a44e96`). Memory unchanged: it depends on the number of primes |
+
+## 4b. HEonGPU generator issues found by the networks
+
+Before these networks, the HEonGPU generator had only produced the bench and train programs (a few hundred operations). The networks were the first large programs it produced. None of these issues affects the model; they blocked or falsified the measurements.
+
+| # | Issue | How it was found | Fix | Commit |
+|---|---|---|---|---|
+| 26 | Compiling ResNet20 took hours: one local variable per value (31,678 reference vectors, 6,032 constants) makes gcc's time grow with the square of their number; 480,000 lines of constant values; one generic lambda per operation (24,714) in nvcc's `cicc` front end | build timings: 2,000 locals 14 s, 4,000 locals 57 s; `ps` showed `cicc` running for 30+ minutes | reference values in one table, freed after their last use; constants in a `std::deque`; constant values in a binary file read at run time; one helper per operation kind (`add_inplace_aligned`, ...). ResNet20 now builds in about 26 minutes | `5cda1701`, `dc767dd7`, `02f5241c` |
+| 27 | "Ciphertexts can not be rescaled!": the generator rescaled every product eagerly and then emitted the program's own rescale on an already rescaled value | conv2d and lola runs | the program's rescale is emitted only on a value not rescaled yet (a cipher × cipher product or a sum of one); the model counts levels the same way | `562bc9ff` |
+| 28 | Constants were rounded to integers: the generator read `ConstInfo::val_` instead of `float_val_` | output errors of 10 to 5,000 against about 1e-5 on Lattigo; an emulation of the generated circuit with HEonGPU's primes | `float_val_` for CKKS constants and reference values | `32a44e96` |
+| 29 | Jobs killed by the host (exit 137, OUT_OF_MEMORY): the HEonGPU job asked for no memory, so it got 8 × 3,750 MB | `sacct` | `--mem=128G` | `562bc9ff` |
+| 30 | ResNet20 still killed right after the Galois keys with 128 GB: the program serialized the 22 GB of Galois keys into an `ostringstream` only to print their size, about 4 times their size in host memory | the last probe before the kill was `galois_keys`; the next line was the serialization | `save` writes into a stream that only counts the bytes; HEonGPU's `save` copies one key at a time to the host | `b48892b4` |
+| 31 | "named symbol not found" on V100 nodes: HEonGPU is built for sm_90 only | job logs on dn* nodes | `--gres=gpu:h100:1` or `gpu:h200:1` | — |
 
 ## 5. Infrastructure issues
 
@@ -75,9 +89,26 @@ Effect on Lattigo:
 | 22 | `add_lattigo_probes.py` used a Python 3.12 f-string; batch jobs run an older Python | rewritten for older versions (`4268f235`) |
 | 23 | Go is not on the login node's PATH; `btpcounts` runs out of memory on a login node | add `/share/apps/NYUAD5/go/1.25.4/bin` to PATH; run on a compute node (`srun --mem=16G`) |
 | 24 | The cluster's old git: `pull --autostash` needs `--rebase`; the Windows mount loses the exec bit | `git pull --rebase --autostash`; `git -c core.fileMode=false` locally |
+| 32 | Lattigo network jobs waited days for a whole `compute` node (`--mem=0`) | `-p condo -q c2 --mem=<size>` with a size above the measured peak |
 
-## 6. Open items
+## 6. Issues carried over from the previous estimator's report
 
-1. resnet50 on Lattigo (job 19867791).
-2. The HEonGPU network measurements (job 19874491), which also check the bootstrap term (item 4b). The Lattigo ResNet bootstrap counts must be regenerated for the 60-bit P (done on first use).
-3. The memory budgets of the ε-constraint method, parked until the estimator was final.
+The previous estimator's report (`RL/PEAK_RAM_ESTIMATOR_REDESIGN.md`, now on branch `GOGC-Simulator`) also recorded problems outside memory. Their status:
+
+| Issue | Status |
+|---|---|
+| The level DAG ignored the scale manager's rescales: ResNet-20 got 2 bootstraps instead of 5 | fixed (`015d20ae`) |
+| Each input of a vectorized expression was registered twice, so two variables shared one input ciphertext and later operations overwrote it | fixed (`98339f95`) |
+| The environment's matcher looked inside the step of a rotation | fixed |
+| The small networks used N = 2^9 (insecure) | fixed (item 13) |
+| **The ResNets compute invalid values:** the "relu" is x², every convolution weight is 0.05 and nothing normalizes, so values grow to about 10^30 and the reference reaches NaN; bootstrapping is only valid on [−1, 1]. Orion's ResNets use trained weights with BatchNorm, composite-polynomial ReLU and per-layer range scaling | open: waiting for the benchmark's author. Memory is not affected (same operations), but `max_abs_error` of the ResNets is meaningless until then |
+| **AlexNet:** the Go compiler crashes on its generated program ("internal compiler error: assertion failed"), and it would need about 1.1 TB | set aside |
+| **A state that does not compile gets the previous state's memory:** `_estimate` in `env.py` and `env_unified.py` returns the last value when the estimator raises | open: a failed compilation should be reported or penalized, not hidden |
+| **The budgets did not bind:** under the previous estimator, no training expression exceeded them | open: part of the budgets work (item 4 below) |
+
+## 7. Open items
+
+1. The HEonGPU ResNets: resnet20 (job 19879390), then resnet34 and resnet50 (19879314, 19879315, held until resnet20 passes the Galois keys). They check the bootstrap term (item 4b).
+2. resnet50_silu on Lattigo (job 19879316).
+3. HEonGPU lenet: −3.9% at a rotation, to trace with per-operation probes (`--ops`).
+4. The memory budgets of the ε-constraint method, parked until the estimator was final.
