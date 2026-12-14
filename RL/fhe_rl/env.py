@@ -6,7 +6,7 @@ from pytrs.cost import cost_constrained
 import torch
 
 from .config import get_tokenizer_type
-from .memory import MemoryEstimator, rotation_steps
+from .compiled_memory import make_memory_estimator, rotation_steps
 from pytrs import NoiseEstimator
 
 if get_tokenizer_type() == "bpe":
@@ -57,7 +57,7 @@ class fheEnv(gym.Env):
 
         # Metric estimator selection
         if self.constraint_metric == "mem":
-            self.estimator = MemoryEstimator(margin=False)
+            self.estimator = make_memory_estimator()
             default_budgets = self.DEFAULT_MEM_BUDGETS
             self.metric_name = "Peak RAM"
             self.metric_unit = "MB"
@@ -136,7 +136,7 @@ class fheEnv(gym.Env):
             "constraint_value": self.curr_constraint,
             "noise": self.curr_constraint,
             "cost": self.current_cost,
-            "rotation_keys": rotation_steps(self.expression),
+            "rotation_keys": rotation_steps(self.expression, getattr(self, "estimator", None)),
         }
 
     def step(self, action: int):
@@ -179,7 +179,7 @@ class fheEnv(gym.Env):
             "constraint_value": self.curr_constraint,
             "noise": self.curr_constraint,
             "cost": self.current_cost,
-            "rotation_keys": rotation_steps(self.expression),
+            "rotation_keys": rotation_steps(self.expression, getattr(self, "estimator", None)),
         }
 
         if self.verbose:

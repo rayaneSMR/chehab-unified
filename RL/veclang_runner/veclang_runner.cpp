@@ -242,7 +242,7 @@ int main(int argc, char **argv)
     return serve(backend);
 
   // argv[4]: optional path where the Lattigo or HEonGPU generator also writes the program it emits (JSON,
-  // one entry per term), for the peak-memory analysis (RL/fhe_rl/program_memory.py)
+  // one entry per term), for the peak-memory analysis (RL/fhe_rl/unified_memory.py)
   if (argc > 4) fheco::code_gen::ProgramExport::set_path(argv[4]);
 
   // VECLANG_EXPORT_ONLY=1: see compile_one.

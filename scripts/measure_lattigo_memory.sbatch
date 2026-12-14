@@ -7,11 +7,10 @@
 #SBATCH -o lattigo_mem.%j.log
 #SBATCH -e lattigo_mem.%j.err
 
-# Measurements that validate the peak-RSS predictions of RL/fhe_rl/unified_memory.py and of the
-# previous model RL/fhe_rl/program_memory.py, per network (the programs run with GOGC=1):
+# Measurements that validate the peak-RSS predictions of RL/fhe_rl/unified_memory.py, per network
+# (the programs run with GOGC=1):
 #   1. export and generate the Lattigo program (no optimizer),
-#   2. build it and run it RUNS times, recording the peak RAM it reports and /usr/bin/time's max RSS,
-#   3. run the cost profiler (benchmarks/memory_costs) on its CKKS parameters.
+#   2. build it and run it RUNS times, recording the peak RAM it reports and /usr/bin/time's max RSS.
 # Everything goes to RL/fhe_rl/datasets/memory_validation/<network>/.
 #
 #   sbatch scripts/measure_lattigo_memory.sbatch                       # lenet
@@ -49,9 +48,6 @@ $LOCK cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "
 RUNNER="$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin"
 COSTS="$PROJ_ROOT/benchmarks/memory_costs"
 OUT="$PROJ_ROOT/RL/fhe_rl/datasets/memory_validation"
-mkdir -p "$OUT/bin"
-COSTPROF="$OUT/bin/costprof.$JOB"  # one binary per job: another job may be rebuilding its own
-( cd "$COSTS" && go build -o "$COSTPROF" . )
 
 TIME=/usr/bin/time
 [ -x "$TIME" ] || { echo "no /usr/bin/time on this node: max RSS not recorded" >&2; TIME=""; }
@@ -67,16 +63,8 @@ for net in $NETWORKS; do
   "$RUNNER" --benchmark "$net" --optimizer none --backend lattigo --export-program "$dir/$net.json" > export.log 2>&1 \
     || { tail -n 20 export.log >&2; exit 1; }
 
-  # The hamming weight only matters to the cost profiler; mlp and lola use 8192, the others 192.
-  h=192
-  case "$net" in mlp|lola) h=8192 ;; esac
-  echo "== $net: cost profile ($(date +%T))"
-  "$COSTPROF" "$dir/$net.json" "$h" > costs.jsonl || echo "cost profiler failed (exit $?)" >&2
-
-  # The predictions, written before any run so they cannot be tuned on the measurement: the
-  # unified model (unified_memory.py), and the previous model (program_memory.py, GC simulation).
+  # The prediction, written before any run so it cannot be tuned on the measurement.
   python3 "$PROJ_ROOT/RL/fhe_rl/unified_memory.py" "$dir/$net.json" > unified_prediction.txt 2>&1 || true
-  python3 "$PROJ_ROOT/RL/fhe_rl/program_memory.py" "$dir/$net.json" > prediction.txt 2>&1 || true
 
   echo "== $net: go build ($(date +%T))"
   cp "$COSTS/go.mod" "$COSTS/go.sum" he/
@@ -118,5 +106,4 @@ for net in $NETWORKS; do
   rm -f he/prog  # the binary is large and can be rebuilt
   cd "$PROJ_ROOT"
 done
-rm -f "$COSTPROF"
 echo "done $(date)"

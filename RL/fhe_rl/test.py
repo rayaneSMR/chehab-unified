@@ -4,8 +4,7 @@ from pathlib import Path
 from .utils import load_expressions, load_expressions_named, create_rules
 from pytrs import parse_sexpr, NoiseEstimator
 from pytrs.cost import split_cost_mo
-from .memory import extra_metrics
-from .compiled_memory import make_memory_estimator
+from .compiled_memory import extra_metrics, make_memory_estimator
 from .config import get_env_class, get_policy_class, get_framework
 from .seal_noise_bound import BFVNoiseBoundError, BFVNoiseBoundVerifier
 from stable_baselines3.common.vec_env import DummyVecEnv
@@ -208,7 +207,7 @@ def test_agent(
                 "Budget Violated": budget_violated,
                 "RAM Headroom (MB)": round(budget - final_noise, 2),
                 "Steps": steps,
-                **extra_metrics(test_expr, last_expr, initial_noise, final_noise, budget),
+                **extra_metrics(test_expr, last_expr, initial_noise, final_noise, budget, estimator=noise_estimator),
             })
 
             status = "VIOLATED" if budget_violated else "OK"
@@ -708,8 +707,8 @@ def test_agent_v2(
                     "BFV Certified": (res2["certified"] if constraint_metric == "noise" else None),
                     "_stage1_expr": stage1_safe_expr,
                     "_safe_expr": final_safe_expr,
-                    **extra_metrics(test_expr, agent_final["expression"], initial_noise, agent_final["noise"], budget),
-                    **extra_metrics(test_expr, final_safe_expr, initial_noise, safe_noise, budget, prefix="Safe "),
+                    **extra_metrics(test_expr, agent_final["expression"], initial_noise, agent_final["noise"], budget, estimator=noise_estimator),
+                    **extra_metrics(test_expr, final_safe_expr, initial_noise, safe_noise, budget, prefix="Safe ", estimator=noise_estimator),
                 })
             else:
                 print(f"  [Budget {budget}] [{expr_idx+1}/{total_exprs}] Evaluating '{expr_name}' ({w_tag})...", flush=True)
@@ -775,8 +774,8 @@ def test_agent_v2(
                     "Trajectory Costs": "|".join(str(cp["cost"]) for cp in res["checkpoints"]),
                     "Trajectory RAM (MB)": "|".join(f'{cp["noise"]:.2f}' for cp in res["checkpoints"]),
                     "_safe_expr": safe_expr,
-                    **extra_metrics(test_expr, agent_final["expression"], initial_noise, agent_final["noise"], budget),
-                    **extra_metrics(test_expr, safe_expr, initial_noise, safe_noise, budget, prefix="Safe "),
+                    **extra_metrics(test_expr, agent_final["expression"], initial_noise, agent_final["noise"], budget, estimator=noise_estimator),
+                    **extra_metrics(test_expr, safe_expr, initial_noise, safe_noise, budget, prefix="Safe ", estimator=noise_estimator),
                 })
 
             tag = "FEASIBLE" if is_feasible else "INFEAS"

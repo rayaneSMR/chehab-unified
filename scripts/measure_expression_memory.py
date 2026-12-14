@@ -5,12 +5,9 @@ For every selected expression of a dataset (one s-expression per line, optionall
   1. compile it to Lattigo with the RL pipeline (veclang_runner.generator.write_compiler_inputs,
      then veclang_runner),
      which also exports the program it generates (chehab-program/1);
-  2. with --old_model only: profile every parameter set that has no cost table yet
-     (benchmarks/memory_costs), which the previous model (program_memory.py, GC simulation) needs;
-  3. write the predictions for all expressions, before building or running anything: the unified
-     model's peak, its components and the operation it happens at (and with --old_model the
-     previous model's simulation and bound);
-  4. build each program and run it --runs times, recording the peak RAM it reports. The generated
+  2. write the predictions for all expressions, before building or running anything: the unified
+     model's peak, its components and the operation it happens at;
+  3. build each program and run it --runs times, recording the peak RAM it reports. The generated
      programs run with GOGC=1 (src/fheco/code_gen/gen_func_lattigo.cpp), so RSS follows the live set.
      With --probe, the program also prints its RSS after each setup step and before each operation
      (scripts/add_lattigo_probes.py), to fit the setup constants of the model.
@@ -43,12 +40,10 @@ RL = ROOT / "RL"
 RUNNER_DIR = ROOT / "build" / "RL" / "veclang_runner"
 COSTS_SRC = ROOT / "benchmarks" / "memory_costs"
 sys.path[:0] = [str(RL / "fhe_rl"), str(RL), str(RL / "pytrs")]
-from program_memory import COSTS_DIR, default_costs, predict_rss  # noqa: E402
 from unified_memory import MB, PROFILES, load, peak_memory, ring_of  # noqa: E402
 from add_lattigo_probes import patch as add_rss_probes  # noqa: E402
 
 PEAK = re.compile(r"peak_ram_memory_\(MB\): ([\d.]+)")
-HAMMING = re.compile(r"ring\.Ternary\{H: (\d+)\}")
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
 # Arity of the scalar operators in the CHEHAB benchmarks; the LLM-generated training set also has
 # lines with unbalanced parentheses or other arities, which are not programs (one crashes the compiler).
@@ -136,11 +131,6 @@ def compile_expression(expr: str, work: Path, timeout: int, backend: str = "latt
     return None
 
 
-def cost_table_path(program: dict) -> Path:
-    ring = ring_of(program)
-    return COSTS_DIR / f"lattigo_logn{ring.log_n}_q{ring.q}_p{ring.p}_{program['params']['ring_type']}.jsonl"
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("dataset")
@@ -151,8 +141,6 @@ def main():
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per build or run")
     parser.add_argument("--compile_timeout", type=int, default=300,
                         help="seconds per compilation (a few seconds normally; some inputs make it loop)")
-    parser.add_argument("--old_model", action="store_true",
-                        help="also predict with the previous model (GC simulation), after profiling its costs")
     parser.add_argument("--probe", action="store_true", help="print the RSS after each setup step and operation")
     args = parser.parse_args()
 
@@ -174,32 +162,9 @@ def main():
         print(f"[compile] {i} {name}: {error or 'ok'}", flush=True)
         compiled.append((i, name, work, error))
 
-    # 2. Profile the parameter sets without a cost table (one program of each).
-    costprof = out / "costprof"
-    profiled: dict[Path, str | None] = {}
-    for i, name, work, error in compiled:
-        if error or not args.old_model:
-            continue
-        program = load(work / "program.json")
-        table = cost_table_path(program)
-        if table.exists() or table in profiled:
-            continue
-        if not costprof.exists():
-            subprocess.run(["go", "build", "-o", str(costprof), "."], cwd=COSTS_SRC, check=True)
-        h = HAMMING.search((work / "he" / "main.go").read_text())
-        res = subprocess.run([str(costprof), str(work / "program.json"), h.group(1) if h else "192"],
-                             capture_output=True, text=True, timeout=args.timeout)
-        if res.returncode == 0:
-            table.write_text(res.stdout)
-            profiled[table] = None
-        else:
-            profiled[table] = f"cost profiler failed: {res.stderr[-200:]}"
-        print(f"[profile] {table.name}: {profiled[table] or 'ok'}", flush=True)
-
-    # 3. Predictions, written before anything runs.
+    # 2. Predictions, written before anything runs.
     fields = ["index", "name", "status", "log_n", "q", "p", "ring", "terms", "rotation_keys",
-              "unified_MB", "unified_at_term", "unified_parts",
-              "old_live_peak_MB", "old_predicted_MB", "old_bound_MB", "old_gc_cycles"]
+              "unified_MB", "unified_at_term", "unified_parts"]
     predictions = {}
     with open(out / "predictions.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
@@ -215,17 +180,10 @@ def main():
                 row.update(unified_MB=f"{peak.total / MB:.3f}", unified_at_term=peak.at_term,
                            unified_parts=json.dumps({k: round(v, 3) for k, v in peak.as_mb().items() if k != "total"}))
                 predictions[i] = row
-                if args.old_model:
-                    try:
-                        r = predict_rss(program, default_costs(program))
-                        row.update(old_live_peak_MB=f"{r['peak_live']:.3f}", old_predicted_MB=f"{r['rss']:.3f}",
-                                   old_bound_MB=f"{r['rss_bound']:.3f}", old_gc_cycles=r["gc_cycles"])
-                    except (FileNotFoundError, NotImplementedError) as e:
-                        row["status"] = f"old model: {e}"[:200]
             w.writerow(row)
     print(f"[predict] {len(predictions)} predicted", flush=True)
 
-    # 4. Build and run.
+    # 3. Build and run.
     with open(out / "measurements.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["index", "name", "run", "peak_ram_MB", "exit", "wall_s", "build_s"])
         w.writeheader()

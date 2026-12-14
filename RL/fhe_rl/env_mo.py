@@ -5,7 +5,7 @@ from pytrs import parse_sexpr, calculate_cost, Expr, Const, Var, Op, expr_to_str
 import torch
 from .config import get_tokenizer_type
 from pytrs.cost import _calculate_cost_mo, exec_cost_mo, keys_cost
-from pytrs.ckks_memory_estimator import CKKSMemoryEstimator
+from .compiled_memory import make_memory_estimator
 
 if get_tokenizer_type() == "bpe":
 
@@ -76,7 +76,9 @@ class fheEnvMO(gym.Env):
         # Second objective: 'keys' (unique rotation keys) or 'memory' (CKKS peak memory)
         self.objective2 = objective2
         if self.objective2 == "memory":
-            self._mem_estimator = CKKSMemoryEstimator(backend=mem_backend)
+            # The unified model on the program the compiler generates; "gpu" is HEonGPU, "cpu" Lattigo.
+            self._mem_estimator = make_memory_estimator(
+                {"gpu": "heongpu", "cpu": "lattigo"}.get(mem_backend, mem_backend))
 
         self.pref_locked = False
         self.embeded_expression = None

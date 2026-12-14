@@ -10,7 +10,7 @@ from pytrs.cost import split_cost_mo, exec_cost_mo
 import torch
 
 from .config import get_tokenizer_type
-from .memory import rotation_steps
+from .compiled_memory import rotation_steps
 from pytrs import NoiseEstimator, Op
 
 if get_tokenizer_type() == "bpe":
@@ -101,7 +101,6 @@ class fheEnvUnified(gym.Env):
         n_budget=5,
         env_idx=0,
         memory_backend=None,
-        memory_model=None,
     ):
         super().__init__()
 
@@ -165,10 +164,10 @@ class fheEnvUnified(gym.Env):
         # Initialize constraint estimator & default budgets
         if self.constraint_metric == "mem":
             # By default the peak memory of the program the compiler generates for the state, by the
-            # unified model, on Lattigo ($FHE_RL_MEMORY_BACKEND / $FHE_RL_MEMORY_MODEL to change;
-            # see compiled_memory.make_memory_estimator).
+            # unified model, on Lattigo ($FHE_RL_MEMORY_BACKEND to change; see
+            # compiled_memory.make_memory_estimator).
             from .compiled_memory import make_memory_estimator
-            self.estimator = make_memory_estimator(memory_backend, memory_model)
+            self.estimator = make_memory_estimator(memory_backend)
             default_budgets = self.DEFAULT_MEM_BUDGETS
             self.metric_name = "Peak RAM"
             self.metric_unit = "MB"
@@ -325,7 +324,7 @@ class fheEnvUnified(gym.Env):
             "initial_ops": self.initial_ops,
             "c_keys": self.curr_keys,
             "initial_keys": self.initial_keys,
-            "rotation_keys": rotation_steps(self.expression),
+            "rotation_keys": rotation_steps(self.expression, getattr(self, "estimator", None)),
             "preference_vector": self.current_w,
             "mode_name": self.current_mode_name,
         }
@@ -555,7 +554,7 @@ class fheEnvUnified(gym.Env):
         except Exception:
             is_compliant, violation, margin = True, 0.0, 0.0
         try:
-            rot_keys = rotation_steps(self.expression)
+            rot_keys = rotation_steps(self.expression, getattr(self, "estimator", None))
         except Exception:
             rot_keys = -1
         try:
