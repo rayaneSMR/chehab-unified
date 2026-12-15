@@ -44,6 +44,17 @@ EVAL_FREQ=${EVAL_FREQ:-300000}
 
 echo "budget multiplier: $ALGO | $TIMESTEPS steps | $NUM_ENVS envs | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | $(date)"
 
+# Memory sampler: every 30 s, the job's largest processes (RSS in KB, age, command), to find what
+# grows if the job is killed for memory.
+MEMLOG="$PROJ_ROOT/logs/mem_budget_multiplier_${ALGO}_${SLURM_JOB_ID:-local}.txt"
+( while true; do
+    echo "== $(date +%T) total_kb=$(ps -u "$USER" -o rss= | awk '{s+=$1} END {print s}')"
+    ps -u "$USER" -o rss=,etime=,args= --sort=-rss | head -6 | cut -c1-200
+    sleep 30
+  done ) > "$MEMLOG" 2>&1 &
+SAMPLER=$!
+trap 'kill $SAMPLER 2>/dev/null' EXIT
+
 stdbuf -oL -eL python -u -m fhe_rl \
     --framework unified train \
     --dataset ./fhe_rl/datasets/final_llm_dataset.txt \
