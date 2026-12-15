@@ -142,7 +142,7 @@ The memory of a program is that of the program the compiler generates for it; a 
 |---|---|
 | reset, training (expression taken from the dataset) | the expression is skipped for the next one and counted (`skipped_expressions`); if none of the dataset can be estimated, `EstimateError` |
 | reset, an expression asked for (`options["expression"]`: evaluation, deployment) | `EstimateError` with the expression: a run must not report a number computed for another program |
-| a rewrite whose result cannot be estimated | the rewrite is undone and penalized −1, like the env's other invalid actions (no match, rule timeout); the episode goes on |
+| a rewrite whose result cannot be estimated | the rewrite is undone and penalized −1, like the env's other invalid actions (no match, rule timeout); the episode goes on, and the action counts toward its `max_steps` (section 10.5) |
 | END | no new estimate: every state kept was estimated when it was reached |
 | masking (`noise_masking`) | unchanged: a candidate whose estimate fails is masked |
 
@@ -248,18 +248,11 @@ sbatch --export=ALL,A=<job>,B=<job>,C=<job> scripts/compare_budget_multipliers.s
 Evaluation (`fhe_rl/eval_budget_grid.py`): each policy on the 69 benchmarks at r = 0.75, 0.85, 0.95, 1.05, 1.15 and unconstrained, deterministic, without rollback (the policy's own result). Per r: the share of reachable budgets met (reachable: r ≥ M_min / M₀ in the benchmarks' payoff table), the mean violation of those exceeded, and the speed against the same policy unconstrained. Training logs λ at the same r (`lagrangian/lambda_r*`, `unified/lambda_r*`).
 
 **First runs (2026-12-15).** Jobs 19888965 (A), 19888966 (B) and 19888967 (C).
-- **A and B were killed for memory** (65 and 67 GB of 64 GB), both during their first evaluation at step 300,000 (10 front points × 69 benchmarks, deterministic policy, in the main process).
-- **C passed the same evaluation** and stayed at 9.0 GB: the main process 0.9 GB, each of the 8 environments about 1 GB. The earlier training runs peaked at 7–11 GB.
+- **A and B were killed for memory** (65 and 67 GB of 64 GB) during their first evaluation at step 300,000; **C** during its second, at step 600,000 (67 GB). The earlier training runs peaked at 7–11 GB.
 
-The cause is therefore in the evaluation and depends on the policy. A does not use any of the new code, so it is not the new multipliers. The estimator's, embeddings' and masks' caches are bounded.
+**Cause, found with a per-process memory log** (`e801e16c`): only the main process grows, during the evaluation, linearly (B: 1.1 → 6.8 GB in 7 minutes); the expressions stay at about 2 KB. In `fheEnvUnified.step`, the three invalid actions (a rule with no match, a rewrite that times out, a rewrite whose program the compiler rejects, which section 7 undoes) returned early, before the `max_steps` check. The state is then unchanged, so a deterministic policy picks the same invalid action again: the episode never ends, and the evaluation keeps one record per step. Every lookup is cached, so the loop is fast. Sampling in training escapes it. The third case was introduced with section 7 (before, a failed estimate silently returned the previous value).
 
-Working hypothesis, not confirmed: the deterministic policy repeats a rewrite that enlarges the expression, up to `max_steps` = 75. Each step then compiles and embeds every candidate action of a growing expression; sampling during training breaks such loops.
-
-Next steps:
-- A and B rerun with 128 GB and a sampler that logs the job's largest processes every 30 s (`logs/mem_budget_multiplier_<algo>_<job>.txt`, `e801e16c`), to find the process that grows.
-- If the hypothesis holds, the fix must be a stated rule, not a size cap. Two candidates:
-  - evaluate with the stochastic policy, as in training;
-  - end an episode when a rewrite leaves the state unchanged or returns to an earlier state.
+**Fix: the episode has at most `max_steps` = 75 actions, invalid ones included.** The invalid actions now go through the same end of `step` as the others: penalized −1, state unchanged, and the 75th action ends the episode with the final reward. Checked: an episode of invalid actions only, and one of rewrites the compiler rejects, both end at step 75 with the state unchanged; before, neither ended. The three runs are restarted on the fix.
 
 Found on the way: `PIDLagrangianWrapper` has no `save_state`; the checkpoint callback calls it inside a `try`, so λ was never saved and a resumed run restarted from λ = 0.1. The new wrapper and PPO-Lagrangian save their state.
 

@@ -469,47 +469,52 @@ class fheEnvUnified(gym.Env):
                 reward = self.calculate_final_reward()
                 obs = self._get_obs(self.curr_constraint)
                 return obs, reward, terminated, True, self._step_info(reward, terminated, True)
+            # An invalid action (no match, a rewrite that times out, or one whose program the compiler
+            # rejects) leaves the state unchanged and is penalized -1. It still counts as one of the
+            # episode's max_steps actions (checked below, for every action): with an unchanged state,
+            # a deterministic policy repeats the same invalid action, and the episode never ended.
+            invalid = False
+            temp = None
             if not matches:
                 # Mask should have excluded this; treat as invalid action with a
                 # small penalty instead of raising (which would stall the worker).
                 if self.verbose:
                     print(f"[env] invalid action: rule {rule_name} has no matches at pos {pos_idx}; penalizing")
-                reward = -1.0
-                obs = self._get_obs(self.curr_constraint)
-                return obs, reward, False, False, self._step_info(reward, False, False)
-            try:
-                k, _ = matches[min(pos_idx, len(matches) - 1)]
-                new_expr_tree = _apply_rule_with_timeout(
-                    rule_obj, parsed, k, _APPLY_RULE_TIMEOUT_S)
-                temp = expr_to_str(new_expr_tree)
-            except _ApplyRuleTimeout:
-                # Watchdog fired: treat the action as invalid, do NOT terminate
-                # the episode (other rules remain usable next step).
-                print(
-                    f"[env] apply_rule timeout (>{_APPLY_RULE_TIMEOUT_S}s): "
-                    f"rule={rule_name} expr_size={len(self.expression)}",
-                    flush=True,
-                )
-                reward = -1.0
-                obs = self._get_obs(self.curr_constraint)
-                return obs, reward, False, False, self._step_info(reward, False, False)
-            except Exception as e:
-                if self.verbose:
-                    print(f"[env] step fallback (apply_rule failed for {rule_name}): {type(e).__name__}: {e}")
-                terminated = True
-                reward = self.calculate_final_reward()
-                obs = self._get_obs(self.curr_constraint)
-                return obs, reward, terminated, True, self._step_info(reward, terminated, True)
-            try:
-                new_constraint = self._estimate(temp)
-            except EstimateError as e:
-                # The rewrite gives a program whose constraint cannot be estimated (the compiler
-                # rejects it): undo it and penalize it like any invalid action.
-                if self.verbose:
-                    print(f"[env] rewrite {rule_name} undone: {e}")
-                reward = -1.0
-                obs = self._get_obs(self.curr_constraint)
-                return obs, reward, False, False, self._step_info(reward, False, False)
+                invalid = True
+            else:
+                try:
+                    k, _ = matches[min(pos_idx, len(matches) - 1)]
+                    new_expr_tree = _apply_rule_with_timeout(
+                        rule_obj, parsed, k, _APPLY_RULE_TIMEOUT_S)
+                    temp = expr_to_str(new_expr_tree)
+                except _ApplyRuleTimeout:
+                    # Watchdog fired: treat the action as invalid, do NOT terminate
+                    # the episode (other rules remain usable next step).
+                    print(
+                        f"[env] apply_rule timeout (>{_APPLY_RULE_TIMEOUT_S}s): "
+                        f"rule={rule_name} expr_size={len(self.expression)}",
+                        flush=True,
+                    )
+                    invalid = True
+                except Exception as e:
+                    if self.verbose:
+                        print(f"[env] step fallback (apply_rule failed for {rule_name}): {type(e).__name__}: {e}")
+                    terminated = True
+                    reward = self.calculate_final_reward()
+                    obs = self._get_obs(self.curr_constraint)
+                    return obs, reward, terminated, True, self._step_info(reward, terminated, True)
+            if not invalid:
+                try:
+                    new_constraint = self._estimate(temp)
+                except EstimateError as e:
+                    # The rewrite gives a program whose constraint cannot be estimated (the compiler
+                    # rejects it): undo it and penalize it like any invalid action.
+                    if self.verbose:
+                        print(f"[env] rewrite {rule_name} undone: {e}")
+                    invalid = True
+        if rule_name != "END" and invalid:
+            reward = -1.0
+        elif rule_name != "END":
             self.expression = temp
             self.curr_constraint = new_constraint
 
@@ -525,9 +530,10 @@ class fheEnvUnified(gym.Env):
             self.curr_keys = new_keys
             self.current_cost = new_cost
 
-            if self.steps >= self.max_steps:
-                terminated = True
-                reward = self.calculate_final_reward()
+        # The episode's last action, valid or not, ends it with the final reward.
+        if rule_name != "END" and self.steps >= self.max_steps:
+            terminated = True
+            reward = self.calculate_final_reward()
 
         if self.verbose:
             reward_color = GREEN if reward >= 0 else RED
