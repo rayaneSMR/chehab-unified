@@ -594,3 +594,6 @@ class UnifiedMetricsCallback(BaseCallback):
 
         if self.pid_wrapper is not None:
             self.logger.record("unified/lagrangian_lambda", lam)
+            if hasattr(self.pid_wrapper, "lambda_curve"):  # lambda(r): one value per budget
+                for r, value in self.pid_wrapper.lambda_curve().items():
+                    self.logger.record(f"unified/lambda_r{r:.2f}", value)

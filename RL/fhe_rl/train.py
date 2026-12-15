@@ -231,7 +231,15 @@ def train_agent(
 
     env = SubprocVecEnv([make_env(i, expressions) for i in range(num_envs)], start_method='spawn')
     pid_wrapper = None
-    if algo == "lagrangian_pid" or constraint_method in ("lagrangian_pid", "lagrangian_pid_nato"):
+    # The memory budget's multiplier: one PID lambda for every budget (lagrangian_pid), lambda(r) in
+    # the reward (lagrangian_conditioned), or lambda(r) with a cost critic (ppo_lagrangian, no
+    # wrapper). RL/MEMORY_BUDGETS.md compares the three.
+    if algo == "lagrangian_conditioned":
+        from .algos.lagrangian_conditioned import ConditionedLagrangianWrapper
+        pid_wrapper = ConditionedLagrangianWrapper(env, seed=seed)
+        env = pid_wrapper
+    elif algo == "lagrangian_pid" or (algo not in ("ppo_lagrangian",) and
+                                      constraint_method in ("lagrangian_pid", "lagrangian_pid_nato")):
         from .algos.lagrangian_pid import PIDLagrangianWrapper
         pid_wrapper = PIDLagrangianWrapper(env)
         env = pid_wrapper
@@ -300,6 +308,13 @@ def train_agent(
     if algo == "focops":
         from .algos.focops import FOCOPS
         model = FOCOPS(**model_params, cost_limit=0.0, nu_lr=0.01, nu_max=10.0)
+    elif algo == "ppo_lagrangian":
+        from .algos.ppo_lagrangian import PPOLagrangian
+        if checkpoint_path:
+            print(f"Loading model from checkpoint: {checkpoint_path}")
+            model = PPOLagrangian.load(checkpoint_path, env=env, tensorboard_log=tensorboard_log_dir, n_steps=n_steps)
+        else:
+            model = PPOLagrangian(**model_params)
     else:
         if checkpoint_path:
             print(f"Loading model from checkpoint: {checkpoint_path}")
@@ -381,7 +396,7 @@ def train_agent(
         remaining_steps = total_timesteps
         print(f"Starting fresh training: {total_timesteps} total steps")
 
-    unified_metrics_cb = UnifiedMetricsCallback(pid_wrapper=pid_wrapper, total_timesteps=total_timesteps, progress_freq=2000, verbose=1)
+    unified_metrics_cb = UnifiedMetricsCallback(pid_wrapper=pid_wrapper or (model if algo == "ppo_lagrangian" else None), total_timesteps=total_timesteps, progress_freq=2000, verbose=1)
 
     # Heartbeat alongside every progress line, gated to progress_freq (writes
     # on EVERY vecenv step would be 625k file writes over a 5M-step run).

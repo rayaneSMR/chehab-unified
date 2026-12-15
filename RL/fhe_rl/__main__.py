@@ -172,8 +172,10 @@ def parse_arguments(args=None):
         "--algo",
         type=str,
         default="lagrangian_pid",
-        choices=["ppo", "focops", "lagrangian_pid"],
-        help="RL algorithm (default: lagrangian_pid)",
+        choices=["ppo", "focops", "lagrangian_pid", "lagrangian_conditioned", "ppo_lagrangian"],
+        help="RL algorithm (default: lagrangian_pid). For the memory budgets: lagrangian_pid (one "
+             "lambda), lagrangian_conditioned (lambda(r) in the reward), ppo_lagrangian (lambda(r) "
+             "and a cost critic); see RL/MEMORY_BUDGETS.md",
     )
     train_parser.add_argument(
         "--budget_encoding",

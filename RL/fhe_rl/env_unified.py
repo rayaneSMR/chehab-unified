@@ -34,9 +34,11 @@ UNCONSTRAINED_BUDGET_THRESHOLD = 100_000
 # limit given in MB, e.g. a device's RAM, is converted to r = B / M0 at reset). In training, r is
 # sampled per episode, log-uniformly in [r_min, r_max] (halving and doubling the budget are equally
 # likely), and a share of the episodes is unconstrained, as in constraint-conditioned safe RL (one
-# policy for every threshold, Yao et al., NeurIPS 2023). The range is provisional until the payoff
-# table (scripts/payoff_table.py) gives how far rewrites can lower memory.
-DEFAULT_MEM_BUDGET_RATIOS = (0.5, 1.5)
+# policy for every threshold, Yao et al., NeurIPS 2023). The range covers the memory rewrites reach
+# (RL/MEMORY_BUDGETS.md section 9): r_min is the 10th percentile of M_min / M0 and r_max the 90th of
+# M_fast / M0, over the 2061 programs of the payoff table (scripts/payoff_table.py), M_min and M_fast
+# the smallest and the fastest program found from each.
+DEFAULT_MEM_BUDGET_RATIOS = (0.751, 1.116)
 DEFAULT_UNCONSTRAINED_SHARE = 0.25
 UNCONSTRAINED_MEM_BUDGET = 1_000_000   # MB; this or more means unconstrained, as in the previous budget lists
 BUDGET_LOG2_CLIP = 4.0                 # the policy sees log2(r) in [-4, 4]: budgets from M0/16 to 16 M0
