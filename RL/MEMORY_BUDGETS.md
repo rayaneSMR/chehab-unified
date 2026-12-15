@@ -67,7 +67,7 @@ r is sampled anew for each episode, so that a single policy learns every budget,
 
 - **Distribution:** r is log-uniform in [r_min, r_max]: log r is uniform. Halving and doubling the budget are equally likely, which matches a quantity that is a ratio. A uniform r would make budgets above 1 more frequent than those below, for a range like [0.5, 1.5].
 - **Unconstrained episodes:** a share of the episodes (default 25%, as one budget in four before) has no budget. The agent then optimizes speed alone, which is also what it should do on a device with ample memory.
-- **Range:** [r_min, r_max] is set from the payoff table (section 7). Until then the default is [0.5, 1.5], marked provisional in the code.
+- **Range:** [r_min, r_max] = [0.751, 1.116], the 10th percentile of M_min / M₀ and the 90th of M_fast / M₀ over the payoff table (section 9).
 
 ### 3.3 Policy input
 
@@ -96,7 +96,7 @@ The observation key `budget_condition` holds two values:
 
 | File | Change |
 |---|---|
-| `RL/fhe_rl/env_unified.py` | `DEFAULT_MEM_BUDGET_RATIOS = (0.5, 1.5)`, `DEFAULT_UNCONSTRAINED_SHARE = 0.25`, `UNCONSTRAINED_MEM_BUDGET = 1_000_000`, `BUDGET_LOG2_CLIP = 4`; constructor arguments `budget_ratios`, `unconstrained_share`; `reset` estimates M₀ first, then calls `_set_relative_budget(options)`; observation `budget_condition` in place of `budget_one_hot_encoding`; `set_budget_ratios(lo, hi)` (also for a curriculum); `_unconstrained()` replaces the three tests against 100,000 MB |
+| `RL/fhe_rl/env_unified.py` | `DEFAULT_MEM_BUDGET_RATIOS = (0.751, 1.116)` (provisional (0.5, 1.5) before section 9), `DEFAULT_UNCONSTRAINED_SHARE = 0.25`, `UNCONSTRAINED_MEM_BUDGET = 1_000_000`, `BUDGET_LOG2_CLIP = 4`; constructor arguments `budget_ratios`, `unconstrained_share`; `reset` estimates M₀ first, then calls `_set_relative_budget(options)`; observation `budget_condition` in place of `budget_one_hot_encoding`; `set_budget_ratios(lo, hi)` (also for a curriculum); `_unconstrained()` replaces the three tests against 100,000 MB |
 | `RL/fhe_rl/policy.py`, `RL/fhe_rl/policy_film_b.py` | read `budget_condition` when present, else `budget_one_hot_encoding` |
 | `RL/fhe_rl/train.py`, `RL/fhe_rl/__main__.py` | `--budget_ratios r_min,r_max` and `--unconstrained_share` for training; `--budgets` now applies to the noise constraint only |
 | `RL/fhe_rl/compiled_memory.py` | `extra_metrics` treats 1,000,000 MB or more as unconstrained (was 100,000) |
@@ -114,7 +114,7 @@ Check of the sampling (4,000 resets, [0.5, 1.5]): 25.2% unconstrained; r within 
 ## 5. Training and evaluation commands
 
 ```
-# training: memory budgets r in [0.5, 1.5], one episode in four unconstrained
+# training: memory budgets r in [0.5, 1.5], one episode in four unconstrained (the default range is now [0.751, 1.116], section 9)
 python -m fhe_rl train --constraint mem --budget_ratios 0.5,1.5 --unconstrained_share 0.25 ...
 
 # evaluation: absolute budgets in MB (e.g. device memories), converted per program
@@ -157,13 +157,101 @@ The memory of a program is that of the program the compiler generates for it; a 
 
 Without `--curriculum`, the full range is sampled from the start, as before.
 
-## 9. Still to decide
+## 9. The range of r, measured
 
-1. **The range of r.** The payoff table (`scripts/payoff_table.py`, job 19879965 on Lattigo) gives, for each program, M₀, the smallest memory reachable by rewrites (M_min) and the memory of the fastest program found (M_fast). It is used once, for the range, not per program at deployment:
-   - **r_min:** just below the typical M_min / M₀, so that the agent sees budgets it can reach and a few it cannot (reported as infeasible);
-   - **r_max:** around the typical M_fast / M₀, the point beyond which the budget no longer constrains the fastest program.
+### 9.1 The payoff table
 
-   The same table on HEonGPU follows (the script has `--backend heongpu`; the job needs a variable to pass it).
-2. **The evaluation grid** of r and the device memories of section 3.4, from the same table.
-3. **The PID Lagrangian and unconstrained episodes:** the wrapper updates λ after every finished episode, including unconstrained ones, where (M − B) / B is about −1 (B = 1,000,000 MB). Each unconstrained episode therefore pulls λ down. This was already so with the previous lists (their last budget was unconstrained); with 25% unconstrained episodes it should be checked, and the update probably skipped when the budget is unconstrained.
+`scripts/payoff_table.py` (job 19879965, Lattigo, 32 CPUs, 10 h) searched, for 1,994 training programs and the 69 CHEHAB benchmarks, the smallest and the fastest program the environment's rewrites reach (beam search of width 8, at most 75 rewrites, the episode length). For each program: M₀ (as given), M_min (the smallest found) and M_fast (the memory of the fastest found). A budget B teaches the speed/memory trade-off only when M_min ≤ B < M_fast: below, no rewrite fits (infeasible); from M_fast up, the fastest program fits and the budget does not bind.
+
+The job was cancelled on its last 6 programs, after 4.5 h without progress. Its CSV kept only its first 185 rows (Python buffers the file); every program is in the log, from which the figures below are computed.
+
+| Programs (M₀) | n | M_min / M₀: p10, p25, median | M_fast / M₀: median, p90, max | M_fast > M₀ |
+|---|---|---|---|---|
+| all | 2061 | 0.75, 0.88, 1.00 | 1.00, 1.12, 33.8 | 601 |
+| < 100 MB | 1728 | 0.80, 0.92, 1.00 | 1.00, 1.10, 1.5 | 495 |
+| 100–500 MB | 128 | 0.61, 0.84, 0.98 | 1.02, 1.33, 33.8 | 66 |
+| 500–2000 MB | 204 | 0.67, 0.73, 0.79 | 0.84, 1.17, 28.9 | 39 |
+| > 2000 MB | 1 | 0.83 | 8.19 | 1 |
+
+Half of the programs have no trade-off at all: 981 of 2061 have M_fast > 1.01 M_min, and on half of the small ones the program as given is both the smallest and the fastest. Larger programs have room on both sides.
+
+### 9.2 Budgets that bind, by range
+
+r drawn log-uniformly, 200 draws per program:
+
+| r in | infeasible | binding | not binding |
+|---|---|---|---|
+| [0.751, 1.116] (rule below) | 54.3% | 8.5% | 37.2% |
+| [0.85, 1.15] | 36.3% | 10.2% | 53.5% |
+| [0.95, 1.15] | 15.2% | 13.3% | 71.5% |
+| [0.75, 1.25] | 42.4% | 7.5% | 50.0% |
+| [0.5, 1.5] (the provisional default) | 55.7% | 4.3% | 40.0% |
+
+No common range binds more than 13% of the episodes: each program's interval is narrow and placed differently. Drawing each program's budget in its own interval was considered and rejected: it needs per-program constants (a share inside the interval, margins outside, a fallback for programs without one) that no method prescribes.
+
+### 9.3 The rule
+
+**r_min is the 10th percentile of M_min / M₀ and r_max the 90th percentile of M_fast / M₀: the budgets span the memory that rewrites reach on 80% of the programs.** That gives [0.751, 1.116].
+
+The range that binds most, [0.95, 1.15], was not chosen: its lowest budget is 5% under M₀, so a deployment budget below the program's own peak (a device too small, r = 0.8) would lie outside everything training showed. The 54% of infeasible episodes are the ones where the agent learns to make the program as small as it can, the behaviour a too-small device needs; that most budgets do not bind is a measured property of the programs, reported as such.
+
+## 10. The multiplier: one value per budget
+
+### 10.1 Why one multiplier cannot serve a range of budgets
+
+`PIDLagrangianWrapper` (`algos/lagrangian_pid.py`, Stooke et al., ICML 2020) keeps one λ for every episode. It penalises a final program above its budget, reward −= λ · 100 · max(0, e) with e = (M − B) / B, and updates λ after every episode with the signed error e:
+
+- infeasible budgets give small positive errors (M slightly above B) and push λ up;
+- unconstrained episodes give e ≈ −1 (B = 1,000,000 MB) and loose budgets negative errors, and pull it down.
+
+λ follows the average sign of the errors over all budgets: it either falls to 0 (the constraint is never learned) or rises to its clamp (20) and penalises every budget equally hard, the unreachable ones included. A PID Lagrangian enforces one threshold; one policy for a range of thresholds, as in constraint-conditioned RL (CCPO, Yao et al., NeurIPS 2023), needs the constraint side to depend on the threshold too. (Item 3 of the previous open list.)
+
+### 10.2 Option B: λ(r) in the reward (`--algo lagrangian_conditioned`)
+
+λ becomes a function of the budget, as Feasible Actor-Critic (Ma et al., 2021) makes it a function of the state:
+
+    λ(r) = λ_max · σ(f_ψ(log₂ r)),   f_ψ: 1 → 16 → 1,   λ_max = 20 (the PID clamp), λ(r) = 0.1 at the start (the PID's start)
+
+The shaping is the PID's, with λ evaluated at the episode's own r. ψ takes one step of dual ascent on Σᵢ λ(rᵢ) · eᵢ per batch of finished constrained episodes (one per environment): λ(r) grows where budgets r are exceeded and shrinks where they are met. Unconstrained episodes are neither penalised nor used. Files: `algos/budget_multiplier.py` (λ(r)), `algos/lagrangian_conditioned.py` (the wrapper).
+
+### 10.3 Option C: PPO-Lagrangian with a cost critic (`--algo ppo_lagrangian`)
+
+PPO-Lagrangian (Ray et al., 2019, Safety Gym) keeps the constraint out of the reward. The episode's cost is 100 · max(0, e) on its last step; a cost critic V_c estimates its expectation, cost advantages come from GAE as for the reward, and the policy is updated with
+
+    A = (A_reward − λ(r) · A_cost) / (1 + λ(r))
+
+with λ(r) as in B, updated on the constrained episodes of each rollout. The cost critic reads the policy's encoder features (which include log₂ r) without training the encoder, so it estimates the expected violation at each budget, as CCPO's cost critic does; the policy and its checkpoints are unchanged. The difference with B: in B, the penalty moves the reward whenever λ moves, and the one value function has to follow it; in C the reward is fixed and the violation has its own critic. File: `algos/ppo_lagrangian.py` (cost critic, multiplier and their optimisers are saved with the model).
+
+### 10.4 Toy check
+
+A toy environment (episodes of 5 steps, each fast: reward +1 and memory +5, or small: memory −4, from M₀ = 100; budgets r = 0.6 infeasible, 0.9 binding, 1.3 loose, or none), 60,000 steps each:
+
+| | λ | r = 0.6 | r = 0.9 | r = 1.3 | unconstrained |
+|---|---|---|---|---|---|
+| A: one PID λ | 20 (clamp) | all fast, violation 108% | all fast, violation 39% | all fast | all fast |
+| B: λ(r) | 20 at r = 0.75 → 2.2 at r = 1.15 | all small (the closest) | budget met | all fast | all fast |
+| C: PPO-Lagrangian | 13.7 at r = 0.75 → 0.03 at r = 1.15 | all small | budget met | all fast | all fast |
+
+A's λ hit its clamp and the policy still ignored the budgets; B and C behave right at every budget. C's λ(r) decreases smoothly with r and does not saturate.
+
+### 10.5 The comparison on the real problem
+
+Three runs that differ only in the multiplier (`scripts/train_budget_multiplier.sbatch`): same data, policy (FiLM, GNN embedder), 1.5M steps (30% of a full run), 8 environments, budgets in [0.751, 1.116] with a quarter unconstrained, and `--method none`, so that the multiplier is the only constraint mechanism (`nato_sc` adds a fixed −50 · violation² in the environment).
+
+```bash
+for a in lagrangian_pid lagrangian_conditioned ppo_lagrangian; do
+  sbatch --export=ALL,ALGO=$a scripts/train_budget_multiplier.sbatch; done
+# then, with the three job ids:
+sbatch --export=ALL,A=<job>,B=<job>,C=<job> scripts/compare_budget_multipliers.sbatch
+```
+
+Evaluation (`fhe_rl/eval_budget_grid.py`): each policy on the 69 benchmarks at r = 0.75, 0.85, 0.95, 1.05, 1.15 and unconstrained, deterministic, without rollback (the policy's own result). Per r: the share of reachable budgets met (reachable: r ≥ M_min / M₀ in the benchmarks' payoff table), the mean violation of those exceeded, and the speed against the same policy unconstrained. Training logs λ at the same r (`lagrangian/lambda_r*`, `unified/lambda_r*`).
+
+Found on the way: `PIDLagrangianWrapper` has no `save_state`; the checkpoint callback calls it inside a `try`, so λ was never saved and a resumed run restarted from λ = 0.1. The new wrapper and PPO-Lagrangian save their state.
+
+## 11. Still to decide
+
+1. **The multiplier,** from the comparison of section 10.5.
+2. **The evaluation grid** of r and the device memories of section 3.4.
+3. **HEonGPU:** the same payoff table on HEonGPU (`--backend heongpu`; the job needs a variable to pass it).
 4. **How often rewrites are undone** (section 7): `estimate_failures` in the training logs will show whether programs the compiler rejects are frequent.
