@@ -78,13 +78,31 @@ with_lock "$PROJ_ROOT/build/.measure_lock.d" \
   cmake --build build --target $TARGETS --parallel "${SLURM_CPUS_PER_TASK:-4}"
 
 # One network: export the program, predict, add the exact-peak probes, build, run $RUNS times.
+# Skipped when its export is byte-identical to the one measured and every run reached the end probe:
+# measured.sha256 holds the SHA-256 of the export that ran; a network measured before that file
+# existed uses its export if the export is not newer than its last run log (it is what ran).
 measure_network() {
-  local net=$1 dir="$OUT/nets/$1"
+  local net=$1 dir="$OUT/nets/$1" measured="" run
   mkdir -p "$dir/project"
   cd "$dir"
+  local complete=1
+  for run in $(seq 1 "$RUNS"); do grep -q '^GPROBE end' "run_$run.log" 2>/dev/null || complete=0; done
+  if [ "$complete" -eq 1 ]; then
+    if [ -f measured.sha256 ]; then
+      measured=$(cat measured.sha256)
+    elif [ -f "$net.json" ] && [ ! "$net.json" -nt "run_$RUNS.log" ]; then
+      measured=$(sha256sum "$net.json" | cut -d' ' -f1)
+    fi
+  fi
   echo "== $net: export ($(date +%T))"
   "$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin" --benchmark "$net" --optimizer none \
       --backend heongpu --export-program "$dir/$net.json" > export.log 2>&1 || { tail -n 5 export.log >&2; return 1; }
+  if [ -n "$measured" ] && [ "$(sha256sum "$net.json" | cut -d' ' -f1)" = "$measured" ]; then
+    echo "== $net: same program, already measured: skipped"
+    cd "$PROJ_ROOT"
+    return 0
+  fi
+  rm -f measured.sha256 run_*.log
   python3 "$PROJ_ROOT/RL/fhe_rl/unified_memory.py" "$dir/$net.json" > unified_prediction.txt 2>&1 || true
   cat unified_prediction.txt
   python3 "$PROJ_ROOT/scripts/add_gpu_probes.py" heongpu/generated_fhe.cu project/generated_fhe.cu
@@ -108,6 +126,9 @@ measure_network() {
       "$build_s" "$status" "${SLURM_JOB_ID:-local}" | tee -a "$OUT/nets/summary.tsv"
     [ "$status" -eq 0 ] || break
   done
+  local ok=1
+  for run in $(seq 1 "$RUNS"); do grep -q '^GPROBE end' "run_$run.log" 2>/dev/null || ok=0; done
+  [ "$ok" -eq 1 ] && sha256sum "$net.json" | cut -d' ' -f1 > measured.sha256
   rm -rf project/build  # large; rebuilt from project/generated_fhe.cu if needed
   cd "$PROJ_ROOT"
 }
