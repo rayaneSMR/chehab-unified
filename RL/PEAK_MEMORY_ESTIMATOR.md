@@ -1,8 +1,8 @@
 # Peak-memory estimator for CHEHAB programs
 
-State as of 2026-12-13 (commit `4268f235`, branch `unified-ram-film`).
+State as of 2026-12-15 (branch `unified-ram-film`).
 Code: `RL/fhe_rl/unified_memory.py` (the model) and `RL/fhe_rl/compiled_memory.py` (how training and evaluation call it).
-The fixes and issues met while building it are in `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`.
+The fixes and issues met while building it are in `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`. How the compiler chooses the parameters and places the bootstraps, and how that changed, is in `RL/COMPILER_LEVELS_AND_PARAMETERS.md`.
 
 ## 1. What it predicts
 
@@ -227,7 +227,9 @@ ResNet20 (N = 2^16, q_c = 11, 26 Q primes and 8 P primes), peak of one bootstrap
 | bench | CHEHAB benchmark programs at several RL rewriting states | 270 measured | 269 measured |
 | train | expressions of the RL training set | 196 measured | 193 measured |
 | probes | per-step memory inside a program | RSS before every operation, all states | GPU pool after every setup step and operation, 24 programs |
-| networks | `dnn_tensor` benchmarks | 12 networks (7.3) | 8 networks; resnet34 and resnet50 running (7.3, 7.4) |
+| networks | `dnn_tensor` benchmarks | 12 networks (7.3) | 9 networks (7.3); resnet50 does not fit the GPU (7.4) |
+
+**Which compiler these were measured on.** The bootstrap placement and the HEonGPU depth changed on 2026-12-14/15 (`RL/COMPILER_LEVELS_AND_PARAMETERS.md`, items 33–39). Every measurement of this section was taken before, except the HEonGPU ResNets marked "new placement" in 7.3. The older measurements remain valid for the programs they measured (the model is the same; only the generated programs changed), but for one consistent set every program is being remeasured on the current compiler: bench, train (both with their rewrites) and the networks, on both libraries (submitted 2026-12-15). The tables below will be replaced by those results.
 
 Each Lattigo program was run 3 times; the comparison uses the highest. Run-to-run spread: median 1.0%, maximum 14%. All parameters are 128-bit secure; ring degrees are N = 2^14 and 2^15, plus N = 2^16 with bootstrapping.
 
@@ -292,6 +294,10 @@ All twelve measured networks are within −1.7% to +0.7%, except conv2d, which i
 | lenet | 13,394.3 | 13,941.5 | −3.9% (547 MB) | a rotation |
 | resnet20_relu (N 2^16, bootstrapping, old placement: 19 bootstraps) | 67,981.6 | 68,113.8 | −0.2% | a bootstrap |
 | resnet20_silu (N 2^16, bootstrapping, old placement) | 67,982.6 | 68,127.8 | −0.2% | a bootstrap |
+| resnet20_relu (new placement: 6 bootstraps) | 68,183.6 | 68,254.8 | −0.10% | a bootstrap |
+| resnet20_silu (new placement) | 68,141.6 | 68,219.3 | −0.11% | a bootstrap |
+| resnet34_relu (new placement: 11 bootstraps) | 77,867.1 | 77,998.3 | −0.17% | a bootstrap |
+| resnet34_silu (new placement) | 77,900.1 | — | not measured yet | |
 
 Every setup step (context, keys, Galois keys, encoder/encryptor/operator, inputs) matches the probes within 0.1 MB on all six. lenet's gap is in the circuit, at a rotation; it has not been traced with per-operation probes yet. Output errors are 5e-5 to 3e-3, as on Lattigo.
 
@@ -321,11 +327,43 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 ### 7.4 What could not be tested
 
-- **HEonGPU resnet34 and resnet50:** the first resnet34 run aborted on a level error, which led to three fixes of the HEonGPU bootstrap placement (fixes, items 33–35): ResNet20 went from 19 bootstraps to 6, ResNet34 has 11. ResNet20, ResNet34 and ResNet50 are being measured on the corrected placement (jobs 19883407, 19883408). The ResNet20 results of section 7.3 are on the old placement; the model is the same, only the program changed.
+- **HEonGPU resnet50:** the model predicts 188.8 GB on the current placement, above the 141 GB of an H200, the largest GPU available. Job 19883408 was cancelled during its build, not by memory. A run would only confirm the out-of-memory error; the prediction is the result.
+- **HEonGPU resnet34:** the first run aborted on a level error, which led to the placement fixes (`RL/COMPILER_LEVELS_AND_PARAMETERS.md`, items 33–39). It now has 11 bootstraps and is within −0.17% (7.3).
 - **alexnet:** never run. The (older) model predicts about 1.1 TB, more than any node has.
 - **Lattigo at N = 2^16 without bootstrapping, other P counts:** every program measured has P = 2 except the bootstrapping keys (P = 4).
 
-## 8. Known limits
+## 8. Backend independence
+
+**The question.** The estimator has a profile for Lattigo and one for HEonGPU. Is it one estimator, or two?
+
+**What is shared** (`unified_memory.py`), valid for any RNS-CKKS library:
+- the sizes of ciphertexts, plaintexts and keys in words of N (4.1);
+- the level replay over the generated program (4.2);
+- the sweep that tracks what is live at each operation and takes the maximum (4.3, 4.4).
+
+**What a backend supplies:** a `Profile` with about twelve methods: setup objects, what each operation allocates, when memory is freed, key-switching digits, bootstrapping.
+
+**Why a profile is needed at all.** Peak memory depends on the library's implementation choices, not only on the scheme:
+- Lattigo reuses evaluator buffers and relies on Go's garbage collector; HEonGPU keeps every ciphertext until the function returns, inside a memory pool;
+- key switching differs (HEonGPU method I or II, Lattigo's gadget decomposition);
+- the bootstrapping algorithms differ.
+
+No estimator can predict a library's memory without these facts. The claim is therefore not one formula for every library, but **one model in which a library is described by a profile read from its source, with no fitting.**
+
+**What is not yet backend-independent.** Each profile is code (Lattigo about 225 lines; HEonGPU about 165, plus a 495-line simulation of its bootstrap). A new backend means writing code, not filling in a description.
+
+**Planned (not started; after the remeasurement of section 7):**
+1. **The profile as a declaration.** A fixed schema, filled in from the library's source:
+   - each operation's outputs and temporaries, as formulas in (level, digits, Q, P, N);
+   - the freeing policy: at last use, at end of scope, or pooled;
+   - the key-switching method;
+   - the setup objects;
+   - the bootstrapping recipe: phases, their levels and rotation counts.
+
+   The core interprets the schema; Lattigo and HEonGPU become two instances of it. Accepted only if every current prediction is unchanged.
+2. **A held-out library** (for example OpenFHE): its profile written from its source only, then measured without adjustment. Not planned for now: it needs a CHEHAB code generator for that library.
+
+## 9. Known limits
 
 - **Lattigo ceiling on work buffers:** up to +16% (+8 MB) on small programs and +2–9% (up to ~40 MB) at N = 2^15.
 - **Lattigo with bootstrapping at N = 2^16:** −0.4% on small programs, −1.2 to −1.4% on the ResNets (Go keeping freed setup pages, section 7.3).
@@ -333,7 +371,7 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 - **Small programs:** a few MB of Go page placement (2 MB huge pages, reuse of freed pages) cannot come from the source. Worst under-predictions: −9.7% on bench, −6.4% on train.
 - **Version dependence:** the formulas cite Lattigo v5.0.7 and HEonGPU 1.1.4. A new version needs its profile checked against its source, not refitted. Bootstrap counts are read from whichever Lattigo version `btpcounts` is built with.
 
-## 9. Files
+## 10. Files
 
 | File | Role |
 |---|---|

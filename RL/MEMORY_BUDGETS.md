@@ -247,6 +247,20 @@ sbatch --export=ALL,A=<job>,B=<job>,C=<job> scripts/compare_budget_multipliers.s
 
 Evaluation (`fhe_rl/eval_budget_grid.py`): each policy on the 69 benchmarks at r = 0.75, 0.85, 0.95, 1.05, 1.15 and unconstrained, deterministic, without rollback (the policy's own result). Per r: the share of reachable budgets met (reachable: r ≥ M_min / M₀ in the benchmarks' payoff table), the mean violation of those exceeded, and the speed against the same policy unconstrained. Training logs λ at the same r (`lagrangian/lambda_r*`, `unified/lambda_r*`).
 
+**First runs (2026-12-15).** Jobs 19888965 (A), 19888966 (B) and 19888967 (C).
+- **A and B were killed for memory** (65 and 67 GB of 64 GB), both during their first evaluation at step 300,000 (10 front points × 69 benchmarks, deterministic policy, in the main process).
+- **C passed the same evaluation** and stayed at 9.0 GB: the main process 0.9 GB, each of the 8 environments about 1 GB. The earlier training runs peaked at 7–11 GB.
+
+The cause is therefore in the evaluation and depends on the policy. A does not use any of the new code, so it is not the new multipliers. The estimator's, embeddings' and masks' caches are bounded.
+
+Working hypothesis, not confirmed: the deterministic policy repeats a rewrite that enlarges the expression, up to `max_steps` = 75. Each step then compiles and embeds every candidate action of a growing expression; sampling during training breaks such loops.
+
+Next steps:
+- A and B rerun with 128 GB and a sampler that logs the job's largest processes every 30 s (`logs/mem_budget_multiplier_<algo>_<job>.txt`, `e801e16c`), to find the process that grows.
+- If the hypothesis holds, the fix must be a stated rule, not a size cap. Two candidates:
+  - evaluate with the stochastic policy, as in training;
+  - end an episode when a rewrite leaves the state unchanged or returns to an earlier state.
+
 Found on the way: `PIDLagrangianWrapper` has no `save_state`; the checkpoint callback calls it inside a `try`, so λ was never saved and a resumed run restarted from λ = 0.1. The new wrapper and PPO-Lagrangian save their state.
 
 ## 11. Still to decide
