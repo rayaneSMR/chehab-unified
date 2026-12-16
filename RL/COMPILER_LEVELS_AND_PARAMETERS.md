@@ -88,6 +88,7 @@ Decision (2026-12-15): keep the lazy placement; any text stating that the compil
 - **wasted:** levels left unused at a bootstrap's input;
 - **spare:** levels left unused at the end, without bootstrapping;
 - **scale:** a Lattigo scale reaching Δ³;
+- **boot_scale:** a Lattigo bootstrap of a ciphertext above Δ, which Lattigo refuses (added with item 40);
 - **no_compile:** the compiler fails.
 
 It ran on four sets:
@@ -110,6 +111,8 @@ About 11,500 programs in all.
   The 28 wasted levels come from the Lattigo minimum of 1 (2.1): a product cannot take a ciphertext to level 0 there. It is an efficiency cost, not an error.
 - **Programs without bootstrapping:** about 1.4 spare levels on average (1.3).
 
+**Rerun after item 40 (`02a7379d`, job 19908718, about 12,300 programs):** no bootstrap above Δ on any set or backend, also among the programs already measured, so no bench or train measurement is affected by item 40; still no underflow and no compile error; the networks keep the same counts (66 and 60 bootstraps, 0 and 28 wasted levels). Two of the 196 Lattigo training programs already measured reach Δ³ before a rescale (the `scale` check); they ran to completion and are to be checked against Lattigo's Rescale.
+
 ## 4. Issues and fixes
 
 Numbering continues `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`.
@@ -124,7 +127,7 @@ Numbering continues `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`.
 | 37 | The last level-consuming operation of a program could take a ciphertext below 0, since a bootstrap was placed only if more such operations followed | the audit | a bootstrap is also placed when the output would go below 0 | `7f419c21` |
 | 38 | The HEonGPU depth (parameter choice) counted cipher × cipher products only, while its generator spends a level on each plaintext product: a program with several in a row could run out of levels | review of items 33–35 | the HEonGPU depth counts every product of a ciphertext | `7f419c21` |
 | 39 | Items 35–37 were first fixed on HEonGPU only; Lattigo's placement had the same stale levels | review | the fixes apply to both backends; only the minimum level differs (2.1) | `7f419c21` |
-| 40 | ResNet34 on Lattigo stopped with "cannot BootstrapMany: initial Q/Scale = 0.000000 < 0.5*Q[0]/MessageRatio": Lattigo leaves a cipher × plain product at scale Δ² until its explicit rescale; when that rescale had no level left, the placement bootstrapped its operand, a sum of such products still at Δ², which Lattigo's bootstrapping refuses. Item 39 brought the rotation walk and the recomputed levels to Lattigo, which exposed it; the audit did not check the scale of a bootstrap's input | the Lattigo remeasurement (job 19898054), resnet34_relu and resnet34_silu | the placement tracks each ciphertext's scale by the generator's levels, and a ciphertext above Δ is never bootstrapped: the bootstrap goes on the ciphertext its products read, at Δ. The audit counts bootstraps above Δ (`boot_scale`) | pending |
+| 40 | ResNet34 on Lattigo stopped with "cannot BootstrapMany: initial Q/Scale = 0.000000 < 0.5*Q[0]/MessageRatio": Lattigo leaves a cipher × plain product at scale Δ² until its explicit rescale; when that rescale had no level left, the placement bootstrapped its operand, a sum of such products still at Δ², which Lattigo's bootstrapping refuses. Item 39 brought the rotation walk and the recomputed levels to Lattigo, which exposed it; the audit did not check the scale of a bootstrap's input | the Lattigo remeasurement (job 19898054), resnet34_relu and resnet34_silu | the placement tracks each ciphertext's scale by the generator's levels, and a ciphertext above Δ is never bootstrapped: the bootstrap goes on the ciphertext its products read, at Δ. The audit counts bootstraps above Δ (`boot_scale`) | `02a7379d` |
 
 ## 5. Consequences for the measurements
 

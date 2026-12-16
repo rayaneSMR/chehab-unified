@@ -267,20 +267,22 @@ The largest Lattigo misses are small programs (30–60 MB), where a 2 MB page or
 
 | Network | Predicted (MB) | Measured (MB) | Error |
 |---|---|---|---|
-| conv2d (N 2^13) | 23.1 | 21.3–21.5 | +7.4 to +8.5% (+1.7 MB) |
-| lola (N 2^13) | 222.2 | 221–224 | −0.6 to +0.4% |
-| mlp (N 2^13) | 262.0 | 263–266 | −1.5 to −0.5% |
-| cryptonets (N 2^14) | 436.9 | 436.6 | +0.1% |
-| full_dnn (N 2^14) | 476.0 | 472.7 | +0.7% |
-| lenet | 13,627 | 13,775–13,781 | −1.1% |
-| resnet20_relu (N 2^16, bootstrapping) | 55,210 | 55,868–55,963 | −1.3 to −1.2% |
-| resnet20_silu (N 2^16, bootstrapping) | 55,194 | 55,850–55,922 | −1.3 to −1.2% |
-| resnet34_relu (N 2^16, bootstrapping) | 65,042 | 65,898–65,985 | −1.4 to −1.3% |
-| resnet34_silu (N 2^16, bootstrapping) | 65,057 | 65,820–65,874 | −1.2% |
-| resnet50_relu (N 2^16, bootstrapping) | 163,521 | 166,368 | −1.7% |
-| resnet50_silu (N 2^16, bootstrapping) | 163,473 | 166,209 | −1.6% |
+| conv2d (N 2^13) | 23.1 | 19.2–21.5 | +7.4 to +20.1% (+1.6 to +3.9 MB) |
+| lola | 431.0 | 425.4–425.5 | +1.3% |
+| mlp | 510.6 | 505.6–509.7 | +0.2 to +1.0% |
+| cryptonets (N 2^14) | 436.9 | 433.0–434.9 | +0.5 to +0.9% |
+| full_dnn (N 2^14) | 476.0 | 469.2–472.8 | +0.7 to +1.4% |
+| lenet | 13,995.8 | 14,153.7–14,156.4 | −1.1% |
+| resnet20_relu (N 2^16, bootstrapping) | 55,210.1 | 55,762.5–55,935.5 | −1.3 to −1.0% |
+| resnet20_silu (N 2^16, bootstrapping) | 55,194.1 | 55,926.7–55,974.5 | −1.4 to −1.3% |
+| resnet34_relu (earlier compiler) | 65,042 | 65,898–65,985 | −1.4 to −1.3% |
+| resnet34_silu (earlier compiler) | 65,057 | 65,820–65,874 | −1.2% |
+| resnet50_relu (earlier compiler, larger node) | 163,521 | 166,368 | −1.7% |
+| resnet50_silu (earlier compiler, larger node) | 163,473 | 166,209 | −1.6% |
 
-All twelve measured networks are within −1.7% to +0.7%, except conv2d, which is 1.7 MB over on a 21 MB program. cryptonets and full_dnn were remeasured with a 40-bit first prime (fixes, item 25); memory depends on the number of primes, not their size, and did not change beyond the run-to-run spread.
+Measured on the current compiler (`1b8cb465`, job 19898054, 3 runs each) down to resnet20; the ResNet34 and ResNet50 rows are from the earlier compiler (ResNet34: item 40 of `RL/COMPILER_LEVELS_AND_PARAMETERS.md`, being remeasured; ResNet50: above the current node, 7.4). lola, mlp and lenet changed with the compiler fixes (their earlier predictions were 222.2, 262.0 and 13,627 MB). conv2d's second run reported 19.2 MB, below its other two (21.1, 21.5) and its own maximum RSS (22 MB).
+
+All measured networks are within −1.7% to +1.4%, except conv2d, a few MB over on a 21 MB program. cryptonets and full_dnn were remeasured with a 40-bit first prime (fixes, item 25); memory depends on the number of primes, not their size, and did not change beyond the run-to-run spread.
 
 **HEonGPU** (exact peak of the GPU memory pool, job 19879179, 3 runs each, no spread):
 
@@ -327,9 +329,11 @@ The gap is the bootstrapper's freed DFT-generation values (1.4 GB of small big-n
 
 ### 7.4 What could not be tested
 
-- **HEonGPU resnet50:** the model predicts 188.8 GB on the current placement, above the 141 GB of an H200, the largest GPU available. Job 19883408 was cancelled during its build, not by memory. A run would only confirm the out-of-memory error; the prediction is the result.
+- **HEonGPU resnet50:** the model predicts 188.8 GB on the current placement (relu 188,805.1 MB, silu 188,793.1 MB), above the 141 GB of an H200, the largest GPU available. Job 19883408 was cancelled during its build, not by memory. A run would only confirm the out-of-memory error; the prediction is the result.
 - **HEonGPU resnet34:** the first run aborted on a level error, which led to the placement fixes (`RL/COMPILER_LEVELS_AND_PARAMETERS.md`, items 33–39). It now has 11 bootstraps and is within −0.17% (7.3).
-- **alexnet:** never run. The (older) model predicts about 1.1 TB, more than any node has.
+- **Lattigo resnet50:** predicted 163,521.1 MB (relu) and 163,473.1 MB (silu), measured earlier on a larger node (7.3). The rerun on the current compiler (job 19898054, node dn024) was killed at 104.6 GB, the node's limit, as the prediction implies.
+- **Lattigo resnet34:** the rerun on the current compiler stopped on a bootstrap Lattigo refused (`RL/COMPILER_LEVELS_AND_PARAMETERS.md`, item 40); being measured again after the fix.
+- **alexnet:** never run. The current model predicts 1,100,025 MB on Lattigo and 1,099,097 MB on HEonGPU (about 1.1 TB), more than any node or GPU has.
 - **Lattigo at N = 2^16 without bootstrapping, other P counts:** every program measured has P = 2 except the bootstrapping keys (P = 4).
 
 ## 8. Backend independence
