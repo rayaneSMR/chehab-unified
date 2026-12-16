@@ -10,9 +10,10 @@ product, Lattigo cipher x cipher products and explicit rescales), and checked fo
   wasted         levels left unused at the input of a bootstrap (sum over the bootstraps)
   spare          without bootstrapping, levels no term ever reaches: primes that only cost memory
   scale          Lattigo: terms whose scale reaches Delta^3 or more before a rescale. Lattigo does not
-                 rescale a cipher x plain product, so two in a row leave Delta^3, which one Rescale
-                 does not bring back to Delta: the result is mis-scaled, or Lattigo drops more levels
-                 than the plan and the replay count (to verify against Lattigo's Rescale)
+                 rescale a cipher x plain product, so two in a row leave Delta^3. Lattigo v5.0.7's
+                 Rescale divides by one prime, as the replay counts, and leaves Delta^2; Add brings
+                 the other operand to that scale. Correct while the values stay below Q_l / Delta^2:
+                 a warning, not an error
   boot_scale     Lattigo: bootstraps of a ciphertext above scale Delta (a cipher x plain product
                  before its rescale): Lattigo's bootstrapping refuses it ("initial Q/Scale < 0.5*Q[0]/
                  MessageRatio") and the program stops

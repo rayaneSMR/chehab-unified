@@ -111,7 +111,7 @@ About 11,500 programs in all.
   The 28 wasted levels come from the Lattigo minimum of 1 (2.1): a product cannot take a ciphertext to level 0 there. It is an efficiency cost, not an error.
 - **Programs without bootstrapping:** about 1.4 spare levels on average (1.3).
 
-**Rerun after item 40 (`02a7379d`, job 19908718, about 12,300 programs):** no bootstrap above Δ on any set or backend, also among the programs already measured, so no bench or train measurement is affected by item 40; still no underflow and no compile error; the networks keep the same counts (66 and 60 bootstraps, 0 and 28 wasted levels). Two of the 196 Lattigo training programs already measured reach Δ³ before a rescale (the `scale` check); they ran to completion and are to be checked against Lattigo's Rescale.
+**Rerun after item 40 (`02a7379d`, job 19908718, about 12,300 programs):** no bootstrap above Δ on any set or backend, also among the programs already measured, so no bench or train measurement is affected by item 40; still no underflow and no compile error; the networks keep the same counts (66 and 60 bootstraps, 0 and 28 wasted levels). Two of the 196 Lattigo training programs already measured (train/58 and train/59) reach Δ³ before a rescale (the `scale` check). Lattigo v5.0.7's `Rescale` divides by exactly one prime (`LevelsConsumedPerRescaling` is 1 outside PREC128), as the replay assumes, so levels and memory are right; the result stays at about Δ², and `Add` brings the other operand to that scale by an integer multiplication. The program is correct while its values stay below Q_l / Δ² (2^15 at level 1, the headroom of Δ at level 0): not a bug.
 
 ## 4. Issues and fixes
 
