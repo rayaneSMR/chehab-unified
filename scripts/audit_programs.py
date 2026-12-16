@@ -13,6 +13,9 @@ product, Lattigo cipher x cipher products and explicit rescales), and checked fo
                  rescale a cipher x plain product, so two in a row leave Delta^3, which one Rescale
                  does not bring back to Delta: the result is mis-scaled, or Lattigo drops more levels
                  than the plan and the replay count (to verify against Lattigo's Rescale)
+  boot_scale     Lattigo: bootstraps of a ciphertext above scale Delta (a cipher x plain product
+                 before its rescale): Lattigo's bootstrapping refuses it ("initial Q/Scale < 0.5*Q[0]/
+                 MessageRatio") and the program stops
   no_compile     the expression does not compile or export
 
 Programs come from exports on disk (--programs) and from expressions compiled here (--dataset), each
@@ -65,7 +68,7 @@ def lattigo_scales(program: dict) -> dict[int, int]:
     return scale
 
 FIELDS = ["set", "name", "backend", "log_n", "primes", "top_level", "bootstraps", "min_level",
-          "underflow", "first_underflow", "redundant", "wasted", "boot_inputs", "spare", "scale", "error"]
+          "underflow", "first_underflow", "redundant", "wasted", "boot_inputs", "spare", "scale", "boot_scale", "error"]
 
 
 def audit(program: dict) -> dict:
@@ -78,6 +81,7 @@ def audit(program: dict) -> dict:
     boots = [t for t in ops if t["op"] == "bootstrap"]
     inputs = Counter(level[t["operands"][0]] for t in boots)
     min_level = min((level[t["id"]] for t in ops), default=r.max_level)
+    scales = lattigo_scales(program) if program["backend"] == "lattigo" else {}
     return {
         "backend": program["backend"], "log_n": r.log_n, "primes": r.q, "top_level": r.max_level,
         "bootstraps": len(boots), "min_level": min_level, "underflow": len(below),
@@ -86,8 +90,8 @@ def audit(program: dict) -> dict:
         "wasted": sum(max(0, lv) * n for lv, n in inputs.items()),
         "boot_inputs": " ".join(f"{lv}:{n}" for lv, n in sorted(inputs.items())),
         "spare": max(0, min_level) if not boots else "",
-        "scale": sum(1 for v in lattigo_scales(program).values() if v >= 3)
-                 if program["backend"] == "lattigo" else "",
+        "scale": sum(1 for v in scales.values() if v >= 3) if scales else "",
+        "boot_scale": sum(1 for t in boots if scales[t["operands"][0]] > 1) if scales else "",
     }
 
 
@@ -170,13 +174,14 @@ def main():
                 s["spare>0"] += bool(row["spare"])
                 s["spare"] += row["spare"] or 0
                 s["scale"] += bool(row["scale"])
+                s["boot_scale"] += bool(row["boot_scale"])
 
     print(f"{'set':<12} {'backend':<8} {'programs':>8} {'no_compile':>10} {'underflow':>9} "
-          f"{'bootstr.':>8} {'boots':>6} {'redund.':>7} {'wasted':>6} {'spare>0':>7} {'spare':>6} {'scale':>6}")
+          f"{'bootstr.':>8} {'boots':>6} {'redund.':>7} {'wasted':>6} {'spare>0':>7} {'spare':>6} {'scale':>6} {'b_scale':>7}")
     for (set_, backend), s in sorted(summary.items()):
         print(f"{set_:<12} {backend:<8} {s['programs']:>8} {s['no_compile']:>10} {s['underflow']:>9} "
               f"{s['bootstrapped']:>8} {s['bootstraps']:>6} {s['redundant']:>7} {s['wasted']:>6} "
-              f"{s['spare>0']:>7} {s['spare']:>6} {s['scale']:>6}")
+              f"{s['spare>0']:>7} {s['spare']:>6} {s['scale']:>6} {s['boot_scale']:>7}")
     print(f"rows: {args.out}")
 
 

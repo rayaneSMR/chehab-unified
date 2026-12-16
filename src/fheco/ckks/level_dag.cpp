@@ -584,16 +584,49 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
   
   std::vector<const ir::Term*> cipher_terms;
   int total_level_consuming = 0;
-  
+  // Scale of each ciphertext as a power of Delta, by the levels the code generator spends: a
+  // product multiplies the scales, and each level it consumes divides them by one prime (about
+  // Delta). Lattigo leaves a cipher x plain product at Delta^2 until its explicit rescale term;
+  // HEonGPU rescales every product where it is computed, so its scales stay at Delta.
+  std::unordered_map<size_t, int> scale;
+  auto scale_of = [&](const ir::Term* t) {
+    if (t->type() != ir::Term::Type::cipher)
+      return 1;
+    auto it = scale.find(t->id());
+    return it == scale.end() ? 1 : it->second;
+  };
+
   for (auto* term : sorted_terms)
   {
     if (term->type() != ir::Term::Type::cipher)
       continue;
     cipher_terms.push_back(term);
-    
+
     int local_depth = estimate_term_depth(term);
     if (local_depth > 0 && !term->is_leaf())
       ++total_level_consuming;
+
+    int s = 1;
+    if (term->is_operation() && term->op_code().type() != ir::OpCode::Type::encrypt &&
+        term->op_code().type() != ir::OpCode::Type::bootstrap)
+    {
+      const auto op_type = term->op_code().type();
+      if (op_type == ir::OpCode::Type::mul || op_type == ir::OpCode::Type::square)
+      {
+        s = 0;
+        for (auto* operand : term->operands())
+          s += scale_of(operand);
+        if (op_type == ir::OpCode::Type::square)
+          s *= 2;
+        s -= local_depth;
+      }
+      else if (op_type == ir::OpCode::Type::rescale)
+        s = scale_of(term->operands()[0]) - local_depth;
+      else
+        for (auto* operand : term->operands())
+          s = std::max(s, scale_of(operand));
+    }
+    scale[term->id()] = std::max(1, s);
   }
   
 #ifdef FHECO_LOGGING
@@ -699,18 +732,45 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
 
       // A rotation or negation keeps the level: bootstrap the ciphertext it comes from instead, so
       // one bootstrap serves all its rotations (a matmul's baby steps).
+      // A ciphertext above scale Delta (a Lattigo plaintext product before its rescale, or what is
+      // computed from one) is never bootstrapped: Lattigo's bootstrapping refuses it (Q0/scale
+      // below half its message ratio), and its rescale needs a level anyway. The bootstrap goes on
+      // the lowest of the ciphertexts it is computed from, until one is at scale Delta.
       const ir::Term* target = lowest_operand;
-      while (target->is_operation() &&
-             (target->op_code().type() == ir::OpCode::Type::rotate ||
-              target->op_code().type() == ir::OpCode::Type::negate))
+      while (target->is_operation())
       {
-        const ir::Term* source = target->operands()[0];
-        auto it = current_levels.find(source->id());
-        if (source->type() != ir::Term::Type::cipher || it == current_levels.end() ||
-            it->second != current_levels[target->id()])
+        const auto target_type = target->op_code().type();
+        const ir::Term* source = nullptr;
+        if (scale_of(target) > 1)
+        {
+          int source_level = l_eff_ + 1;
+          for (auto* operand : target->operands())
+          {
+            if (operand->type() != ir::Term::Type::cipher)
+              continue;
+            auto it = current_levels.find(operand->id());
+            const int operand_level = it == current_levels.end() ? l_eff_ : it->second;
+            if (operand_level < source_level)
+            {
+              source_level = operand_level;
+              source = operand;
+            }
+          }
+        }
+        else if (target_type == ir::OpCode::Type::rotate || target_type == ir::OpCode::Type::negate)
+        {
+          source = target->operands()[0];
+          auto it = current_levels.find(source->id());
+          if (source->type() != ir::Term::Type::cipher || it == current_levels.end() ||
+              it->second != current_levels[target->id()])
+            source = nullptr;
+        }
+        if (source == nullptr)
           break;
         target = source;
       }
+      if (bootstrapped.count(target->id()))
+        break;  // already at the top: the operation alone exceeds the levels
       bootstrap_locations_.push_back(target->id());
       ++total_bootstraps_;
       
