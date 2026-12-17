@@ -35,28 +35,10 @@ from stable_baselines3.common.monitor import Monitor  # noqa: E402
 from stable_baselines3.common.vec_env import DummyVecEnv  # noqa: E402
 
 from .config import get_env_class, get_tokenizer_type, set_embeddings_model_type, set_framework  # noqa: E402
+from .payoff import min_memory_ratios  # noqa: E402
 from .utils import create_rules, load_embeddings_from_config, load_expressions_named  # noqa: E402
 
 GRID = (0.75, 0.85, 0.95, 1.05, 1.15)
-
-
-def payoff_ratios(csv_path: str, dataset: str) -> dict[str, float]:
-    """{expression: M_min / M0} from a payoff table whose names are the dataset's line names."""
-    names = {}
-    path = Path(dataset)
-    for i, line in enumerate(path.read_text().splitlines()):
-        line = line.strip()
-        if line:
-            expr, name = line.rsplit(":", 1) if ":" in line else (line, "")
-            names[name.strip() or f"{path.stem}_{i}"] = expr.strip()
-    out = {}
-    with open(csv_path, newline="") as f:
-        for row in csv.DictReader(f):
-            try:
-                out[names[row["name"]]] = float(row["mem_small"]) / float(row["mem_0"])
-            except (KeyError, TypeError, ValueError, ZeroDivisionError):
-                pass
-    return out
 
 
 def load_model(path: str, env):
@@ -100,7 +82,7 @@ def main():
     expressions = [e for e, _ in named]
     ratios = [float(r) for r in args.ratios.split(",")]
     preference = [float(x) for x in args.preference.split(",")]
-    reach = payoff_ratios(args.payoff, args.dataset) if args.payoff else {}
+    reach = min_memory_ratios(args.payoff, args.dataset) if args.payoff else {}
 
     root = Path(__file__).resolve().parent.parent
     rules = create_rules(str(root / "rules.txt"), str(root / "rotations_rules.txt"), rules_subset="all")

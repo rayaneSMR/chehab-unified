@@ -256,9 +256,29 @@ Evaluation (`fhe_rl/eval_budget_grid.py`): each policy on the 69 benchmarks at r
 
 Found on the way: `PIDLagrangianWrapper` has no `save_state`; the checkpoint callback calls it inside a `try`, so λ was never saved and a resumed run restarted from λ = 0.1. The new wrapper and PPO-Lagrangian save their state.
 
+**Results of the restarted runs (2026-12-17).** Jobs 19902024 (A), 19902025 (B), 19902027 (C), commit `1b8cb465`, 1.5M steps each (29–33 h); evaluation job 19924830 (`eval/budget_grid_19902024_19902025_19902027.csv`). The script's summary averages the violation over every program that exceeded, unreachable ones included, and the speed as a mean of ratios, which a few programs dominate (B at r = 0.75: mean 65.4, median 2.08). Medians, reachable programs only for the violation:
+
+| | r | within (reachable) | median M / M₀ | median violation (reachable, exceeded) | median speed | programs whose result does not depend on r |
+|---|---|---|---|---|---|---|
+| A | 0.75 / 0.85 / 0.95 / 1.05 / 1.15 | 36 / 42 / 48 / 55 / 86% | 1.03 / 1.03 / 1.02 / 1.00 / 1.00 | 17 / 21 / 14 / 6 / 7% | 1.00 at every r | 36 / 69 |
+| B | same | 36 / 32 / 45 / 74 / 94% | 1.00 at every r | 33 / 18 / 3 / 5 / 5% | 2.08 / 1.20 / 1.00 / 1.00 / 1.00 | 16 / 69 |
+| C | same | 27 / 37 / 39 / 51 / 77% | 1.02 / 1.02 / 1.02 / 1.04 / 1.04 | 17 / 18 / 5 / 9 / 21% | 1.00 at every r | 44 / 69 |
+
+Reachable programs: 11, 19, 31, 69 and 69. At r ≥ 1.05 the starting program meets the budget, yet 6–49% of the programs end above it.
+
+**λ at the end of training:** A 0; B 19.7–20 at every r (its clamp); C 0.12–0.15 at every r (it starts at 0.1). None of the three trained a price that depends on the budget, so the comparison does not test where λ acts, which it was meant to:
+
+- **B saturates because of infeasible budgets.** For 88.7% of the training programs of the payoff table, M_min / M₀ > 0.751 (median 0.995): most budgets below the starting peak cannot be met. Their violation is positive whatever the policy does, and a constraint with no feasible point has no finite Lagrange multiplier: dual ascent raises it without bound. λ(r) sees r, not the program, and infeasible budgets occur at every r, so they raise λ(r) to its clamp at every r — the failure of section 10.1, one level down.
+- **C does not move because it is updated about 60 times less often.** It took one dual step per rollout (2,048 steps × 8 environments, about 92 steps in 1.5M); B takes one per 8 finished episodes. With Adam at 10⁻³, 92 steps move λ from 0.1 to about 0.15.
+
+### 10.6 Corrections
+
+1. **B and C take their dual steps on the same schedule:** one step per batch of n_envs finished constrained episodes (`PPOLagrangian._dual_step`, called by `_CostRecorder`), so that they differ only in where λ acts. `lagrangian/dual_updates` logs the count.
+2. **Infeasible budgets: open.** Whether a budget can be met depends on the program and r together, so a multiplier of r alone cannot separate the budgets that can be met from those that cannot (section 11).
+
 ## 11. Still to decide
 
-1. **The multiplier,** from the comparison of section 10.5.
+1. **The multiplier,** after section 10.6: a multiplier that handles budgets no rewrite can meet.
 2. **The evaluation grid** of r and the device memories of section 3.4.
 3. **HEonGPU:** the same payoff table on HEonGPU (`--backend heongpu`; the job needs a variable to pass it).
 4. **How often rewrites are undone** (section 7): `estimate_failures` in the training logs will show whether programs the compiler rejects are frequent.

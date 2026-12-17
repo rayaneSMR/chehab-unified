@@ -10,7 +10,8 @@ advantage
 Here, as in constraint-conditioned policy optimisation (Yao et al., NeurIPS 2023), one policy serves
 every budget, so the cost critic sees the budget (it reads the policy's features, which include
 log2 r) and the multiplier is lambda(r) (algos/budget_multiplier.py), updated by dual ascent on the
-finished constrained episodes of each rollout.
+finished constrained episodes, one step per batch of n_envs of them, as the multiplier of option B
+(algos/lagrangian_conditioned.py), so that B and C differ only in where lambda acts.
 
 The cost of an episode is 100 * max(0, e), e = (M - B) / B, the final program's relative violation in
 percent (the scale of the penalty of the other Lagrangian wrappers), on its last step; 0 on the other
@@ -50,6 +51,8 @@ class _CostRecorder(BaseCallback):
             owner._costs[pos, i] = 100.0 * max(0.0, e)
             owner._episode_x.append(budget_input(info["budget_ratio"]))
             owner._episode_e.append(e)
+            if len(owner._episode_x) >= owner.n_envs:
+                owner._dual_step()
         return True
 
 
@@ -73,7 +76,17 @@ class PPOLagrangian(PPO):
         self._costs = np.zeros((self.n_steps, self.n_envs), dtype=np.float32)
         self._episode_x: list[float] = []
         self._episode_e: list[float] = []
+        self._rollout_e: list[float] = []
+        self.dual_updates = 0
         self._recorder = None
+
+    def _dual_step(self) -> None:
+        """One dual ascent step of lambda(r) on the batch of finished constrained episodes."""
+        self.multiplier.update(self._episode_x, self._episode_e)
+        self.dual_updates += 1
+        self._rollout_e.extend(self._episode_e)
+        self._episode_x.clear()
+        self._episode_e.clear()
 
     # Saved with th.save, not pickled.
     def _get_torch_save_params(self):
@@ -82,7 +95,8 @@ class PPOLagrangian(PPO):
 
     def _excluded_save_params(self):
         return super()._excluded_save_params() + [
-            "cost_critic", "cost_optimizer", "multiplier", "_costs", "_episode_x", "_episode_e", "_recorder"]
+            "cost_critic", "cost_optimizer", "multiplier", "_costs", "_episode_x", "_episode_e", "_rollout_e",
+            "_recorder"]
 
     # The logs that expect one value (UnifiedMetricsCallback) read lambda at r = 1.
     @property
@@ -144,13 +158,12 @@ class PPOLagrangian(PPO):
         lam[condition[..., 1] > 0.5] = 0.0
         buf.advantages = (buf.advantages - lam * advantages) / (1.0 + lam)
 
-        # Dual ascent on the episodes finished in this rollout.
-        if self._episode_x:
-            self.multiplier.update(self._episode_x, self._episode_e)
-            self.logger.record("lagrangian/episodes", len(self._episode_x))
-            self.logger.record("lagrangian/mean_violation", float(np.mean(self._episode_e)))
-            self._episode_x.clear()
-            self._episode_e.clear()
+        # The dual steps of this rollout were taken as its episodes finished (_CostRecorder).
+        if self._rollout_e:
+            self.logger.record("lagrangian/episodes", len(self._rollout_e))
+            self.logger.record("lagrangian/mean_violation", float(np.mean(self._rollout_e)))
+            self._rollout_e.clear()
+        self.logger.record("lagrangian/dual_updates", self.dual_updates)
         for r, value in self.lambda_curve().items():
             self.logger.record(f"lagrangian/lambda_r{r:.2f}", value)
 
