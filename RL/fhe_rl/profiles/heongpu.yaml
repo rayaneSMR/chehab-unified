@@ -76,9 +76,10 @@ operations:
   rotate: {size: "ct(l)", transient: "alloc + ct(l) + 5 * N * Q + 2 * N * digits * qp + 2 * N * qp"}
   # negate_inplace computes into a new ciphertext swapped in (measured: one ciphertext).
   negate: {size: "src", transient: "alloc + ct(l)"}
-  # add_plain and sub_plain work in place.
-  add_cp: {size: "0", transient: "alloc + align"}
-  sub_cp: {size: "0", transient: "alloc + align"}
+  # add_plain and sub_plain work in place: no new output, and the buffer keeps the operand's
+  # ciphertext, as relin, rescale and negate do (it held 0 words before, as if freed).
+  add_cp: {size: "src", transient: "alloc + align"}
+  sub_cp: {size: "src", transient: "alloc + align"}
   # multiply_plain: a new output swapped in (memory_set), then rescale_inplace.
   mul_cp: {size: "ct(l)", transient: "alloc + ct(l) + 4 * N * qp + align"}
   # add, sub: a new 2*N*(Q-depth) output swapped in (memory_set).
