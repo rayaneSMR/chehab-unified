@@ -33,6 +33,14 @@ enum class RingType
  * - max_level = L = number of primes in Q - 1
  * - Each multiplication consumes one level (after rescale)
  */
+// Where bootstraps go (see BootstrapSolver): lazy bootstraps a ciphertext only when the next
+// product would run out of levels; orion is Orion's shortest path on the network's layer graph.
+enum class BootstrapPlacement
+{
+  lazy,
+  orion
+};
+
 struct CKKSParams
 {
   std::size_t log_n;              // log2(poly_modulus_degree)
@@ -51,6 +59,7 @@ struct CKKSParams
   // an explicit rescale term none. Lattigo leaves a cipher x plain product's scale to grow and
   // rescales where the rescale terms are, and its bootstrapper scales the input down.
   bool plain_mul_consumes_level = false;
+  BootstrapPlacement bootstrap_placement = BootstrapPlacement::lazy;
 
   // Computed values
   std::size_t poly_modulus_degree() const { return 1ULL << log_n; }

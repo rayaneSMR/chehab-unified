@@ -144,7 +144,30 @@ Term *Func::insert_op_term(OpCode op_code, vector<Term *> operands, bool &insert
       return insert_const_term(dest_val, inserted);
     }
   }
-  return data_flow_.insert_op(move(op_code), move(operands), inserted);
+  Term *term = data_flow_.insert_op(move(op_code), move(operands), inserted);
+  if (inserted && !open_layers_.empty())
+    term_layers_[term->id()] = open_layers_.back();
+  return term;
+}
+
+int Func::begin_layer(LayerKind kind)
+{
+  layer_kinds_.push_back(kind);
+  open_layers_.push_back(static_cast<int>(layer_kinds_.size()) - 1);
+  return open_layers_.back();
+}
+
+void Func::end_layer()
+{
+  if (open_layers_.empty())
+    throw logic_error("end_layer without an open layer");
+  open_layers_.pop_back();
+}
+
+int Func::layer_of(size_t term_id) const
+{
+  auto it = term_layers_.find(term_id);
+  return it == term_layers_.end() ? -1 : it->second;
 }
 
 bool Func::can_fold(const vector<Term *> &operands, vector<PackedVal> &operands_vals) const

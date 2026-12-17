@@ -44,6 +44,7 @@ Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix)
     throw invalid_argument("matrix slot count must match active function slot count");
   const auto &diagonals = matrix.diagonals();
   if (diagonals.empty()) throw invalid_argument("matmul: matrix has no non-zero diagonals");
+  LayerScope layer(ir::Func::LayerKind::linear);
 
   vector<int> indices;
   indices.reserve(diagonals.size());
@@ -112,6 +113,7 @@ Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix)
 Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
 {
   if (coefficients.empty()) throw invalid_argument("poly_activate: coefficients must not be empty");
+  LayerScope layer(ir::Func::LayerKind::activation);
   if (coefficients.size() == 3 && coefficients[0] == 0.0 && coefficients[1] == 0.0 && coefficients[2] == 1.0)
   {
     const Ciphertext x = input.ciphertext();

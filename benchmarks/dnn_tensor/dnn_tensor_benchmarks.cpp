@@ -430,6 +430,7 @@ int main(int argc, char **argv)
   int user_slots = -1;
   bool use_naf = false;
   size_t rotation_keys_threshold = 0;
+  ckks::BootstrapPlacement bootstrap_placement = ckks::BootstrapPlacement::lazy;
 
   for (int index = 1; index < argc; ++index)
   {
@@ -471,6 +472,15 @@ int main(int argc, char **argv)
         throw invalid_argument("--optimizer must be trs, original_rl, morl, constrained_rl, or none");
       }
       optimizer = value;
+    }
+    else if (argument == "--bootstrap-placement" && ++index < argc)
+    {
+      // lazy: a bootstrap only when the next product would run out of levels; orion: Orion's
+      // shortest path on the network's layer graph (src/fheco/ckks/orion_placement.hpp)
+      const string value = argv[index];
+      if (value == "lazy") bootstrap_placement = ckks::BootstrapPlacement::lazy;
+      else if (value == "orion") bootstrap_placement = ckks::BootstrapPlacement::orion;
+      else throw invalid_argument("--bootstrap-placement must be lazy or orion");
     }
     else if (argument == "--w-ops" && ++index < argc)
     {
@@ -542,6 +552,7 @@ int main(int argc, char **argv)
     if (has_orion_ckks_params(benchmark))
     {
       ckks::CKKSParams params = get_orion_ckks_params(benchmark);
+      params.bootstrap_placement = bootstrap_placement;
       if (use_naf)
         Compiler::gen_lattigo_code(func, generated, params, rotation_keys_threshold);
       else
@@ -571,6 +582,7 @@ int main(int argc, char **argv)
     if (has_orion_ckks_params(benchmark))
     {
       ckks::CKKSParams params = get_orion_ckks_params(benchmark);
+      params.bootstrap_placement = bootstrap_placement;
       Compiler::gen_heongpu_code(func, generated, 1, params);
     }
     else

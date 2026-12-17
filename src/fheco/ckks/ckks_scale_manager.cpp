@@ -39,8 +39,7 @@ size_t CKKSScaleManager::analyze_and_transform()
   compute_initial_info();
   
   // Step 6: Insert bootstrap operations if levels are exhausted
-  // This implements the algorithm from Orion paper (Section 5.2)
-  // which uses a level DAG to find optimal bootstrap placement
+  // with the placement CKKSParams::bootstrap_placement names (lazy or Orion's)
   total_inserted += insert_bootstrap_operations();
   
   return total_inserted;
@@ -446,17 +445,10 @@ size_t CKKSScaleManager::insert_bootstrap_operations()
   size_t count = 0;
   bootstrap_count_ = 0;
   
-  // ==================== Orion-style Level DAG Algorithm ====================
-  // Based on Section 5.2 of Orion paper: https://arxiv.org/pdf/2311.03470
-  // 
-  // This algorithm:
-  // 1. Builds a Level DAG where each node is (term, level) pair
-  // 2. Edge weights represent bootstrap cost (0 if no bootstrap needed)
-  // 3. Finds shortest path to minimize total bootstrap cost
-  // 4. Places bootstraps at optimal locations
-  
+  // Lazy placement (level_dag.hpp) or Orion's (orion_placement.hpp), by CKKSParams.
+
 #ifdef FHECO_LOGGING
-  std::clog << "\n==> Running Orion-style Level DAG bootstrap solver...\n";
+  std::clog << "\n==> Running the bootstrap placement...\n";
 #endif
   
   // Create and run the bootstrap solver
@@ -465,7 +457,7 @@ size_t CKKSScaleManager::insert_bootstrap_operations()
   
 #ifdef FHECO_LOGGING
   std::clog << "  Input level: " << result.input_level << "\n";
-  std::clog << "  Optimal bootstraps needed: " << result.num_bootstraps << "\n";
+  std::clog << "  Bootstraps placed: " << result.num_bootstraps << "\n";
   std::clog << "  Bootstrap locations: ";
   for (size_t loc : result.bootstrap_locations)
   {

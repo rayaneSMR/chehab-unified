@@ -49,10 +49,9 @@ struct CiphertextInfo
  * 4. Automatic bootstrap placement when levels are exhausted
  * 5. Validation that the circuit is valid for CKKS
  * 
- * Based on the algorithm from Orion (https://github.com/baahl-nyu/orion):
- * - Build a level DAG
- * - Find shortest path to minimize bootstrap count
- * - Place bootstraps at optimal locations
+ * The bootstrap placement is the one CKKSParams::bootstrap_placement names: lazy (a bootstrap only
+ * when the next product would run out of levels, level_dag.hpp) or Orion's shortest path on the
+ * network's layer graph (orion_placement.hpp).
  * 
  * Usage:
  *   CKKSScaleManager manager(func, params);

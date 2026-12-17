@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -93,10 +94,28 @@ private:
   PackingLayout layout_;
 };
 
+// Opens a layer of the active function for as long as it lives: the terms a layer function inserts
+// belong to that layer (see ir::Func::begin_layer).
+class LayerScope
+{
+public:
+  explicit LayerScope(ir::Func::LayerKind kind) : func_{Compiler::active_func()} { func_->begin_layer(kind); }
+
+  ~LayerScope() { func_->end_layer(); }
+
+  LayerScope(const LayerScope &) = delete;
+
+  LayerScope &operator=(const LayerScope &) = delete;
+
+private:
+  std::shared_ptr<ir::Func> func_;
+};
+
 inline Tensor operator+(const Tensor &lhs, const Tensor &rhs)
 {
   if (lhs.shape().numel() != rhs.shape().numel())
     throw std::invalid_argument("Tensor dimensions must match for addition");
+  LayerScope layer(ir::Func::LayerKind::add);
   return Tensor(lhs.ciphertext() + rhs.ciphertext(), lhs.shape(), lhs.layout());
 }
 
@@ -104,6 +123,7 @@ inline Tensor operator-(const Tensor &lhs, const Tensor &rhs)
 {
   if (lhs.shape().numel() != rhs.shape().numel())
     throw std::invalid_argument("Tensor dimensions must match for subtraction");
+  LayerScope layer(ir::Func::LayerKind::add);
   return Tensor(lhs.ciphertext() - rhs.ciphertext(), lhs.shape(), lhs.layout());
 }
 } // namespace fheco

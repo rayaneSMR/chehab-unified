@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -54,6 +55,27 @@ public:
   }
 
   Term *insert_op_term(OpCode op_code, std::vector<Term *> operands, bool &inserted);
+
+  // Layers of a network, for Orion's bootstrap placement (ckks/orion_placement.hpp). The DSL's layer
+  // functions (matmul, poly_activate, tensor addition) open a layer, and every term inserted while
+  // it is open belongs to it. A term the compiler inserts later (a rescale) has no layer.
+  enum class LayerKind
+  {
+    linear,
+    activation,
+    add
+  };
+
+  int begin_layer(LayerKind kind);
+
+  void end_layer();
+
+  // The layer of a term, or -1 when no layer was open when it was inserted.
+  int layer_of(std::size_t term_id) const;
+
+  inline LayerKind layer_kind(int layer) const { return layer_kinds_[layer]; }
+
+  inline std::size_t layer_count() const { return layer_kinds_.size(); }
 
   bool can_fold(const std::vector<Term *> &operands, std::vector<PackedVal> &operands_vals) const;
 
@@ -122,6 +144,12 @@ private:
   util::ClearDataEval clear_data_eval_;
 
   Expr data_flow_{};
+
+  std::vector<LayerKind> layer_kinds_{};
+
+  std::vector<int> open_layers_{};
+
+  std::unordered_map<std::size_t, int> term_layers_{};
 };
 
 inline bool operator==(const Func &lhs, const Func &rhs)
