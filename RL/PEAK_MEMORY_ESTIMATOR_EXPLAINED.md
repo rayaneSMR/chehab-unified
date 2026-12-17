@@ -313,7 +313,7 @@ No allocator behaviour is modelled or fitted (`PEAK_MEMORY_ESTIMATOR.md`, rules 
   - whether buffers are freed after their last use;
   - the baseline.
 
-Making the profile declarative, i.e. data rather than Python code, is the next step.
+The profile is a data file of formulas (`RL/fhe_rl/profiles/<library>.yaml`, `PEAK_MEMORY_ESTIMATOR.md` section 4.5).
 
 **Where in the code:**
 
@@ -323,5 +323,6 @@ Making the profile declarative, i.e. data rather than Python code, is the next s
 | levels | `term_levels` |
 | live intervals | `peak_memory`, `last_use` / `dies_after` |
 | sweep and candidates | `peak_memory` |
-| Lattigo | `Lattigo` (`setup`, `written_by`, `operation`, `bootstrap_work`) |
-| HEonGPU | `HEonGPU` (`setup`, `operation`, `input_encryption`); its bootstrap in `heongpu_bootstrap.Simulator` |
+| the profile interpreter | `DeclarativeProfile` |
+| Lattigo | `profiles/lattigo.yaml`; its bootstrap in `lattigo_bootstrap.py` |
+| HEonGPU | `profiles/heongpu.yaml`; its bootstrap in `heongpu_bootstrap.Simulator` |

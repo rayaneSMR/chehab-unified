@@ -1,0 +1,110 @@
+# HEonGPU 1.1.4 (GPU, CUDA), measured as the peak usage of its device memory pool (RMM).
+#
+# A library profile of the peak-memory estimator; the names a formula can use are listed in
+# lattigo.yaml. Sizes are in 64-bit words. Q is the context's Q: with bootstrapping, the circuit's
+# primes and the bootstrapping primes above them (bootstrapping.context).
+
+library: heongpu
+version: 1.1.4
+measured_as: peak usage of the device memory pool
+
+# The pool counts what is allocated from it.
+residency: allocated
+# gen_func_heongpu declares every ciphertext as a local of the circuit function
+# (`heongpu::Ciphertext<SCHEME> cX(context)`) and never releases one: C++ frees them all when the
+# function returns, so every buffer stays allocated until the end of the circuit.
+frees_after_last_use: false
+outputs_copied: true                           # encryptedOutputs["c.."] = cX copies the ciphertext
+
+key_switching:
+  # context.cu: one P prime selects KEYSWITCHING_METHOD_I (one digit per Q prime), more select
+  # METHOD_II with d digits (KeySwitchParameterGenerator), d = ceil(Q / P).
+  digits: Q if P == 1 else ceil(Q / P)
+
+define:
+  qp: Q + P
+  key: 2 * digits * qp * N                     # evaluationkey.cu: 2 * d * Q' * N (method II)
+  # relinearize: temp_relin N*Q*Q' + 2*N*Q'; then rescale_inplace: temp_rescale 4*N*Q', once
+  # temp_relin is freed. The larger of the two.
+  relin_temp: max(N * Q * qp + 2 * N * qp, 4 * N * qp)
+
+# gen_func_heongpu emits rescale_inplace after relinearize, after multiply_plain and after a square;
+# an explicit rescale term only rescales an operand holding a product not rescaled yet.
+level_drop:
+  relin: 1
+  square: 1
+  mod_switch: 1
+  mul_cp: 1                                    # multiply_plain_inplace + rescale_inplace
+  rescale: 1 if operand_unrescaled else 0
+
+setup:
+  # HEContext::generate (context.cu): ntt_table_ and intt_table_, N words per prime of Q and P each.
+  context: 2 * N * qp
+  # HEEncoder: special_fft_roots_table_, special_ifft_roots_table_ (N/2 Complex64 each) and
+  # reverse_order (N/2 int), 2.25N words; HEEncryptor and HEDecryptor keep a device copy of the
+  # public key (2 polynomials) and of the secret key (1), over Q and P.
+  encoder_encryptor_ops: int(N * (3 * qp + 2.25))
+  secret_public_key: 3 * qp * N
+  relin_key: key
+  # keygenerator.cu, generate_galois_key: one key per rotation step plus the conjugation key
+  # (galois_elt_zero). The generated main generates them only when there is a rotation.
+  galois_keys: (keys + 1) * key if keys else 0
+
+# An input is encrypted over all of Q, then dropped in place: mod_drop_inplace keeps its buffer.
+input_words: ct(Q - 1)
+
+# at_same_level(x, y): x, the buffer of the result, is brought down in place; y is copied first if it
+# is above x (a ciphertext; or a plaintext, encoded at the top level). Words per copy; ly is y's level.
+align:
+  cipher_above: ct(ly) + N * Q
+  plain_below_top: pt(top)
+
+# `alloc`: `heongpu::Ciphertext cX(context)` allocates a full ciphertext at a buffer's first write.
+operations_define:
+  alloc: ct(Q - 1) if new_buffer else 0
+operations:
+  # `cX = cY` copies the operand unless cX is its buffer, then `cX = bootstrap(ops, cX)`: the new
+  # ciphertext replaces the buffer once the call returns (the bootstrapping model's replay).
+  bootstrap: {size: "boot_out", transient: "max(alloc, boot_work) + (0 if same_object else src)"}
+  mul_cc: {size: "ct(l, 3)", transient: "alloc + ct(l, 3)"}            # multiply_ckks: new 3-polynomial output
+  relin: {size: "src", transient: "alloc + relin_temp"}
+  square: {size: "ct(l + 1, 3)", transient: "alloc + relin_temp + ct(l + 1, 3)"}
+  # rescale_inplace throws on a rescaled ciphertext: only an operand not rescaled yet is rescaled.
+  rescale: {size: "src", transient: "alloc + (0 if l == lo else 4 * N * qp)"}
+  mod_switch: {size: "src", transient: "alloc + N * Q"}                 # temp_mod_drop_ N*Q, buffer kept
+  # apply_galois method II: output 2*N*(Q-depth) and temp_rotation 4*N*Q + N*Q + 2*N*d*Q' + 2*N*Q'.
+  rotate: {size: "ct(l)", transient: "alloc + ct(l) + 5 * N * Q + 2 * N * digits * qp + 2 * N * qp"}
+  # negate_inplace computes into a new ciphertext swapped in (measured: one ciphertext).
+  negate: {size: "src", transient: "alloc + ct(l)"}
+  # add_plain and sub_plain work in place.
+  add_cp: {size: "0", transient: "alloc + align"}
+  sub_cp: {size: "0", transient: "alloc + align"}
+  # multiply_plain: a new output swapped in (memory_set), then rescale_inplace.
+  mul_cp: {size: "ct(l)", transient: "alloc + ct(l) + 4 * N * qp + align"}
+  # add, sub: a new 2*N*(Q-depth) output swapped in (memory_set).
+  default: {size: "ct(l)", transient: "alloc + ct(l) + align"}
+
+# The generated main encrypts each input in its own block: `Plaintext pt(context)`, encode (N*Q),
+# `Ciphertext ct(context)` (2*N*Q), encrypt (a new 2*N*Q output and gpu_space, 5*N*(Q+P) for u, the
+# two errors and pk*u), then a copy into encryptedInputs. The peak is at the last input.
+input_encryption: Q * N + 2 * ct(Q - 1) + 5 * qp * N
+
+# The pool counts only HEonGPU's own allocations: no runtime.
+baseline: 0
+
+bootstrapping:
+  # regular_bootstrapping replayed call by call (heongpu_bootstrap.Simulator), on Lattigo v5.0.7's
+  # default layout. Variables it gives: boot_primes, boot_keys (rotation keys of the bootstrapping),
+  # boot_matrices (words of the encoded matrices), boot_matrix_generation; boot_out and boot_work at a
+  # bootstrap.
+  model: heongpu_regular
+  # gen_func_heongpu puts a bootstrapping program in one context: the circuit's primes, the
+  # bootstrapping primes above them, and log_p_boot as P (P_boot: its number of primes).
+  context: {Q: Q + boot_primes, P: P_boot, circuit_primes: Q}
+  setup:
+    bootstrap_matrices: boot_matrices          # encode_V_matrixs, encode_V_inv_matrixs
+    bootstrap_galois_keys: (boot_keys + 1) * key   # bootstrapping_key_indexs + conjugation
+    bootstrap_switch_keys: 2 * key + qp * N    # dense-to-sparse, sparse-to-dense, sparse secret key
+  # generate_bootstrapping_params holds the Vandermonde matrices while it encodes them, before the
+  # bootstrapping keys exist.
+  setup_transient: max(0, boot_matrix_generation - (boot_keys + 1) * key - (2 * key + qp * N))

@@ -15,8 +15,9 @@ The model has three parts.
      plaintext at level l                (l + 1) * N
      key-switching key                   2 * digits * (Q + P) * N
 
-3. Per library, a ``Profile``: the few choices the representation leaves open. They are written as
-   formulas in N, Q and P where the library's code allows it, each with the source it comes from:
+3. Per library, a profile: the few choices the representation leaves open, written as a data file
+   of formulas in N, Q and P (profiles/<library>.yaml, read by ``DeclarativeProfile``), each with
+   the library source it comes from:
      * how many digits key switching uses;
      * where the level drops (which operations rescale);
      * how a buffer's size follows the operations written into it;
@@ -25,10 +26,11 @@ The model has three parts.
      * when memory counts: once allocated (a GPU memory pool counts allocations) or once written
        (the RSS of a CPU process only counts pages that were written);
      * a fixed baseline (runtime, context tables).
-   Every term is a formula from the library's source, with the function it comes from; nothing is
-   fitted. The one measured value is Lattigo's Go runtime (Lattigo.GO_RUNTIME). Lattigo's
-   bootstrapper is sized by the same formulas, with counts (keys, matrix vectors and baby steps,
-   the bootstrapping modulus, EvalMod's degree) that Lattigo itself reports (bootstrap_counts).
+   A formula is arithmetic only, checked when the file is loaded. Nothing is fitted; the one
+   measured value is Lattigo's Go runtime (GO_RUNTIME in profiles/lattigo.yaml). Bootstrapping is a
+   routine, not a formula: the file names a model that replays the library's own
+   (lattigo_bootstrap.py, with counts Lattigo itself reports; heongpu_bootstrap.py, call by call).
+   Supporting another library means writing its file, not changing the estimator.
 
 The generated Lattigo programs run with the garbage collector forced (GOGC=1, see
 gen_func_lattigo.cpp), so no garbage is modelled. See RL/PEAK_MEMORY_ESTIMATOR.md.
@@ -36,15 +38,19 @@ gen_func_lattigo.cpp), so no garbage is modelled. See RL/PEAK_MEMORY_ESTIMATOR.m
 
 from __future__ import annotations
 
+import ast
 import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
 try:  # a module of the fhe_rl package, or imported from its folder
-    from . import heongpu_bootstrap
+    from . import heongpu_bootstrap, lattigo_bootstrap
 except ImportError:
     import heongpu_bootstrap
+    import lattigo_bootstrap
+
+bootstrap_counts = lattigo_bootstrap.bootstrap_counts  # Lattigo's own counts for its bootstrapper
 
 WORD = 8  # bytes per 64-bit coefficient
 MB = 1024 * 1024
@@ -102,44 +108,6 @@ def ring_of(program: dict) -> Ring:
 
 def has_bootstrap(program: dict) -> bool:
     return any(t.get("op") == "bootstrap" for t in program["terms"])
-
-
-# Counts that size Lattigo's bootstrapper (benchmarks/memory_costs/btpcounts), one file per set of
-# parameters: computed once (about 20 s) by asking Lattigo, then read from here.
-BOOTSTRAP_COUNTS_DIR = Path(__file__).resolve().parent / "bootstrap_counts"
-BTPCOUNTS_SRC = Path(__file__).resolve().parents[2] / "benchmarks" / "memory_costs"
-_bootstrap_counts: dict[str, dict] = {}
-BOOTSTRAP_COUNTS_FIELDS = {"cts_level_start", "stc_level_start", "imag_part", "mod1"}
-
-
-def bootstrap_counts(program: dict) -> dict:
-    p = program["params"]
-    key = "logn{}_q{}_p{}_pboot{}_slots{}".format(
-        p["log_n"], "-".join(map(str, p["log_q"])), "-".join(map(str, p["log_p"])),
-        "-".join(map(str, p.get("log_p_boot", []))), p.get("log_slots", -1))
-    if key in _bootstrap_counts:
-        return _bootstrap_counts[key]
-    path = BOOTSTRAP_COUNTS_DIR / f"{key}.json"
-    # A file written by an older btpcounts lacks the fields added since: generate it again.
-    stale = path.exists() and not BOOTSTRAP_COUNTS_FIELDS <= json.loads(path.read_text()).keys()
-    if not path.exists() or stale:
-        import subprocess
-        import tempfile
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-            json.dump({"params": p}, f)
-        try:
-            run = subprocess.run(["go", "run", "./btpcounts", f.name], cwd=BTPCOUNTS_SRC,
-                                 capture_output=True, text=True)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
-        if run.returncode != 0:
-            raise RuntimeError(f"btpcounts failed (in {BTPCOUNTS_SRC}, needs Go and the module of "
-                               f"benchmarks/memory_costs): {run.stderr.strip()[-800:]}")
-        out = run.stdout
-        BOOTSTRAP_COUNTS_DIR.mkdir(exist_ok=True)
-        path.write_text(out)
-    _bootstrap_counts[key] = json.loads(path.read_text())
-    return _bootstrap_counts[key]
 
 
 def is_cipher_mul(term: dict, by_id: dict) -> bool:
@@ -232,399 +200,346 @@ class Profile:
         return 0
 
 
-class Lattigo(Profile):
-    """Lattigo v5 (CPU, Go). Measured as the peak RSS of the process."""
+# ----------------------------------------------------------------------------------------------
+# Declarative profiles: a library's profile is a data file (profiles/<library>.yaml) of formulas
+# ----------------------------------------------------------------------------------------------
 
-    name = "lattigo"
-    residency = "written"
-    lazy = ("evaluator_buffers", "hoisting_buffer", "bootstrap_buffers")
+PROFILE_DIR = Path(__file__).resolve().parent / "profiles"
 
-    # The evaluator's work buffers (Lattigo v5.0.7): rlwe.NewEvaluatorBuffers allocates BuffCt
-    # (3 Q polynomials), BuffQP (6 QP), BuffInvNTT (Q), BuffDecompQP (one QP polynomial per Q prime:
-    # BaseRNSDecompositionVectorSize(MaxLevelQ, 0), the decomposition with one P prime) and BuffBitDecomp
-    # (N words); hefloat's evaluatorBuffers buffQ (3 Q); the evaluator's BasisExtender buffQ (Q) and
-    # buffP (P). Go takes its memory from the OS zeroed, so they hold no RSS until an operation
-    # writes them: MulRelin, Rotate (and the RotateNew of SumVec), AutomorphismHoisted, Rescale and
-    # Mul by a plaintext each write part of them (8L + 4P, 5L + 4P, 3L + 3P, L and L rows of N
-    # words at L primes). How much RSS those writes bring in depends on the OS and on Go's memory
-    # manager, not on Lattigo: with transparent huge pages a write makes its whole 2 MB page
-    # resident, and Go may place a buffer on pages that freed setup temporaries keep resident. The
-    # model counts all of them from the first key switch, an upper bound on what the writes bring
-    # in, and only buffQ[0] for a rescale or a product by a plaintext before it. Of BuffDecompQP, a
-    # key switch writes only BuffDecompQP[0] (gadgetProductMultiplePLazy); the rest is written only
-    # by a full decomposition (DecomposeNTT, InnerSum, the bootstrap's ModUp), which the circuits
-    # never run outside a bootstrap: it is left out of the circuit's evaluator.
-    @staticmethod
-    def evaluator_buffers(r: Ring) -> int:
-        """All of the evaluator's buffers, as allocated."""
-        qp = r.q + r.p
-        return r.n * (3 * r.q + 6 * qp + r.q + r.q * qp + 1 + 3 * r.q + qp)
+# What a formula may contain: arithmetic, comparisons, conditionals, names, numbers, and calls to the
+# functions below. Nothing else (no attribute, subscript, lambda, comprehension) is accepted.
+_FORMULA_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.IfExp, ast.Call,
+                  ast.Name, ast.Load, ast.Constant, ast.keyword, ast.Add, ast.Sub, ast.Mult, ast.Div,
+                  ast.FloorDiv, ast.Mod, ast.Pow, ast.USub, ast.UAdd, ast.Not, ast.And, ast.Or, ast.Eq,
+                  ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+_FORMULA_FUNCTIONS = {"ceil": math.ceil, "max": max, "min": min, "int": int}
+_RING_FUNCTIONS = ("ct", "pt")  # bound to the ring: words of a ciphertext / plaintext at a level
+
+
+class Formula:
+    """An arithmetic expression of a profile, checked when the profile is loaded."""
+
+    def __init__(self, text, where: str):
+        self.text = str(text)
+        try:
+            tree = ast.parse(self.text, mode="eval")
+        except SyntaxError as e:
+            raise ValueError(f"{where}: not a formula: {self.text!r} ({e.msg})") from None
+        for node in ast.walk(tree):
+            if not isinstance(node, _FORMULA_NODES):
+                raise ValueError(f"{where}: {type(node).__name__} is not allowed in a formula: {self.text!r}")
+            if isinstance(node, ast.Call) and not (
+                    isinstance(node.func, ast.Name) and node.func.id in (*_FORMULA_FUNCTIONS, *_RING_FUNCTIONS)):
+                raise ValueError(f"{where}: unknown function in {self.text!r}")
+        self.names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        self.where = where
+        self.code = compile(tree, where, "eval")
+
+    def __call__(self, env: dict):
+        try:
+            return eval(self.code, {"__builtins__": {}}, env)  # noqa: S307 (checked above)
+        except NameError as e:
+            raise NameError(f"{self.where}: {e} in {self.text!r}") from None
+
+
+def _formulas(table: dict | None, where: str) -> dict[str, Formula]:
+    return {k: Formula(v, f"{where}.{k}") for k, v in (table or {}).items()}
+
+
+# Bootstrapping models: the replay of a library's own bootstrapping routine, which a profile names
+# (bootstrapping.model). They give the profile's formulas their counts (variables), the objects they
+# size themselves, and the bootstrap's output and work at a bootstrap.
+
+class LattigoV5Bootstrap:
+    """Lattigo v5.0.7 (lattigo_bootstrap.py): counts from Lattigo itself, sizes from RNS-CKKS."""
+
+    def context_variables(self, program: dict) -> dict:
+        return {}
+
+    def variables(self, program: dict, r: Ring) -> dict:
+        return {}
+
+    def objects(self, program: dict, r: Ring, profile: "DeclarativeProfile") -> dict[str, int]:
+        def buffers(n: int, q: int, p: int) -> int:
+            return profile.define_on(Ring(n.bit_length() - 1, q, p), "evaluator_buffers")
+        return lattigo_bootstrap.bootstrapper(program, buffers)
+
+    def setup_transient(self, program: dict, r: Ring) -> int:
+        return lattigo_bootstrap.setup_transient(program)
+
+    def operation(self, program: dict, r: Ring, src: int, level: int) -> tuple[int | None, int]:
+        return None, lattigo_bootstrap.bootstrap_work(program)
+
+
+class HEonGPURegularBootstrap:
+    """HEonGPU 1.1.4's regular_bootstrapping (heongpu_bootstrap.py), replayed call by call."""
+
+    def context_variables(self, program: dict) -> dict:
+        return {"boot_primes": heongpu_bootstrap.BOOT_PRIMES}
+
+    def variables(self, program: dict, r: Ring) -> dict:
+        return {"boot_keys": heongpu_bootstrap.structure(r.log_n).keys,
+                "boot_matrices": heongpu_bootstrap.matrix_words(r.log_n, r.levels, r.p),
+                "boot_matrix_generation": heongpu_bootstrap.matrix_generation_words(r.log_n, r.q, r.p)}
+
+    def objects(self, program: dict, r: Ring, profile: "DeclarativeProfile") -> dict[str, int]:
+        return {}
+
+    def setup_transient(self, program: dict, r: Ring) -> int | None:
+        return None  # the profile's formula
+
+    def operation(self, program: dict, r: Ring, src: int, level: int) -> tuple[int | None, int]:
+        p = program["params"]
+        return heongpu_bootstrap.bootstrap_work(r.log_n, p["log_q"], r.p, p["log_scale"], src, level)
+
+
+BOOTSTRAP_MODELS = {"lattigo_v5": LattigoV5Bootstrap, "heongpu_regular": HEonGPURegularBootstrap}
+
+
+def term_kind(term: dict, by_id: dict) -> str:
+    """The operation as profiles name it: add, sub and mul with a plaintext operand are add_cp, sub_cp
+    and mul_cp; with ciphertext operands only, add_cc, sub_cc and mul_cc (a ciphertext product)."""
+    op = term["op"]
+    if op == "mul":
+        return "mul_cc" if is_cipher_mul(term, by_id) else "mul_cp"
+    if op in ("add", "sub"):
+        plain = any(by_id[o]["type"] != "cipher" for o in term["operands"])
+        return op + ("_cp" if plain else "_cc")
+    return op
+
+
+class DeclarativeProfile(Profile):
+    """A library profile read from a data file (profiles/<library>.yaml): the choices RNS-CKKS leaves
+    open, each a formula from the library's source. The file's comments list the names a formula
+    can use."""
+
+    def __init__(self, spec: dict, source: str = "<profile>"):
+        self.spec = spec
+        self.source = source
+        self.name = spec["library"]
+        self.residency = spec.get("residency", "allocated")
+        if self.residency not in ("allocated", "written"):
+            raise ValueError(f"{source}: residency is 'allocated' or 'written', not {self.residency!r}")
+        self.lazy = tuple(spec.get("lazy", ()))
+        self.frees_after_last_use = bool(spec.get("frees_after_last_use", True))
+        self._outputs_copied = bool(spec.get("outputs_copied", False))
+        self._digits = Formula(spec["key_switching"]["digits"], f"{source}: key_switching.digits")
+        self._define = _formulas(spec.get("define"), f"{source}: define")
+        self._level_drop = _formulas(spec.get("level_drop"), f"{source}: level_drop")
+        self._setup = _formulas(spec.get("setup"), f"{source}: setup")
+        self._writes = []
+        for i, rule in enumerate(spec.get("writes", [])):
+            where = f"{source}: writes[{i}]"
+            regions = {k: None if str(v) == "whole" else Formula(v, f"{where}.regions.{k}")
+                       for k, v in rule["regions"].items()}
+            cond = Formula(rule["if"], f"{where}.if") if "if" in rule else None
+            self._writes.append((set(rule["ops"]), cond, rule["object"], regions))
+        self._input_words = Formula(spec["input_words"], f"{source}: input_words")
+        self._align = _formulas(spec.get("align"), f"{source}: align")
+        self._op_define = _formulas(spec.get("operations_define"), f"{source}: operations_define")
+        self._operations = {k: _formulas(v, f"{source}: operations.{k}") for k, v in spec["operations"].items()}
+        if "default" not in self._operations:
+            raise ValueError(f"{source}: operations needs a default")
+        enc = spec.get("input_encryption")
+        self._input_encryption = None if enc is None else Formula(enc, f"{source}: input_encryption")
+        self._baseline = Formula(spec.get("baseline", 0), f"{source}: baseline")
+        self._baseline_define = _formulas(spec.get("baseline_define"), f"{source}: baseline_define")
+        boot = spec.get("bootstrapping") or {}
+        self._boot_model = BOOTSTRAP_MODELS[boot["model"]]() if boot.get("model") else None
+        self._boot_context = _formulas(boot.get("context"), f"{source}: bootstrapping.context")
+        self._boot_setup = _formulas(boot.get("setup"), f"{source}: bootstrapping.setup")
+        bt = boot.get("setup_transient")
+        self._boot_transient = None if bt is None else Formula(bt, f"{source}: bootstrapping.setup_transient")
+        self._program: dict | None = None
+        self._env: dict = {}
+        self._env_ring: Ring | None = None
+
+    _loaded: dict[str, "DeclarativeProfile"] = {}
 
     @classmethod
-    def unused_decomposition(cls, r: Ring) -> int:
-        """BuffDecompQP[1:], which only a full decomposition writes."""
-        return (r.q - 1) * r.poly(r.q + r.p)
+    def load(cls, library: str, directory: Path = PROFILE_DIR) -> "DeclarativeProfile":
+        """The profile of a library, parsed and checked once per process; each call returns its own
+        instance (the formulas are shared, the per-program state is not)."""
+        import copy
+        path = str(Path(directory) / f"{library}.yaml")
+        if path not in cls._loaded:
+            import yaml
+            with open(path) as f:
+                cls._loaded[path] = cls(yaml.safe_load(f), path)
+        profile = copy.copy(cls._loaded[path])
+        profile._program, profile._env, profile._env_ring = None, {}, None
+        return profile
+
+    # -- environments --------------------------------------------------------------------------
 
     @staticmethod
-    def bootstrapper(program: dict) -> dict[str, int]:
-        """The bootstrapper (bootstrapping.NewEvaluator and its keys), built on the bootstrapping
-        parameters: Lattigo extends Q with the levels of the bootstrap and uses log_p_boot for P.
-        The counts come from Lattigo (bootstrap_counts); the sizes are the RNS-CKKS formulas."""
-        b = bootstrap_counts(program)
-        rb = Ring(b["log_n"], b["q_count"], b["p_count"])
-        n_keys = b["galois_keys"] + b["relin_keys"] + b["ring_switch_keys"]
-        return {
-            # GenEvaluationKeys: each key 2 * digits * (Q+P) * N, the two encapsulation keys
-            # (dense-to-sparse and sparse-to-dense secret) included: they span all of Q and P.
-            "bootstrap_keys": (n_keys + b["encapsulation_keys"]) * 2 * b["digits"] * rb.poly(rb.q + rb.p),
-            # NewDFTMatrixFromLiteral: one QP plaintext per vector, at the level of its matrix.
-            "bootstrap_matrices": sum(m["vectors"] * rb.poly(m["level"] + 1 + rb.p) for m in b["matrices"]),
-            # hefloat.NewEvaluator on the bootstrapping parameters: written by the first bootstrap,
-            # all of it (ModUp's sparse-to-dense key switch writes every BuffDecompQP polynomial).
-            "bootstrap_buffers": Lattigo.evaluator_buffers(rb),
-            # bootstrapping.NewParametersFromLiteral: the ring tables of the bootstrapping modulus
-            # (ring.NewSubRing, N words forward and N backward per prime of Q and P).
-            "bootstrap_rings": 2 * rb.n * (rb.q + rb.p),
-            # bootstrapping.NewEvaluator -> hefloat.NewEvaluator: an N-entry automorphism table per
-            # Galois key, and its encoder's FFT roots (2N + 1 complex128) and rotGroup (N/2 ints);
-            # initialize's encoder, which encodes the matrices: the same, plus buffCmplx (N/2
-            # complex128) and buff (a Q polynomial). The key generator of GenEvaluationKeys is
-            # freed before the matrices are generated, which reuse its pages.
-            "bootstrap_evaluator": b["galois_keys"] * rb.n + 2 * (2 * (2 * rb.n + 1) + rb.n // 2)
-                                   + rb.n + rb.poly(rb.q),
-        }
+    def _ring_env(r: Ring) -> dict:
+        n = r.n
+        return {"N": n, "Q": r.q, "P": r.p, "top": r.max_level, "MB": MB, **_FORMULA_FUNCTIONS,
+                "ct": lambda level, polys=2: polys * (level + 1) * n,
+                "pt": lambda level: (level + 1) * n}
 
-    @staticmethod
-    def power_basis(degree: int) -> int:
-        """Ciphertexts in the power basis of he.EvaluatePolynomial for a polynomial of this degree:
-        the powers of two up to 2^(logDegree-1) (GenPower), the baby powers below 2^logSplit
-        (bignum.OptimalSplit) and every power SplitDegree needs to build them. Parity is not used
-        (an upper bound for odd or even polynomials)."""
-        if degree < 1:
-            return 0
-        log_degree = degree.bit_length()
-        log_split = log_degree >> 1
-        a = (1 << log_split) + (1 << (log_degree - log_split)) + log_degree - log_split - 3
-        b = (1 << (log_split + 1)) + (1 << (log_degree - log_split - 1)) + log_degree - log_split - 4
-        if a > b:
-            log_split += 1
-        powers: set[int] = set()
+    def _defines(self, env: dict, skip_missing: bool = False) -> dict:
+        env["digits"] = self._digits(env)
+        for name, f in self._define.items():
+            try:
+                env[name] = f(env)
+            except NameError:
+                if not skip_missing:
+                    raise
+        return env
 
-        def gen(n: int) -> None:
-            if n in powers:
-                return
-            powers.add(n)
-            if n == 1:
-                return
-            if n & (n - 1) == 0:
-                x = y = n // 2
-            else:
-                k = (n - 1).bit_length() - 1
-                x, y = (1 << k) - 1, n + 1 - (1 << k)
-            gen(x)
-            gen(y)
+    def define_on(self, r: Ring, name: str) -> int:
+        """A name of `define` evaluated on another ring (a bootstrapping model's)."""
+        return self._defines(self._ring_env(r), skip_missing=True)[name]
 
-        gen(1 << (log_degree - 1))
-        for i in range((1 << log_split) - 1, 2, -1):
-            gen(i)
-        # EvaluatePatersonStockmeyerPolynomialVector: a result and a temporary per split level.
-        return len(powers) + 2 * (log_degree - log_split) + 1
+    def _static_env(self, program: dict, r: Ring) -> dict:
+        params = program["params"]
+        env = self._ring_env(r)
+        env.update(keys=len(program["rotation_steps"]),
+                   hoisted=any(t.get("hoisted") for t in program["terms"]),
+                   conjugate_invariant=params.get("ring_type") == "conjugate_invariant",
+                   bootstrap=has_bootstrap(program))
+        self._defines(env)
+        if env["bootstrap"] and self._boot_model:
+            env.update(self._boot_model.context_variables(program))
+            env.update(self._boot_model.variables(program, r))
+        return env
 
-    @classmethod
-    def bootstrap_work(cls, program: dict) -> int:
-        """Words the ciphertexts inside one Bootstrap hold at most, its output aside (Lattigo
-        v5.0.7, bootstrapping.Evaluator.bootstrap): the largest of its three phases."""
-        b = bootstrap_counts(program)
-        rb = Ring(b["log_n"], b["q_count"], b["p_count"])
-        top = rb.ciphertext(rb.max_level)  # ModUp's output, at the top of the bootstrapping modulus
-        parts = 2 if b["imag_part"] else 1
+    def _env_for(self, r: Ring) -> dict:
+        """The program's environment if r is its ring, else the ring's alone."""
+        if self._env and self._env_ring == r:
+            return self._env
+        return self._defines(self._ring_env(r), skip_missing=True)
 
-        def baby_steps(dft: str) -> int:
-            # GetPreRotatedCiphertextForDiagonalMatrixMultiplication: one QP ciphertext per baby step
-            # (NewElementExtended), kept for its matrix only.
-            return max(m["baby_steps"] * 2 * rb.poly(m["level"] + 1 + rb.p) for m in b["matrices"] if m["dft"] == dft)
-
-        # CoeffsToSlotsNew: ModUp's output, zV (CopyNew), ctReal and ctImag, and a matrix's baby steps.
-        cts = 2 * top + parts * rb.ciphertext(b["cts_level_start"]) + baby_steps("cts")
-        # EvalMod (Mod1Evaluator.EvaluateNew), part after part: the parts, the first part's result,
-        # and the power basis of the polynomials, at the level EvalMod starts at.
-        m = b["mod1"]
-        basis = max(cls.power_basis(m["degree"]), cls.power_basis(m["inv_degree"]))
-        mod1 = (2 * parts - 1 + basis) * rb.ciphertext(m["level_start"])
-        # SlotsToCoeffsNew: EvalMod's results and a matrix's baby steps (the output is the result).
-        stc = parts * rb.ciphertext(b["stc_level_start"]) + baby_steps("stc")
-        return max(cts, mod1, stc)
-
-    # The Go runtime: the RSS of the process before any Lattigo object (5.62 MB, the start probe
-    # of every program, within 0.3 MB) plus what creating the parameters leaves beyond their ring
-    # tables (the prime search and its big-number factorisations, freed but kept resident by Go:
-    # median 4.5 MB, 2.7..7.4 MB from the 10th to the 90th percentile). A platform constant, the
-    # median of the probes of 466 programs, not a fit to the peaks; its spread is the model's
-    # stated error on the setup.
-    GO_RUNTIME = 10.14 * MB
-
-    @staticmethod
-    def setup_objects(r: Ring, ring_type: str) -> int:
-        """Words the setup writes outside the keys (Lattigo v5.0.7), each object counted whole."""
-        q, p = r.q, r.p
-        nth_root = (4 if ring_type == "conjugate_invariant" else 2) * r.n  # ring.NewRingFromType
-        # ring.NewSubRing: RootsForward and RootsBackward, NthRoot/2 words each, per prime of Q and P.
-        rings = nth_root * (q + p)
-        # rlwe.newEncryptor (NewKeyGenerator holds one, NewEncryptor another): encryptorBuffers
-        # buffQ (2 Q), buffP (3 P), buffQP (1 QP), and a BasisExtender buffQ (Q) and buffP (P).
-        encryptor = r.n * (2 * q + 3 * p + (q + p) + (q + p))
-        # ckks.NewEncoder (main's encoder, and another inside ckks.NewEvaluator): the FFT roots,
-        # NthRoot + 1 complex128, and rotGroup, NthRoot/4 ints, written when built; main's encoder
-        # also writes buffCmplx (NthRoot/4 complex128) and buff (a Q polynomial) when it encodes.
-        roots = 2 * (nth_root + 1) + nth_root // 4
-        encoders = 2 * roots + nth_root // 2 + r.n * q
-        decryptor = r.n * q  # rlwe.NewDecryptor: buff, a Q polynomial
-        # The encryptions of the generated main free each plaintext and ciphertext they are done
-        # with (the timing loop's ones as garbage); Go keeps the pages: a plaintext and a ciphertext.
-        encryption = 3 * r.n * q
-        return rings + 2 * encryptor + encoders + decryptor + encryption
-
-    def setup_transient(self, program, r):
-        # The DFT matrices' values as Lattigo generates them before encoding them (big-number complex
-        # diagonals, GenMatrices), measured by btpcounts: freed once the bootstrapper is built.
-        return bootstrap_counts(program)["dft_generation_bytes"] // WORD if has_bootstrap(program) else 0
-
-    def __init__(self, baseline_bytes: dict | None = None):
-        # Optional {(log_n, q, p, ring_type): bytes} measured for a parameter set, replacing the baseline.
-        self.baseline_bytes = baseline_bytes or {}
-        self._bootstrap_work = 0  # words inside one Bootstrap, set by setup()
-
-    # gen_func_lattigo emits MulRelin + Rescale for cipher x cipher products and squares, and an
-    # explicit rescale / mod_switch term otherwise.
-    def level_drop(self, term, by_id, unrescaled):
-        op = term["op"]
-        if op == "square" or is_cipher_mul(term, by_id) or op in ("rescale", "mod_switch"):
-            return 1
-        return 0
-
-    def setup(self, program, r):
-        n_keys = len(program["rotation_steps"])
-        key = r.switching_key(self.digits(r))  # rlwe.NewGadgetCiphertext: dnum x 2 QP polynomials
-        qp = r.poly(r.q + r.p)
-        bootstrapper = self.bootstrapper(program) if has_bootstrap(program) else {}
-        self._bootstrap_work = self.bootstrap_work(program) if bootstrapper else 0
-        return bootstrapper | {
-            "secret_public_key": 3 * qp,  # GenSecretKeyNew: 1 QP polynomial, GenPublicKeyNew: 2
-            "relin_key": key,
-            "galois_keys": n_keys * key,
-            "automorphism_index": n_keys * r.n,  # rlwe.NewEvaluator: an N-entry table per Galois key
-            # Counted once an operation writes them (written_by).
-            "evaluator_buffers": self.evaluator_buffers(r),
-            # Hoisted rotations of an input rotated several times share one decomposition buffer
-            # (BaseRNSDecompositionVectorSize: Q QP polynomials), allocated in the generated function.
-            "hoisting_buffer": r.q * qp if any(t.get("hoisted") for t in program["terms"]) else 0,
-        }
-
-    def written_by(self, term, by_id, r, levels):
-        op = term["op"]
-        written = {}
-        # A key switch writes into most of the buffers: count them all. Rescale and Mul by a
-        # plaintext write only hefloat's buffQ[0], one Q polynomial.
-        buff_q0 = r.poly(r.q)
-        if op in ("rotate", "SumVec", "square") or is_cipher_mul(term, by_id):
-            written["evaluator_buffers"] = {
-                "buffQ0": buff_q0, "others": self.evaluator_buffers(r) - buff_q0 - self.unused_decomposition(r)}
-        elif op in ("mul", "rescale"):
-            written["evaluator_buffers"] = {"buffQ0": buff_q0}
-        if op == "rotate" and by_id[term["operands"][0]].get("hoisted"):
-            written["hoisting_buffer"] = {"all": None}  # DecomposeNTT writes all of it
-        if op == "bootstrap":
-            written["bootstrap_buffers"] = {"all": None}
-        return written
-
-    def operation(self, term, by_id, r, level, levels, buffer, sizes):
-        op = term["op"]
-        old = buffer or 0
-        if op == "bootstrap":
-            # Bootstrap returns a new ciphertext allocated at MaxLevel + 3 (SlotsToCoeffs depth); the
-            # old one is dropped once it returns. While it runs: its ciphertexts (bootstrap_work).
-            new = r.ciphertext(r.max_level + 3)
-            return new, new + self._bootstrap_work
-        size = max(r.ciphertext(level), old)  # ring.Poly.Resize keeps the rows of the highest level
-        transient = size - old
-        if op in ("SumVec", "negate"):
-            transient += r.ciphertext(level)  # RotateNew / MulNew temporary
-        return size, transient
-
-    def baseline(self, program, r):
-        key = (r.log_n, r.q, r.p, program["params"]["ring_type"])
-        if key in self.baseline_bytes:
-            return self.baseline_bytes[key]
-        return int(self.GO_RUNTIME) + WORD * self.setup_objects(r, program["params"]["ring_type"])
-
-
-class HEonGPU(Profile):
-    """HEonGPU 1.1.4 (GPU, CUDA). Measured as the peak usage of its device memory pool."""
-
-    name = "heongpu"
-    residency = "allocated"  # the pool counts what is allocated from it
-    # gen_func_heongpu declares every ciphertext as a local of the circuit function
-    # (`heongpu::Ciphertext<SCHEME> cX(context)`) and never releases one: C++ frees them all when the
-    # function returns, so every buffer stays allocated until the end of the circuit.
-    frees_after_last_use = False
-
-    def __init__(self, baseline_bytes: dict | None = None):
-        self.baseline_bytes = baseline_bytes or {}
-        self._params: dict = {}  # the program's parameters, set by setup()
+    # -- the Profile interface -----------------------------------------------------------------
 
     def ring(self, program):
-        # gen_func_heongpu puts a bootstrapping program in one context: the circuit's primes, the
-        # bootstrapping primes above them, and log_p_boot as P.
         r = ring_of(program)
-        if not has_bootstrap(program):
+        if not (self._boot_model and self._boot_context and has_bootstrap(program)):
             return r
-        return Ring(r.log_n, r.q + heongpu_bootstrap.BOOT_PRIMES, len(program["params"]["log_p_boot"]), r.q)
-
-    def input_words(self, r):
-        # An input is encrypted over all of Q, then dropped in place: mod_drop_inplace keeps its buffer.
-        return r.ciphertext(r.q - 1)
-
-    def bootstrapping(self, program, r):
-        """The bootstrapping objects, made after the circuit's keys: the encoded matrices
-        (generate_bootstrapping_params), its Galois keys (bootstrapping_key_indexs and the
-        conjugation key), the ephemeral sparse secret key (Q' * N) and its two switching keys."""
-        key = r.switching_key(self.digits(r))
-        s = heongpu_bootstrap.structure(r.log_n)
-        return {
-            "bootstrap_matrices": heongpu_bootstrap.matrix_words(r.log_n, r.levels, r.p),
-            "bootstrap_galois_keys": (s.keys + 1) * key,
-            "bootstrap_switch_keys": 2 * key + r.poly(r.q + r.p),
-        }
-
-    def setup_transient(self, program, r):
-        # generate_bootstrapping_params holds the Vandermonde matrices while it encodes them, before
-        # the bootstrapping keys exist: the setup's peak there is its objects without those keys.
-        if not has_bootstrap(program):
-            return 0
-        objects = self.bootstrapping(program, r)
-        later = objects["bootstrap_galois_keys"] + objects["bootstrap_switch_keys"]
-        return max(0, heongpu_bootstrap.matrix_generation_words(r.log_n, r.q, r.p) - later)
+        env = self._ring_env(r) | self._boot_model.context_variables(program)
+        env["P_boot"] = len(program["params"]["log_p_boot"])
+        c = {k: f(env) for k, f in self._boot_context.items()}
+        return Ring(r.log_n, c["Q"], c["P"], c.get("circuit_primes", 0))
 
     def digits(self, r):
-        # context.cu: one P prime selects KEYSWITCHING_METHOD_I (one digit per Q prime), more select
-        # METHOD_II with d digits (KeySwitchParameterGenerator), d = ceil(Q / P).
-        return r.q if r.p == 1 else math.ceil(r.q / r.p)
+        return self._digits(self._ring_env(r))
 
-    # gen_func_heongpu emits rescale_inplace after relinearize, after multiply_plain and after a
-    # square; an explicit rescale term only rescales an operand holding a product not rescaled yet.
     def level_drop(self, term, by_id, unrescaled):
-        op = term["op"]
-        if op in ("relin", "square", "mod_switch"):
-            return 1
-        if op == "mul" and not is_cipher_mul(term, by_id):
-            return 1  # multiply_plain_inplace + rescale_inplace
-        if op == "rescale":
-            return 1 if term["operands"][0] in unrescaled else 0
-        return 0
+        kind = term_kind(term, by_id)
+        f = self._level_drop.get(kind) or self._level_drop.get(term["op"])
+        if f is None:
+            return 0
+        ops = term["operands"]
+        return f({"operand_unrescaled": bool(ops) and ops[0] in unrescaled})
 
     def setup(self, program, r):
-        self._params = program["params"]
-        n_keys = len(program["rotation_steps"])
-        key = r.switching_key(self.digits(r))  # evaluationkey.cu: 2 * d * Q' * N (method II)
-        qp = r.poly(r.q + r.p)
-        # keygenerator.cu, generate_galois_key: one key per rotation step plus the conjugation key
-        # (galois_elt_zero). The generated main generates them only when there is a rotation.
-        primes = r.q + r.p
-        return {
-            # HEContext::generate (context.cu): ntt_table_ and intt_table_, N words per prime of Q
-            # and P each; its other tables (base changes, rescaling constants) are a few KB.
-            "context": 2 * r.n * primes,
-            # HEEncoder: special_fft_roots_table_ and special_ifft_roots_table_ (N/2 Complex64 each)
-            # and reverse_order (N/2 int), 18N bytes = 2.25N words. HEEncryptor and HEDecryptor keep
-            # a device copy of the public key (2 polynomials) and of the secret key (1), over Q and P.
-            # HEArithmeticOperator: two int tables of a few hundred bytes.
-            "encoder_encryptor_ops": int(r.n * (3 * primes + 2.25)),
-            "secret_public_key": 3 * qp,
-            "relin_key": key,
-            "galois_keys": (n_keys + 1) * key if n_keys else 0,
-        } | (self.bootstrapping(program, r) if has_bootstrap(program) else {})
+        self._program, self._env_ring = program, r
+        self._env = self._static_env(program, r)
+        objects = {}
+        if self._env["bootstrap"] and self._boot_model:
+            objects |= self._boot_model.objects(program, r, self)
+        objects |= {k: f(self._env) for k, f in self._setup.items()}
+        if self._env["bootstrap"]:
+            objects |= {k: f(self._env) for k, f in self._boot_setup.items()}
+        return objects
 
-    def operation(self, term, by_id, r, level, levels, buffer, sizes):
-        op = term["op"]
+    def _op_env(self, term, by_id, levels, buffer=None, sizes=None, level=None) -> dict:
+        env = dict(self._env)
+        ops = term["operands"] or []
+        first = by_id[ops[0]] if ops else {}
+        env.update(l=level, lo=levels.get(ops[0], env["top"]) if ops else env["top"],
+                   old=buffer or 0, new_buffer=buffer is None,
+                   same_object=bool(ops) and first.get("object") == term.get("object"),
+                   operand_hoisted=bool(first.get("hoisted")))
+        if sizes is not None:
+            env["src"] = sizes.get(ops[0], self._input_words(env)) if ops else 0
+        return env
+
+    def written_by(self, term, by_id, r, levels):
+        if not self._writes:
+            return {}
+        kind = term_kind(term, by_id)
+        env = self._op_env(term, by_id, levels)
+        written = {}
+        for ops, cond, obj, regions in self._writes:
+            if obj in written or (kind not in ops and term["op"] not in ops):
+                continue
+            if cond is not None and not cond(env):
+                continue
+            written[obj] = {k: None if f is None else f(env) for k, f in regions.items()}
+        return written
+
+    def _align_words(self, term, by_id, levels, env) -> int:
+        """at_same_level: the copies of the operands above the operand the result is written over."""
+        if not self._align:
+            return 0
         ops = term["operands"]
-        cur = level + 1  # Q - depth: primes of the result
-        src = sizes.get(ops[0], self.input_words(r)) if ops else 0
-        transient = 0
-        if buffer is None:
-            # `heongpu::Ciphertext cX(context)` allocates a full ciphertext, then `cX = cY` copies.
-            transient += r.ciphertext(r.q - 1)
-        qp = r.q + r.p
-        if op == "bootstrap":
-            # `cX = cY` copies the operand unless cX is its buffer, then `cX = bootstrap(ops, cX)`
-            # (heongpu_bootstrap): the new ciphertext replaces the buffer once the call returns.
-            copy = 0 if by_id[ops[0]].get("object") == term.get("object") else src
-            out, work = heongpu_bootstrap.bootstrap_work(
-                r.log_n, self._params["log_q"], r.p, self._params["log_scale"], src, levels[ops[0]])
-            return out, max(transient, work) + copy
-        if op == "mul" and is_cipher_mul(term, by_id):
-            # multiply_ckks: a new 3-polynomial output while the operands are alive.
-            out = r.ciphertext(level, 3)
-            return out, transient + out
-        if op in ("relin", "square"):
-            # relinearize: temp_relin N*Q*Q' + 2*N*Q', the buffer keeps its 3 polynomials; then
-            # rescale_inplace: temp_rescale 4*N*Q', once temp_relin is freed. The probes measure
-            # N*Q'^2 = N*Q'*(Q + 2) with P = 2, the larger of the two.
-            size = src if op == "relin" else r.ciphertext(level + 1, 3)
-            temp = max(r.n * r.q * qp + 2 * r.n * qp, 4 * r.n * qp)
-            return size, transient + temp + (size if op == "square" else 0)
-        if op == "rescale":
-            # Only an operand holding a product not rescaled yet is rescaled (level_drop).
-            done = level == levels[ops[0]]
-            return src, transient + (0 if done else 4 * r.n * qp)
-        if op == "mod_switch":
-            return src, transient + r.n * r.q  # temp_mod_drop_ N*Q, buffer kept
-        if op == "rotate":
-            # apply_galois method II: output 2*N*(Q-depth) and temp_rotation
-            # 4*N*Q + N*Q + 2*N*d*Q' + 2*N*Q'.
-            out = r.ciphertext(level)
-            d = self.digits(r)
-            temp = 5 * r.n * r.q + 2 * r.n * d * qp + 2 * r.n * qp
-            return out, transient + out + temp
-        if op == "negate":
-            # negate_inplace computes into a new ciphertext swapped in (measured: one ciphertext).
-            return src, transient + r.ciphertext(level)
-        plain = [o for o in ops if by_id[o]["type"] != "cipher"]
-        # add, sub, multiply_plain: a new 2*N*(Q-depth) output swapped in (memory_set);
-        # multiply_plain is followed by rescale_inplace. add_plain and sub_plain work in place.
-        out = 0 if plain and op in ("add", "sub") else r.ciphertext(level)
-        extra = 4 * r.n * qp if op == "mul" else 0
-        # at_same_level(x, y): x, the buffer of the result, is brought down in place; y is copied
-        # first if it is above x (a ciphertext, or a plaintext, encoded at the top level).
-        obj = term.get("object")
         ciphers = [o for o in ops if by_id[o]["type"] == "cipher"]
-        x = next((o for o in ciphers if by_id[o].get("object") == obj), ciphers[0] if ciphers else None)
-        x_level = levels.get(x, r.max_level)
+        x = next((o for o in ciphers if by_id[o].get("object") == term.get("object")),
+                 ciphers[0] if ciphers else None)
+        top = env["top"]
+        x_level = levels.get(x, top)
+        words = 0
         for y in ops:
             if y == x:
                 continue
             if by_id[y]["type"] == "cipher":
-                if levels.get(y, r.max_level) > x_level:
-                    extra += r.ciphertext(levels[y]) + r.n * r.q
-            elif x_level < r.max_level:
-                extra += r.plaintext()
-        return out, transient + out + extra
+                if levels.get(y, top) > x_level:
+                    words += self._align["cipher_above"](env | {"ly": levels[y]})
+            elif x_level < top:
+                words += self._align["plain_below_top"](env)
+        return words
+
+    def operation(self, term, by_id, r, level, levels, buffer, sizes):
+        env = self._op_env(term, by_id, levels, buffer, sizes, level)
+        env["align"] = self._align_words(term, by_id, levels, env)
+        if term["op"] == "bootstrap" and self._boot_model:
+            env["boot_out"], env["boot_work"] = self._boot_model.operation(
+                self._program, r, env["src"], env["lo"])
+        for name, f in self._op_define.items():
+            env[name] = f(env)
+        kind = term_kind(term, by_id)
+        spec = self._operations.get(kind) or self._operations.get(term["op"]) or self._operations["default"]
+        return spec["size"](env), spec["transient"](env)
+
+    def input_words(self, r):
+        return self._input_words(self._env_for(r))
+
+    def setup_transient(self, program, r):
+        if not (has_bootstrap(program) and self._boot_model):
+            return 0
+        if self._boot_transient is not None:
+            env = self._env if self._program is program and self._env_ring == r else self._static_env(program, r)
+            return self._boot_transient(env)
+        return self._boot_model.setup_transient(program, r) or 0
 
     def input_encryption(self, r):
-        # The generated main encrypts each input in its own block: `Plaintext pt(context)`, encode
-        # (pt: N*Q), `Ciphertext ct(context)` (2*N*Q), encrypt (encrypt_ckks: a new 2*N*Q output and
-        # gpu_space, 5*N*(Q+P) for u, the two errors and pk*u), then a copy into encryptedInputs;
-        # pt and ct are freed at the end of the block. The peak is at the encryption of the last
-        # input, before any plaintext is encoded.
-        return r.poly(r.q) + 2 * r.ciphertext(r.q - 1) + 5 * r.poly(r.q + r.p)
+        return None if self._input_encryption is None else self._input_encryption(self._env_for(r))
 
     def outputs_copied(self):
-        return True  # encryptedOutputs["c.."] = cX copies the ciphertext
+        return self._outputs_copied
 
     def baseline(self, program, r):
-        return self.baseline_bytes.get((r.log_n, r.q, r.p), 0)
+        env = dict(self._env) if self._program is program and self._env_ring == r else self._static_env(program, r)
+        for name, f in self._baseline_define.items():
+            env[name] = f(env)
+        return self._baseline(env)
+
+
+def Lattigo() -> DeclarativeProfile:
+    """Lattigo v5.0.7 (CPU, Go), profiles/lattigo.yaml. Measured as the peak RSS of the process."""
+    return DeclarativeProfile.load("lattigo")
+
+
+def HEonGPU() -> DeclarativeProfile:
+    """HEonGPU 1.1.4 (GPU, CUDA), profiles/heongpu.yaml. Measured as the peak of its memory pool."""
+    return DeclarativeProfile.load("heongpu")
 
 
 PROFILES = {"lattigo": Lattigo, "heongpu": HEonGPU}
+
 
 
 # ----------------------------------------------------------------------------------------------

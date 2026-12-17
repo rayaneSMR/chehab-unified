@@ -1,0 +1,126 @@
+# Lattigo v5.0.7 (CPU, Go), measured as the peak RSS of the process.
+#
+# A library profile of the peak-memory estimator (RL/fhe_rl/unified_memory.py, DeclarativeProfile):
+# what the library decides that RNS-CKKS leaves open, each as a formula from the library's source.
+# Sizes are in 64-bit words. Names a formula can use:
+#   N, Q, P          ring degree, primes of Q (the whole context) and of P
+#   top              the top level of the circuit's ciphertexts
+#   digits           key-switching digits (key_switching.digits)
+#   keys             rotation (Galois) keys of the program; hoisted: whether a rotation is hoisted
+#   conjugate_invariant, bootstrap   booleans of the program's parameters
+#   ct(l, polys=2)   words of a ciphertext at level l;  pt(l): of a plaintext at level l
+#   MB               bytes in a megabyte
+#   every name of `define`, in order
+# and, in `operations`, `writes` and `level_drop`, the operation's own:
+#   l                level of the result;  lo: level of the first operand
+#   old              words its buffer holds before it (0 for a new buffer);  new_buffer: whether it is new
+#   src              words of the buffer holding the first operand
+#   same_object      whether the result is written into the first operand's buffer
+#   operand_hoisted, operand_unrescaled   flags of the first operand
+#   align            operand copies of `align`;  boot_out, boot_work: the bootstrapping model's, at a bootstrap
+#   whole            (in `writes`) the whole setup object
+
+library: lattigo
+version: 5.0.7
+measured_as: peak RSS of the process
+
+# Go takes its memory from the OS zeroed: a page counts in RSS once written.
+residency: written
+# The generated code frees a ciphertext after its last use (Go's collector is forced, GOGC=1).
+frees_after_last_use: true
+outputs_copied: false
+
+key_switching:
+  # rlwe.NewGadgetCiphertext: BaseRNSDecompositionVectorSize, one digit per P primes of Q.
+  digits: ceil(Q / P)
+
+define:
+  qp: Q + P
+  key: 2 * digits * qp * N                     # rlwe.NewGadgetCiphertext: dnum x 2 QP polynomials
+  # rlwe.NewEvaluatorBuffers: BuffCt (3 Q), BuffQP (6 QP), BuffInvNTT (Q), BuffDecompQP (one QP
+  # polynomial per Q prime: BaseRNSDecompositionVectorSize(MaxLevelQ, 0)), BuffBitDecomp (N words);
+  # hefloat's evaluatorBuffers buffQ (3 Q); the evaluator's BasisExtender buffQ (Q) and buffP (P).
+  evaluator_buffers: N * (3 * Q + 6 * qp + Q + Q * qp + 1 + 3 * Q + qp)
+  # BuffDecompQP[1:], which only a full decomposition writes (DecomposeNTT, InnerSum, the bootstrap's
+  # ModUp); a key switch writes only BuffDecompQP[0] (gadgetProductMultiplePLazy).
+  unused_decomposition: (Q - 1) * qp * N
+  # ring.NewRingFromType: NthRoot.
+  nth_root: (4 if conjugate_invariant else 2) * N
+
+# Levels the result is below its lowest cipher operand: gen_func_lattigo emits MulRelin + Rescale
+# for cipher x cipher products and squares, and an explicit rescale / mod_switch term otherwise.
+level_drop:
+  square: 1
+  mul_cc: 1
+  rescale: 1
+  mod_switch: 1
+
+# Objects alive for the whole circuit.
+setup:
+  secret_public_key: 3 * qp * N                # GenSecretKeyNew: 1 QP polynomial, GenPublicKeyNew: 2
+  relin_key: key
+  galois_keys: keys * key
+  automorphism_index: keys * N                 # rlwe.NewEvaluator: an N-entry table per Galois key
+  evaluator_buffers: evaluator_buffers
+  # Hoisted rotations of an input rotated several times share one decomposition buffer
+  # (BaseRNSDecompositionVectorSize: Q QP polynomials), allocated in the generated function.
+  hoisting_buffer: Q * qp * N if hoisted else 0
+
+# Setup objects that count only once an operation writes them; each region keeps its largest write.
+lazy: [evaluator_buffers, hoisting_buffer, bootstrap_buffers]
+writes:
+  # A key switch (MulRelin, Rotate, the RotateNew of SumVec) writes into most of the buffers: all of
+  # them are counted, an upper bound on what the writes bring into RSS, but BuffDecompQP[1:].
+  - ops: [rotate, SumVec, square, mul_cc]
+    object: evaluator_buffers
+    regions: {buffQ0: Q * N, others: evaluator_buffers - Q * N - unused_decomposition}
+  # Rescale and Mul by a plaintext write only hefloat's buffQ[0], one Q polynomial.
+  - ops: [mul_cp, rescale]
+    object: evaluator_buffers
+    regions: {buffQ0: Q * N}
+  - ops: [rotate]
+    if: operand_hoisted
+    object: hoisting_buffer
+    regions: {all: whole}                      # DecomposeNTT writes all of it
+  - ops: [bootstrap]
+    object: bootstrap_buffers
+    regions: {all: whole}
+
+# Words of the buffer of an encrypted input.
+input_words: ct(top)
+
+# (size: words the result's buffer holds afterwards, transient: words added while the operation runs,
+# on top of the buffer's old content). Looked up by kind (mul_cc, mul_cp, ...), then by operation,
+# then `default`.
+operations:
+  # Bootstrap returns a new ciphertext allocated at MaxLevel + 3 (SlotsToCoeffs depth); the old one is
+  # dropped once it returns. While it runs: its ciphertexts (the bootstrapping model's work).
+  bootstrap: {size: "ct(top + 3)", transient: "ct(top + 3) + boot_work"}
+  # RotateNew / MulNew temporary.
+  SumVec: {size: "max(ct(l), old)", transient: "max(ct(l), old) - old + ct(l)"}
+  negate: {size: "max(ct(l), old)", transient: "max(ct(l), old) - old + ct(l)"}
+  # ring.Poly.Resize keeps the rows of the highest level written.
+  default: {size: "max(ct(l), old)", transient: "max(ct(l), old) - old"}
+
+# Bytes of the runtime and of the setup objects that are not keys.
+baseline: int(GO_RUNTIME) + 8 * (rings + 2 * encryptor + encoders + decryptor + encryption)
+baseline_define:
+  # The RSS before any Lattigo object (5.62 MB, the start probe of every program) plus what creating
+  # the parameters leaves resident (the prime search: median 4.5 MB). A platform constant, the median
+  # of the probes of 466 programs, not a fit to the peaks: the one measured value of the model.
+  GO_RUNTIME: 10.14 * MB
+  rings: nth_root * qp                         # ring.NewSubRing: RootsForward and RootsBackward
+  # rlwe.newEncryptor (NewKeyGenerator holds one, NewEncryptor another): buffQ (2 Q), buffP (3 P),
+  # buffQP (1 QP), and a BasisExtender buffQ (Q) and buffP (P).
+  encryptor: N * (2 * Q + 3 * P + qp + qp)
+  # ckks.NewEncoder (main's, and one inside ckks.NewEvaluator): FFT roots (NthRoot + 1 complex128) and
+  # rotGroup (NthRoot/4 ints); main's also buffCmplx (NthRoot/4 complex128) and buff (a Q polynomial).
+  roots: 2 * (nth_root + 1) + nth_root // 4
+  encoders: 2 * roots + nth_root // 2 + N * Q
+  decryptor: N * Q                             # rlwe.NewDecryptor: buff, a Q polynomial
+  encryption: 3 * N * Q                        # the main's encryptions leave a plaintext and a ciphertext
+
+# The bootstrapper: a replay of the library's own bootstrapping, named here and implemented in the
+# estimator (its counts come from Lattigo itself, benchmarks/memory_costs/btpcounts).
+bootstrapping:
+  model: lattigo_v5

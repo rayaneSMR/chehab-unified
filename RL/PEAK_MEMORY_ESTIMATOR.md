@@ -17,7 +17,7 @@ The RL agent uses it as the memory cost of a state. A device's RAM is given in M
 
 ## 2. Design rules
 
-1. **One estimator for both libraries.** A shared core does the RNS-CKKS arithmetic and the walk over the program. Each library has a small profile for what only it decides.
+1. **One estimator for both libraries.** A shared core does the RNS-CKKS arithmetic and the walk over the program. Each library has a small profile for what only it decides, written as a data file of formulas (section 4.5).
 2. **No fitting.** Every term is a formula derived from the library's source code: constructors, buffers, and the temporaries of each operation. Each formula cites the function it comes from. No constant is tuned to make the predictions match the measurements.
 3. **One stated platform constant.** The Go runtime's own RSS (10.14 MB for Lattigo) is read from the probes, not fitted to the peaks.
 4. **Nothing models Go's garbage collector or memory manager.** The generated Lattigo programs force the collector (`debug.SetGCPercent(1)`), so freed memory is collected promptly and the model counts live objects only.
@@ -88,9 +88,38 @@ The result is a `Peak` with its components and the term at which it happens.
 - **"allocated" (HEonGPU):** the pool counts a buffer from its allocation.
 - **"written" (Lattigo):** Go gets zeroed pages from the OS, so a page counts in RSS only once written. The lazy setup objects start at zero. `written_by` names the parts of them each operation writes, and each part keeps its largest size so far.
 
+### 4.5 Profiles as data files
+
+A library's profile is a data file, `RL/fhe_rl/profiles/<library>.yaml`, which `DeclarativeProfile` reads. The core does not change from one library to another. The file holds:
+
+| Entry | What it states | Lattigo | HEonGPU |
+|---|---|---|---|
+| `residency` | when memory counts | `written` (RSS) | `allocated` (pool) |
+| `frees_after_last_use` | whether a buffer is freed after its last use | yes | no (C++ locals) |
+| `key_switching.digits` | key-switching digits | ⌈Q/P⌉ | Q if P = 1, else ⌈Q/P⌉ |
+| `level_drop` | levels each kind of operation consumes | cipher products, squares, rescales | relinearisations, squares, plaintext products, rescales of an unrescaled operand |
+| `setup` | objects alive for the whole run | keys, automorphism tables, evaluator buffers | context tables, encoder, keys |
+| `lazy`, `writes` | setup objects counted once written, and which operations write which part | evaluator, hoisting and bootstrapper buffers | none |
+| `operations` | per kind of operation: the buffer's size afterwards, and the words added while it runs | `Resize` keeps the largest | new outputs, key-switching temporaries |
+| `align` | copies made to bring operands to the same level | none | `at_same_level` |
+| `input_words`, `input_encryption`, `outputs_copied`, `baseline` | inputs, the encryption peak, the result copies, the runtime | Go runtime + encoders, encryptors | none |
+| `bootstrapping` | the model replaying the library's bootstrap, the context it uses and the objects it adds | `lattigo_v5` | `heongpu_regular` |
+
+**What a formula may contain.** Every entry is a formula: arithmetic in N, Q, P, the level, the key count and the names the file defines, with `ceil`, `max`, `min`, `int` and `ct(l)` / `pt(l)` (the words of a ciphertext or plaintext at level l). Each formula is parsed and checked when the file is loaded. Anything else is rejected: attribute access, indexing, other calls. The comments next to each entry name the library function it comes from.
+
+**Bootstrapping stays code.** It is a routine, not a formula, so the file names a model:
+- `lattigo_v5`, in `lattigo_bootstrap.py`, sizes the bootstrapper from the counts Lattigo itself reports (section 5.4);
+- `heongpu_regular`, in `heongpu_bootstrap.py`, replays `regular_bootstrapping` call by call (section 6.1).
+
+The model gives the formulas their counts and the bootstrap's output and work.
+
+**The conversion changed no prediction.** Before replacing the Python classes, both versions ran on the 609 programs of `datasets/memory_validation`: 466 Lattigo and 143 HEonGPU, 9 of them with bootstrapping. They gave the same components, the same peak operation and the same memory at every step, for every program. The networks were not part of that test (their exports are on the cluster).
+
+**Supporting another RNS-CKKS library** means writing its file from the library's source, and a bootstrapping model if it bootstraps, without changing the estimator.
+
 ## 5. Lattigo profile (v5.0.7)
 
-Every number below comes from the Lattigo v5.0.7 source, and the code comments name the function.
+Every number below comes from the Lattigo v5.0.7 source, and the comments of `profiles/lattigo.yaml` name the function.
 
 ### 5.1 Setup
 
@@ -379,7 +408,9 @@ No estimator can predict a library's memory without these facts. The claim is th
 
 | File | Role |
 |---|---|
-| `RL/fhe_rl/unified_memory.py` | the model: core, profiles, sweep |
+| `RL/fhe_rl/unified_memory.py` | the model: core, sweep, `DeclarativeProfile` (reads a profile file, checks its formulas) |
+| `RL/fhe_rl/profiles/lattigo.yaml`, `RL/fhe_rl/profiles/heongpu.yaml` | the two libraries' profiles |
+| `RL/fhe_rl/lattigo_bootstrap.py` | Lattigo's bootstrapping: counts from Lattigo (`btpcounts`), bootstrapper objects, work of one bootstrap |
 | `RL/fhe_rl/compiled_memory.py` | compiles RL states and calls the model; `details` (parameters, rotation keys, peak by component), `rotation_steps` and `extra_metrics` for the evaluation columns. Used by `env_unified.py`, `env.py`, `env_mo.py`, `run.py`, `test.py`, `unified_bisection.py`, `preoptimize_dataset.py` |
 | `RL/fhe_rl/heongpu_bootstrap.py` | HEonGPU's bootstrapping: matrix and key counts, setup objects, simulation of one bootstrap |
 | `src/fheco/code_gen/gen_func_heongpu.cpp` | generates HEonGPU code, bootstrapping included |
