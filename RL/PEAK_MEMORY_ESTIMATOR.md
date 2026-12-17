@@ -2,7 +2,7 @@
 
 State as of 2026-12-15 (branch `unified-ram-film`).
 Code: `RL/fhe_rl/unified_memory.py` (the model) and `RL/fhe_rl/compiled_memory.py` (how training and evaluation call it).
-The fixes and issues met while building it are in `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`. How the compiler chooses the parameters and places the bootstraps, and how that changed, is in `RL/COMPILER_LEVELS_AND_PARAMETERS.md`.
+How the peak is decided step by step (the liveness analysis and the sweep, with a worked example) is in `RL/PEAK_MEMORY_ESTIMATOR_EXPLAINED.md`. The fixes and issues met while building it are in `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`. How the compiler chooses the parameters and places the bootstraps, and how that changed, is in `RL/COMPILER_LEVELS_AND_PARAMETERS.md`.
 
 ## 1. What it predicts
 
