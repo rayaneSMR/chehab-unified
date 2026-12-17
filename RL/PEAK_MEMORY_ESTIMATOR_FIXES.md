@@ -4,7 +4,7 @@ This is the record of what was wrong, how it was found, and what changed. The es
 
 ## 1. HEonGPU model
 
-Before these fixes, the model under-predicted: bench median −5.0%, worst −31.6%; train worst −44.7%. After them, the medians are 0.0% on both sets, with the worst at −8.7% (bench) and −5.3% (train).
+Before these fixes, the model under-predicted: bench median −5.0%, worst −31.6%; train worst −44.7%. After them, the medians are 0.0% on both sets. With fix 4c, the worst under-predictions are −2.8% (bench, 102 programs on the current compiler) and −1.9% (train); they were −8.7% and −5.3% before it.
 
 | # | Problem | How it was found | Fix | Commit |
 |---|---|---|---|---|

@@ -113,7 +113,7 @@ A library's profile is a data file, `RL/fhe_rl/profiles/<library>.yaml`, which `
 
 The model gives the formulas their counts and the bootstrap's output and work.
 
-**The conversion changed no prediction.** Before replacing the Python classes, both versions ran on the 609 programs of `datasets/memory_validation`: 466 Lattigo and 143 HEonGPU, 9 of them with bootstrapping. They gave the same components, the same peak operation and the same memory at every step, for every program. The networks were not part of that test (their exports are on the cluster).
+**The conversion changed no prediction.** Before replacing the Python classes, both versions ran on the 609 programs of `datasets/memory_validation`: 466 Lattigo and 143 HEonGPU, 9 of them with bootstrapping. They gave the same components, the same peak operation and the same memory at every step, for every program. `scripts/compare_estimator_versions.py` repeated the test on the 24 network exports of both libraries, ResNet50 included: identical too.
 
 **Supporting another RNS-CKKS library** means writing its file from the library's source, and a bootstrapping model if it bootstraps, without changing the estimator.
 
@@ -277,8 +277,10 @@ Error = predicted / measured − 1. A positive error means an over-prediction.
 |---|---|---|---|---|---|---|
 | Lattigo bench | 270 | +0.8% | −2.7% | +6.5% | −9.7% | +15.9% |
 | Lattigo train | 196 | +0.1% | −2.2% | +4.9% | −6.4% | +11.6% |
-| HEonGPU bench | 269 | −0.0% | −3.9% | — | −8.7% (3.4 MB) | +2.7% |
-| HEonGPU train | 193 | −0.0% | −2.7% | — | −5.3% | +2.1% |
+| HEonGPU bench (current compiler, 102 of 276 measured so far) | 102 | −0.0% | −1.3% | −0.0% | −2.8% | +2.7% |
+| HEonGPU train | 193 | −0.0% | −0.9% | −0.0% | −1.9% | +2.1% |
+
+The HEonGPU rows are the current model's predictions (after fix 4c of `RL/PEAK_MEMORY_ESTIMATOR_FIXES.md`, `2edac252`) for the programs kept by the measurement jobs (`compare_unified_memory.py --repredict`). Before fix 4c, the worst under-predictions were −8.7% (bench) and −5.3% (train).
 
 Lattigo by parameter set (bench), median error:
 
@@ -288,7 +290,7 @@ Lattigo by parameter set (bench), median error:
 | 2^15, Q = 9–14 | +1.1% to +4.6% | 8 to 28 MB |
 | 2^16, Q = 13, bootstrapping | −0.4% | −61 MB on 16.7 GB |
 
-The largest Lattigo misses are small programs (30–60 MB), where a 2 MB page or the setup's leftovers weigh most. HEonGPU's setup and input-encryption phases match the pool probes to the byte. Its remaining misses (2–8 MB) are products of ciphertexts at different levels. At N = 2^15 every HEonGPU program is within 1.3%.
+The largest Lattigo misses are small programs (30–60 MB), where a 2 MB page or the setup's leftovers weigh most. HEonGPU's setup and input-encryption phases match the pool probes to the byte. Its remaining misses, all within −2.8% to +2.7%, are products of ciphertexts at different levels. At N = 2^15 every HEonGPU program is within 1.3%.
 
 ### 7.3 Results on the networks
 
