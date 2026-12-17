@@ -88,12 +88,50 @@ placement then reports the term it cannot place, while the lazy placement works 
 bootstraps of the generated Lattigo program, and with `RUN=1` builds and runs it. Results are in
 `RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`.
 
-## 4. Next: the optimum for a fixed operation order
+## 4. The optimum for a fixed operation order
 
-The scheduler of "Optimal Bootstrap Placement for CKKS Neural-Network Inference" (IACR ePrint
-2026/3190) is a forward dynamic program over the joint level state of all ciphertexts live at each
-step of a fixed operation trace. It returns a placement of least total cost over all eligible
-refresh sites, needs no region decomposition, and accepts any non-negative additive per-refresh
-cost. Its running time is O(n · (L + 1)^K), with K the number of ciphertext groups live at once.
-On CHEHAB's layer graphs K is at most 2 (one skip connection), so it is the exact reference
-against which lazy and Orion can be measured.
+`RL/fhe_rl/bootstrap_dp.py` computes a least-cost placement (cost = number of bootstraps) for the
+program's own operation order. The method is the forward dynamic program of "Optimal Bootstrap
+Placement for CKKS Neural-Network Inference" (IACR ePrint 2026/3190, Section 4). It runs on CHEHAB's
+terms, not on layers.
+
+**Why terms and not layers.** On a series-parallel layer graph, Orion's shortest path is already
+exact for its own model; the paper itself finds the same bootstrap count as Orion inside every
+residual block. At term level the optimum can also:
+- bootstrap inside a layer;
+- place bootstraps on rewritten programs, where layers no longer exist and lazy is the only other
+  placement.
+
+**State.** The cipher terms are processed in program order. The state after a step is the level
+of every live ciphertext (computed, with a reader still to come). Right after a term is computed,
+the plan may bootstrap it: this costs 1 and puts the term back at l_eff. A bootstrap in the IR
+replaces every use of its term, so bootstrapping later, before one of its readers, gives the same
+levels. For each state map reached, only the cheapest plan is kept (the paper's Theorem 1).
+
+**Rules.** The levels follow the compiler's own rules, the ones the lazy placement applies:
+- a term runs at its lowest operand's level and consumes its local depth;
+- nothing goes below level 0;
+- a product may not end at level 0 while level-consuming terms remain;
+- a ciphertext above scale Delta is not bootstrapped.
+
+Replaying the lazy placement under these rules reproduces the compiler's count, which validates
+the model.
+
+**Two exact prunings** keep the frontier small:
+- *Pareto dominance.* A state map is dropped when another costs no more and leaves every live
+  ciphertext at least as high. The rules only ever require a level to be high enough, so any plan
+  that finishes from the dropped state also finishes from the other at no greater cost.
+- *Branch and bound.* A state that already costs more than the lazy placement (a plan known to run)
+  is dropped.
+
+**First results** (490 validation programs, 7 s in total):
+- the optimum never exceeds lazy;
+- it needs 1 bootstrap instead of lazy's 2 on two training programs (train/198 and train/199);
+- the largest frontier is 11 state maps, with up to 46 ciphertexts live at once.
+
+The exported files of those two programs show 1 bootstrap: they predate later fixes to the lazy
+rule, and the current rule replays to 2.
+
+The networks are the next test:
+
+    cd RL && python -m fhe_rl.bootstrap_dp ../build/placement_work/*/lazy/*.json
