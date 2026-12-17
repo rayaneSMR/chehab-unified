@@ -597,3 +597,5 @@ class UnifiedMetricsCallback(BaseCallback):
             if hasattr(self.pid_wrapper, "lambda_curve"):  # lambda(r): one value per budget
                 for r, value in self.pid_wrapper.lambda_curve().items():
                     self.logger.record(f"unified/lambda_r{r:.2f}", value)
+            if hasattr(getattr(self.pid_wrapper, "multiplier", None), "at_cap"):  # lambda(s0): share at its clamp
+                self.logger.record("unified/lambda_at_cap", self.pid_wrapper.multiplier.at_cap())

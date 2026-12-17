@@ -1,4 +1,4 @@
-"""PPO-Lagrangian with a cost critic and a multiplier that depend on the budget (option C,
+"""PPO-Lagrangian with a cost critic and a multiplier of the episode's starting state (option C,
 RL/MEMORY_BUDGETS.md).
 
 PPO-Lagrangian (Ray et al., 2019, "Benchmarking Safe Exploration in Deep RL") keeps the constraint
@@ -9,9 +9,11 @@ advantage
 
 Here, as in constraint-conditioned policy optimisation (Yao et al., NeurIPS 2023), one policy serves
 every budget, so the cost critic sees the budget (it reads the policy's features, which include
-log2 r) and the multiplier is lambda(r) (algos/budget_multiplier.py), updated by dual ascent on the
-finished constrained episodes, one step per batch of n_envs of them, as the multiplier of option B
-(algos/lagrangian_conditioned.py), so that B and C differ only in where lambda acts.
+log2 r) and the multiplier is lambda(s0), s0 = (program, r) the episode's starting state
+(algos/budget_multiplier.py, Feasible Actor-Critic). Each sample's advantage uses the lambda of its
+episode's starting state. lambda is updated by dual ascent on the finished constrained episodes, one
+step per batch of n_envs of them, as the multiplier of option B (algos/lagrangian_conditioned.py), so
+that B and C differ only in where lambda acts.
 
 The cost of an episode is 100 * max(0, e), e = (M - B) / B, the final program's relative violation in
 percent (the scale of the penalty of the other Lagrangian wrappers), on its last step; 0 on the other
@@ -30,7 +32,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 
 from ..utils import mlp
-from .budget_multiplier import BudgetMultiplier, budget_input
+from .budget_multiplier import StateMultiplier, state_input
 
 
 class _CostRecorder(BaseCallback):
@@ -43,13 +45,20 @@ class _CostRecorder(BaseCallback):
     def _on_step(self) -> bool:
         owner = self.owner
         pos = owner.rollout_buffer.pos
+        # owner._last_obs is the observation of the sample written at pos; at an episode's first step it
+        # is the episode's starting state.
+        for i, first in enumerate(owner._last_episode_starts):
+            if first or owner._start[i] is None:
+                owner._start[i] = state_input(owner._last_obs["observation"][i],
+                                              owner._last_obs["budget_condition"][i])
+            owner._start_inputs[pos, i] = owner._start[i]
         for i, (done, info) in enumerate(zip(self.locals["dones"], self.locals["infos"])):
             if not done or info.get("budget_ratio") is None:
                 continue
             budget = float(info.get("budget", 1.0))
             e = (float(info.get("constraint_value", 0.0)) - budget) / max(budget, 1e-9)
             owner._costs[pos, i] = 100.0 * max(0.0, e)
-            owner._episode_x.append(budget_input(info["budget_ratio"]))
+            owner._episode_x.append(owner._start[i])
             owner._episode_e.append(e)
             if len(owner._episode_x) >= owner.n_envs:
                 owner._dual_step()
@@ -71,17 +80,22 @@ class PPOLagrangian(PPO):
         self.cost_critic = mlp(self.policy.encoder.features_dim, self.cost_hidden_dims, 1,
                                layernorm=True).to(self.device)
         self.cost_optimizer = torch.optim.Adam(self.cost_critic.parameters(), lr=lr)
-        self.multiplier = BudgetMultiplier(lambda_max=self.lambda_max, lambda_init=self.lambda_init,
-                                           lr=self.multiplier_lr, seed=self.seed or 0)
+        space = self.observation_space
+        self.multiplier = StateMultiplier(space["observation"].shape[0], space["budget_condition"].shape[0],
+                                          lambda_max=self.lambda_max, lambda_init=self.lambda_init,
+                                          lr=self.multiplier_lr, seed=self.seed or 0)
+        in_dim = self.multiplier.in_dim
         self._costs = np.zeros((self.n_steps, self.n_envs), dtype=np.float32)
-        self._episode_x: list[float] = []
+        self._start = [None] * self.n_envs  # multiplier input of each environment's current episode
+        self._start_inputs = np.zeros((self.n_steps, self.n_envs, in_dim), dtype=np.float32)
+        self._episode_x: list[np.ndarray] = []
         self._episode_e: list[float] = []
         self._rollout_e: list[float] = []
         self.dual_updates = 0
         self._recorder = None
 
     def _dual_step(self) -> None:
-        """One dual ascent step of lambda(r) on the batch of finished constrained episodes."""
+        """One dual ascent step of lambda(s0) on the batch of finished constrained episodes."""
         self.multiplier.update(self._episode_x, self._episode_e)
         self.dual_updates += 1
         self._rollout_e.extend(self._episode_e)
@@ -96,12 +110,12 @@ class PPOLagrangian(PPO):
     def _excluded_save_params(self):
         return super()._excluded_save_params() + [
             "cost_critic", "cost_optimizer", "multiplier", "_costs", "_episode_x", "_episode_e", "_rollout_e",
-            "_recorder"]
+            "_start", "_start_inputs", "_recorder"]
 
-    # The logs that expect one value (UnifiedMetricsCallback) read lambda at r = 1.
+    # The logs that expect one value (UnifiedMetricsCallback) read the mean lambda of the recent episodes.
     @property
     def lambda_penalty(self) -> float:
-        return self.multiplier.curve((1.0,))[1.0]
+        return self.multiplier.mean()
 
     def lambda_curve(self) -> dict[float, float]:
         return self.multiplier.curve()
@@ -152,10 +166,11 @@ class PPOLagrangian(PPO):
             advantages[step] = last_gae
         returns = advantages + values
 
-        # lambda of each sample's budget; 0 for unconstrained samples (second input of budget_condition).
-        condition = buf.observations["budget_condition"].reshape(n_steps, n_envs, -1)
-        lam = self.multiplier.values(condition[..., 0].reshape(-1)).reshape(n_steps, n_envs)
-        lam[condition[..., 1] > 0.5] = 0.0
+        # lambda of each sample's episode, at its starting state; 0 for unconstrained episodes (last input,
+        # the unconstrained flag of budget_condition).
+        starts = self._start_inputs[:n_steps]
+        lam = self.multiplier.values(starts.reshape(-1, starts.shape[-1])).reshape(n_steps, n_envs)
+        lam[starts[..., -1] > 0.5] = 0.0
         buf.advantages = (buf.advantages - lam * advantages) / (1.0 + lam)
 
         # The dual steps of this rollout were taken as its episodes finished (_CostRecorder).
@@ -164,6 +179,7 @@ class PPOLagrangian(PPO):
             self.logger.record("lagrangian/mean_violation", float(np.mean(self._rollout_e)))
             self._rollout_e.clear()
         self.logger.record("lagrangian/dual_updates", self.dual_updates)
+        self.logger.record("lagrangian/lambda_at_cap", self.multiplier.at_cap())
         for r, value in self.lambda_curve().items():
             self.logger.record(f"lagrangian/lambda_r{r:.2f}", value)
 

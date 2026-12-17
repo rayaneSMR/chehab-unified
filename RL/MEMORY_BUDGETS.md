@@ -274,11 +274,23 @@ Reachable programs: 11, 19, 31, 69 and 69. At r ≥ 1.05 the starting program me
 ### 10.6 Corrections
 
 1. **B and C take their dual steps on the same schedule:** one step per batch of n_envs finished constrained episodes (`PPOLagrangian._dual_step`, called by `_CostRecorder`), so that they differ only in where λ acts. `lagrangian/dual_updates` logs the count.
-2. **Infeasible budgets: open.** Whether a budget can be met depends on the program and r together, so a multiplier of r alone cannot separate the budgets that can be met from those that cannot (section 11).
+2. **The multiplier is a function of the episode's starting state, λ(p, r)** (Feasible Actor-Critic, Ma et al., 2021: one constraint per state, multipliers learned as a network of the state by dual ascent). Whether a budget can be met depends on the program and r together, so a multiplier of r alone cannot tell the budgets that can be met from those that cannot. Given the program too, λ rises to its cap only where no rewrite meets the budget (FAC: the policy then minimises the violation there) and stays free elsewhere. Every episode is treated the same way; no payoff table is used. `algos/budget_multiplier.py`, used by B and C alike:
+
+       ν(s₀) = softplus(f_ψ(s₀)),   max_ψ Σᵢ ν(s₀ᵢ) · eᵢ,   λ(s₀) = min(ν(s₀), λ_max = 20)
+
+   - **Input:** s₀ is the episode's first observation, the program's GNN embedding (fixed embedder, so the input does not drift as the policy trains) and the budget input [log₂ r, unconstrained].
+   - **f_ψ reads them as the policy does:** FiLM of the embedding by the budget (`policy.CustomFeaturesExtractor`), then a head with the cost critic's architecture (128, 64, 32). Read as one more input among 258, log₂ r (within ±0.4) was ignored: λ came out the same at every r.
+   - **softplus, cap where λ is used** (projected onto [0, λ_max]). With λ = λ_max · σ(f), the derivative vanishes at the cap, and a program pushed to it by its infeasible budgets stayed there at the budgets it meets.
+   - **Each sample's λ is its episode's:** B penalises the final reward with λ(s₀); C weights every advantage of the episode with λ(s₀).
+   - **Synthetic check** (program P meets every budget; Q cannot go below M₀; 8 episodes per step, r log-uniform in [0.751, 1.116]): after 3,000 dual steps, λ(P, r) = 0 at every r; λ(Q, r) = 20 at r = 0.75 and 0.95, 0 at r ≥ 0.99. A real run of 1.5M steps takes about 3,500 dual steps.
+   - **Logs:** `lambda_r*` is the mean λ of the last 512 finished episodes nearest each r; `lambda_at_cap` the share of them at the cap, which estimates the share of infeasible budgets.
+   - Models of option C trained before this change do not load with it (the multiplier's weights differ).
+
+B and C are retrained with `scripts/train_budget_multiplier.sbatch` and evaluated as in section 10.5; A (job 19902024) stays the baseline.
 
 ## 11. Still to decide
 
-1. **The multiplier,** after section 10.6: a multiplier that handles budgets no rewrite can meet.
+1. **The multiplier,** from the comparison of the retrained B and C (section 10.6).
 2. **The evaluation grid** of r and the device memories of section 3.4.
 3. **HEonGPU:** the same payoff table on HEonGPU (`--backend heongpu`; the job needs a variable to pass it).
 4. **How often rewrites are undone** (section 7): `estimate_failures` in the training logs will show whether programs the compiler rejects are frequent.
