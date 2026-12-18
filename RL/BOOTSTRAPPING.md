@@ -52,7 +52,7 @@ Until `930132f1` the same file also built a per-term level digraph and a shortes
 
 Orion (ASPLOS 2025, arXiv 2311.03470, Section 5; reference code `orion/core/level_dag.py`, `auto_bootstrap.py`, `network_dag.py`) assigns one level to every layer by a shortest path through a level digraph.
 
-**Layers.** The DSL's layer functions open a layer while they insert their terms (`ir::Func::begin_layer`, `LayerScope` in `src/fheco/dsl/tensor.hpp`): `matmul` (dense, convolution, pooling) is a linear layer, `poly_activate` an activation, tensor `+`/`−` an add (Orion's `call_function`, the residual join). A DSL tensor is one ciphertext, so every layer reads and returns one ciphertext, as Orion's layer graph assumes. A term inserted later (a rescale) belongs to the layer of the product it completes; any other to its readers' layer.
+**Layers.** The DSL's layer functions open a layer while they insert their terms (`ir::Func::begin_layer`, `LayerScope` in `src/fheco/dsl/tensor.hpp`): `matmul` (dense, convolution, pooling) is a linear layer, `poly_activate` an activation, tensor `+`/`−` an add (Orion's `call_function`, the residual join). A DSL tensor is one ciphertext, so every layer reads and returns one ciphertext, as Orion's layer graph assumes. A term inserted later (a rescale) belongs to the layer of the product it completes; any other to its readers' layer. The IR merges equal terms, so two layers that compute the same thing on the same input share a term: a layer's output is its one ciphertext that no term of the layer reads, and its terms are those its output is computed from, up to other layers' outputs, so a shared term counts in every layer that uses it, as before the merge.
 
 **Digraph.** Layer X consumes d_X levels (the most any path of its terms consumes), runs at an input level l ∈ [d_X, l_eff] and leaves l − d_X. An edge from a producer at l to a consumer at l' costs 0 if l' ≤ l − d (free drop), t_boot if l' > l − d and the producer can be bootstrapped with l − d ≥ 1, and ∞ otherwise. An add layer is never bootstrapped and keeps a level for its reader. Orion's published cost constants are used unchanged: a linear layer at level l costs 0.001 · (its diagonals) · l, others 0; t_boot = 3.41 · e^(0.18 · l_eff) + 4.81.
 
@@ -81,9 +81,9 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 | Network | lazy | Orion | optimal |
 |---|---|---|---|
 | lenet, alexnet | 0 (no bootstrapping) | 0 | 0 |
-| ResNet20 (ReLU, SiLU) | 5 | rerun after fix 43 | **4** |
-| ResNet34 (ReLU, SiLU) | 10 | rerun after fix 43 | **7** |
-| ResNet50 (ReLU, SiLU) | 15 | rerun after fix 43 | 15 |
+| ResNet20 (ReLU, SiLU) | 5 | **4** | **4** |
+| ResNet34 (ReLU, SiLU) | 10 | 8 | **7** |
+| ResNet50 (ReLU, SiLU) | 15 | 15 (ReLU; SiLU to run) | 15 |
 
 The optimum is exact for the lazy program's operation order (Lattigo levels, l_eff = 10): 25,630 to 73,925 terms, up to 187 live ciphertexts (308 in ResNet50), at most 8 states kept after a step, solved in 1.8 to 7.9 s by the prototype; in the compiler, generating a network with the optimal placement takes as long as with lazy (34, 107 and 146 s). It removes 1 of ResNet20's 5 bootstraps and 3 of ResNet34's 10; ResNet50's 15 are already optimal. Activation (ReLU or SiLU) changes neither count.
 
@@ -113,10 +113,11 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 41 | the "Orion-style" level digraph was computed and ignored; its operands' levels could disagree at a join | reading the code | removed; Orion implemented on the layer graph (2.2) | `930132f1` |
 | 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | `d8220803` |
 | 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | `3ac37edd` |
+| 44 | Orion then stopped on ResNet50 ("layer 2 is read through two ciphertexts", a product and a sum): a convolution and its shortcut also share a plaintext product where their diagonals are equal, which fix 43 does not cover | job 19935744 | the rule of 2.2 for shared terms, which replaces fix 43's view | this commit |
 
 ## 6. Open
 
-1. Orion on the ResNets (section 3, after fix 43), then the optimum ported into the compiler: it already beats lazy on ResNet20 and ResNet34.
+1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap needs the bootstrapper to accept such an input.
 3. The joint placement of bootstraps and rescales.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
