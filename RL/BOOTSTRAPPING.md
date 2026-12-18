@@ -76,7 +76,7 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 ## 3. Comparison
 
-`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports; the compiler's `optimal` placement now generates it.
+`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports, and the compiler's `optimal` placement (job 19935329) generates programs with the same counts.
 
 | Network | lazy | Orion | optimal |
 |---|---|---|---|
@@ -85,7 +85,7 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 | ResNet34 (ReLU, SiLU) | 10 | rerun after fix 43 | **7** |
 | ResNet50 (ReLU, SiLU) | 15 | rerun after fix 43 | 15 |
 
-The optimum is exact for the lazy program's operation order (Lattigo levels, l_eff = 10): 25,630 to 73,925 terms, at most 15 live ciphertexts, frontier at most 8 states, solved in 1.8 to 7.9 s. It removes 1 of ResNet20's 5 bootstraps and 3 of ResNet34's 10; ResNet50's 15 are already optimal. Activation (ReLU or SiLU) changes neither count.
+The optimum is exact for the lazy program's operation order (Lattigo levels, l_eff = 10): 25,630 to 73,925 terms, up to 187 live ciphertexts (308 in ResNet50), at most 8 states kept after a step, solved in 1.8 to 7.9 s by the prototype; in the compiler, generating a network with the optimal placement takes as long as with lazy (34, 107 and 146 s). It removes 1 of ResNet20's 5 bootstraps and 3 of ResNet34's 10; ResNet50's 15 are already optimal. Activation (ReLU or SiLU) changes neither count.
 
 Planned measures: bootstrap count, Orion's modelled latency, run time on both libraries, peak memory, output error. Then the joint placement of bootstraps and rescales, the research direction where a novel method is sought.
 
@@ -112,7 +112,7 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 40 | ResNet34 on Lattigo: "cannot BootstrapMany: initial Q/Scale" — a sum of plaintext products at scale Δ² was bootstrapped | the Lattigo remeasurement | scales tracked; a ciphertext above Δ is never bootstrapped; the audit checks it | `02a7379d` |
 | 41 | the "Orion-style" level digraph was computed and ignored; its operands' levels could disagree at a join | reading the code | removed; Orion implemented on the layer graph (2.2) | `930132f1` |
 | 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | `d8220803` |
-| 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | pending |
+| 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | `3ac37edd` |
 
 ## 6. Open
 
