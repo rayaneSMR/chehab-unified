@@ -100,6 +100,28 @@ OrionPlacement::Result OrionPlacement::solve()
         " has no layer and is read by several layers; build the network with the DSL layer functions");
   }
 
+  // A rotation or negation keeps its operand's level and scale, so reading it reads its operand at the
+  // same level (the rule by which the lazy placement bootstraps a rotation's source). One whose operand
+  // lies in another layer is a view of that operand: the IR merges equal terms, so two layers that
+  // rotate the same input (a block's convolution and its shortcut) share one rotation, tagged to the
+  // first. Its readers read the operand's layer, and it is no output of the layer it is tagged to.
+  auto view_source = [&layer](const ir::Term *t) {
+    while (t->is_operation())
+    {
+      const auto type = t->op_code().type();
+      if (type != ir::OpCode::Type::rotate && type != ir::OpCode::Type::negate)
+        break;
+      const ir::Term *source = t->operands()[0];
+      if (source->type() != ir::Term::Type::cipher)
+        break;
+      auto at = layer.find(t->id()), from = layer.find(source->id());
+      if (at == layer.end() || from == layer.end() || at->second == from->second)
+        break;
+      t = source;
+    }
+    return t;
+  };
+
   // ---- Layers: depth, output, producers --------------------------------------------------------
   const int layer_count = static_cast<int>(func_->layer_count());
   std::vector<int> depth(layer_count, 0);
@@ -114,7 +136,7 @@ OrionPlacement::Result OrionPlacement::solve()
   for (auto *term : cipher_terms)
   {
     const int x = layer.at(term->id());
-    if (x < 0)
+    if (x < 0 || view_source(term) != term)
       continue;
     used[x] = true;
     int d = 0;
@@ -122,9 +144,10 @@ OrionPlacement::Result OrionPlacement::solve()
     {
       if (operand->type() != ir::Term::Type::cipher)
         continue;
-      const int p = layer.at(operand->id());
+      const ir::Term *source = view_source(operand);
+      const int p = layer.at(source->id());
       if (p == x)
-        d = std::max(d, depth_in.at(operand->id()));
+        d = std::max(d, depth_in.at(source->id()));
       else if (p == INPUT)
       {
         producers[x].insert(INPUT);
@@ -149,7 +172,9 @@ OrionPlacement::Result OrionPlacement::solve()
       if (output[x] != nullptr && output[x] != term)
         throw std::runtime_error(
           "Orion placement: layer " + std::to_string(x) +
-          " is read through two ciphertexts; Orion's layer graph needs one ciphertext per layer");
+          " is read through two ciphertexts ($" + std::to_string(output[x]->id()) + " " +
+          output[x]->op_code().str_repr() + ", $" + std::to_string(term->id()) + " " + term->op_code().str_repr() +
+          "); Orion's layer graph needs one ciphertext per layer");
       output[x] = term;
       if (flow.is_output(term))
         is_network_output[x] = true;
@@ -163,14 +188,15 @@ OrionPlacement::Result OrionPlacement::solve()
   for (auto *term : cipher_terms)
   {
     const int x = layer.at(term->id());
-    if (x < 0)
+    if (x < 0 || view_source(term) != term)
       continue;
     for (auto *operand : term->operands())
     {
       if (operand->type() != ir::Term::Type::cipher)
         continue;
-      const int p = layer.at(operand->id());
-      if (p >= 0 && p != x && operand != output[p])
+      const ir::Term *source = view_source(operand);
+      const int p = layer.at(source->id());
+      if (p >= 0 && p != x && source != output[p])
         throw std::runtime_error("Orion placement: layer " + std::to_string(x) +
                                  " reads a ciphertext inside layer " + std::to_string(p));
     }

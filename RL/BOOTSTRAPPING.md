@@ -81,9 +81,9 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 | Network | lazy | Orion | optimal |
 |---|---|---|---|
 | lenet, alexnet | 0 (no bootstrapping) | 0 | 0 |
-| ResNet20 (ReLU, SiLU) | 5 | rerun after fix 42 | **4** |
-| ResNet34 (ReLU, SiLU) | 10 | rerun after fix 42 | **7** |
-| ResNet50 (ReLU, SiLU) | 15 | rerun after fix 42 | 15 |
+| ResNet20 (ReLU, SiLU) | 5 | rerun after fix 43 | **4** |
+| ResNet34 (ReLU, SiLU) | 10 | rerun after fix 43 | **7** |
+| ResNet50 (ReLU, SiLU) | 15 | rerun after fix 43 | 15 |
 
 The optimum is exact for the lazy program's operation order (Lattigo levels, l_eff = 10): 25,630 to 73,925 terms, at most 15 live ciphertexts, frontier at most 8 states, solved in 1.8 to 7.9 s. It removes 1 of ResNet20's 5 bootstraps and 3 of ResNet34's 10; ResNet50's 15 are already optimal. Activation (ReLU or SiLU) changes neither count.
 
@@ -112,10 +112,11 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 40 | ResNet34 on Lattigo: "cannot BootstrapMany: initial Q/Scale" — a sum of plaintext products at scale Δ² was bootstrapped | the Lattigo remeasurement | scales tracked; a ciphertext above Δ is never bootstrapped; the audit checks it | `02a7379d` |
 | 41 | the "Orion-style" level digraph was computed and ignored; its operands' levels could disagree at a join | reading the code | removed; Orion implemented on the layer graph (2.2) | `930132f1` |
 | 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | `d8220803` |
+| 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | pending |
 
 ## 6. Open
 
-1. Orion on the ResNets (section 3, after fix 42), then the optimum ported into the compiler: it already beats lazy on ResNet20 and ResNet34.
+1. Orion on the ResNets (section 3, after fix 43), then the optimum ported into the compiler: it already beats lazy on ResNet20 and ResNet34.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap needs the bootstrapper to accept such an input.
 3. The joint placement of bootstraps and rescales.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
