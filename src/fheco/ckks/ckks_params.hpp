@@ -34,11 +34,13 @@ enum class RingType
  * - Each multiplication consumes one level (after rescale)
  */
 // Where bootstraps go (see BootstrapSolver): lazy bootstraps a ciphertext only when the next
-// product would run out of levels; orion is Orion's shortest path on the network's layer graph.
+// product would run out of levels; orion is Orion's shortest path on the network's layer graph;
+// optimal is the fewest bootstraps for the program's operation order (optimal_placement.hpp).
 enum class BootstrapPlacement
 {
   lazy,
-  orion
+  orion,
+  optimal
 };
 
 struct CKKSParams

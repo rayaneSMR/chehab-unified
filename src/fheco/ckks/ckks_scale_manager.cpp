@@ -39,7 +39,7 @@ size_t CKKSScaleManager::analyze_and_transform()
   compute_initial_info();
   
   // Step 6: Insert bootstrap operations if levels are exhausted
-  // with the placement CKKSParams::bootstrap_placement names (lazy or Orion's)
+  // with the placement CKKSParams::bootstrap_placement names (lazy, Orion's or the optimal one)
   total_inserted += insert_bootstrap_operations();
   
   return total_inserted;

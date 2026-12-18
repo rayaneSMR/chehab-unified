@@ -29,7 +29,7 @@ PROJ_ROOT="/scratch/${NETID}/chehab-unified"
 cd "$PROJ_ROOT"
 
 NETWORKS=${NETWORKS:-"lenet alexnet resnet20_relu resnet20_silu resnet34_relu resnet34_silu resnet50_relu resnet50_silu"}
-PLACEMENTS=${PLACEMENTS:-"lazy orion"}
+PLACEMENTS=${PLACEMENTS:-"lazy orion optimal"}
 RUN=${RUN:-0}
 JOB=${SLURM_JOB_ID:-local}
 export GOFLAGS=-mod=mod

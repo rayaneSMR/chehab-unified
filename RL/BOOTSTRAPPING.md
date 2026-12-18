@@ -32,13 +32,13 @@ Without bootstrapping the rule leaves one spare level (the audit measured about 
 
 ## 2. Bootstrap placement
 
-Bootstraps are placed in `CKKSScaleManager::insert_bootstrap_operations`, after the rescales, by the placement `CKKSParams::bootstrap_placement` names (`--bootstrap-placement lazy|orion` in `dnn_tensor_benchmarks_runner_bin`). A third, the optimum for a fixed operation order, is a prototype in Python.
+Bootstraps are placed in `CKKSScaleManager::insert_bootstrap_operations`, after the rescales, by the placement `CKKSParams::bootstrap_placement` names (`--bootstrap-placement lazy|orion|optimal` in `dnn_tensor_benchmarks_runner_bin`).
 
 | Placement | Where | Decides on | Objective | Applies to |
 |---|---|---|---|---|
 | lazy (default) | `src/fheco/ckks/level_dag.cpp` | ciphertext terms | none: bootstrap when forced | every program |
 | Orion | `src/fheco/ckks/orion_placement.cpp` | layers | Orion's modelled latency | networks built with the DSL, no rewrites |
-| optimal | `RL/fhe_rl/bootstrap_dp.py` | ciphertext terms | number of bootstraps, exact | every program |
+| optimal | `src/fheco/ckks/optimal_placement.cpp` (prototype `RL/fhe_rl/bootstrap_dp.py`) | ciphertext terms | number of bootstraps, exact for the operation order | every program |
 
 ### 2.1 Lazy
 
@@ -68,13 +68,15 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 **Method.** Cipher terms are processed in program order; the state is the level of every live ciphertext. After each term the plan may bootstrap it (cost 1, back to l_eff); since a bootstrap replaces every use of its term, doing it later gives the same levels. Each state reached keeps its cheapest plan (the paper's Theorem 1). The rules are the compiler's own (2.1); replaying lazy under them reproduces the compiler's count. Two exact prunings:
 - **Pareto dominance:** a state is dropped when another costs no more and has every live ciphertext at least as high (the rules only require levels to be high enough, so feasibility is monotone);
-- **branch and bound:** a state costing more than the lazy plan is dropped.
+- **branch and bound:** a state costing more than the lazy plan is dropped (only when the lazy plan itself satisfies the rules).
+
+**In the compiler.** `OptimalPlacement` (`src/fheco/ckks/optimal_placement.cpp`) is the same program on the IR: the cipher terms in topological order, `LevelDAG`'s depths and scales, the lazy placement as the bound, and per step only each state's parent and decision kept, so memory grows with the frontier rather than with the program. It prints `Optimal placement: B bootstraps, lazy L, max live V, max states S`, and checks its plan by replaying the levels.
 
 **First results.** On the 490 local validation programs (7 s in total): the optimum never exceeds lazy; it needs 1 bootstrap instead of 2 on train/198 and train/199 (one earlier bootstrap serves two product chains); the largest frontier is 11 states, with up to 46 live ciphertexts. On AlexNet (179,216 terms, 259 live ciphertexts, no bootstrap needed) it solves in 18 s.
 
 ## 3. Comparison
 
-`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` then gives the optimum on the lazy exports.
+`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports; the compiler's `optimal` placement now generates it.
 
 | Network | lazy | Orion | optimal |
 |---|---|---|---|
@@ -109,7 +111,7 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 39 | items 35–37 applied to HEonGPU only | review | both backends | `7f419c21` |
 | 40 | ResNet34 on Lattigo: "cannot BootstrapMany: initial Q/Scale" — a sum of plaintext products at scale Δ² was bootstrapped | the Lattigo remeasurement | scales tracked; a ciphertext above Δ is never bootstrapped; the audit checks it | `02a7379d` |
 | 41 | the "Orion-style" level digraph was computed and ignored; its operands' levels could disagree at a join | reading the code | removed; Orion implemented on the layer graph (2.2) | `930132f1` |
-| 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | pending |
+| 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | `d8220803` |
 
 ## 6. Open
 

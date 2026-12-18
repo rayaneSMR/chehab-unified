@@ -50,8 +50,9 @@ struct CiphertextInfo
  * 5. Validation that the circuit is valid for CKKS
  * 
  * The bootstrap placement is the one CKKSParams::bootstrap_placement names: lazy (a bootstrap only
- * when the next product would run out of levels, level_dag.hpp) or Orion's shortest path on the
- * network's layer graph (orion_placement.hpp).
+ * when the next product would run out of levels, level_dag.hpp), Orion's shortest path on the
+ * network's layer graph (orion_placement.hpp), or the fewest bootstraps for the program's operation
+ * order (optimal_placement.hpp).
  * 
  * Usage:
  *   CKKSScaleManager manager(func, params);

@@ -1,4 +1,5 @@
 #include "fheco/ckks/level_dag.hpp"
+#include "fheco/ckks/optimal_placement.hpp"
 #include "fheco/ckks/orion_placement.hpp"
 #include "fheco/ir/op_code.hpp"
 #include <algorithm>
@@ -352,6 +353,13 @@ BootstrapSolver::SolveResult BootstrapSolver::solve()
   {
     OrionPlacement orion(l_eff, func_, params_);
     auto placement = orion.solve();
+    result_.bootstrap_locations = placement.bootstrap_locations;
+    result_.level_assignments = placement.term_levels;
+  }
+  else if (params_.bootstrap_placement == BootstrapPlacement::optimal)
+  {
+    OptimalPlacement optimal(l_eff, func_, params_);
+    auto placement = optimal.solve();
     result_.bootstrap_locations = placement.bootstrap_locations;
     result_.level_assignments = placement.term_levels;
   }
