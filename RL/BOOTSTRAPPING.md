@@ -1,0 +1,114 @@
+# CKKS parameters and bootstrap placement in the CHEHAB compiler
+
+State as of 2026-12-18 (branch `unified-ram-film`). How the compiler chooses the CKKS parameters, where it places bootstraps (three placements: lazy, Orion's, and the optimum for a fixed operation order), the audit of the generated programs, and the fixes. The memory estimator reads whichever program the compiler generates (`RL/PEAK_MEMORY_ESTIMATOR.md`), so none of this changes how memory is estimated; it changes the programs.
+
+Contents: 1 parameters · 2 placements · 3 comparison · 4 audit · 5 issues and fixes · 6 open
+
+## 1. Parameter selection
+
+Code: `src/fheco/dsl/compiler.cpp` (depth and choice), `src/fheco/ckks/ckks_params.cpp` (the selector).
+
+1. **Depth:** the longest chain of level-consuming operations.
+   - Lattigo: cipher × cipher products, squares and the program's rescales (Lattigo lets a cipher × plain product's scale grow; its bootstrapper scales the input down).
+   - HEonGPU: every product of a ciphertext, plaintext products included, and squares (its generator rescales every product where it is computed).
+2. **Levels:** depth + 1, at least 3. Depth above 12: 12 levels and bootstrapping at N = 2^16.
+3. **Primes:** Q = one 55-bit prime + one 40-bit prime per level, scale 2^40; P = {45, 45}.
+4. **Ring degree:** the smallest N whose 128-bit security bound holds Q + P.
+5. **Bootstrapping:** N = 2^16, full slots, Hamming weight 192, P = max(4, ⌈√|Q|⌉) primes.
+
+The network benchmarks (`benchmarks/dnn_tensor`) give their own parameters; only the ResNets bootstrap among them (LeNet and AlexNet have enough levels).
+
+| Changed since the first unified version (`0eb699dd`) | Now |
+|---|---|
+| Lattigo depth | also counts the program's rescales (`015d20ae`) |
+| HEonGPU parameters | the same selector as Lattigo (were hard-coded at N = 2^14, 8 primes) |
+| HEonGPU depth | every product of a ciphertext (`7f419c21`) |
+| HEonGPU bootstrapping | `regular_bootstrapping` with Lattigo's default layout (`9f0f9d23`) |
+| ResNet P primes | 60 bits (HEonGPU's limit; 1,756 ≤ 1,761 bits at 2^16) |
+| full_dnn, cryptonets first prime | 40 bits (outputs overflowed 33 bits) |
+| small networks | secure N (2^13, 2^14), primes ≥ 30 bits |
+
+Without bootstrapping the rule leaves one spare level (the audit measured about 1.4 unused levels per program); it is the rule's stated margin and costs one prime.
+
+## 2. Bootstrap placement
+
+Bootstraps are placed in `CKKSScaleManager::insert_bootstrap_operations`, after the rescales, by the placement `CKKSParams::bootstrap_placement` names (`--bootstrap-placement lazy|orion` in `dnn_tensor_benchmarks_runner_bin`). A third, the optimum for a fixed operation order, is a prototype in Python.
+
+| Placement | Where | Decides on | Objective | Applies to |
+|---|---|---|---|---|
+| lazy (default) | `src/fheco/ckks/level_dag.cpp` | ciphertext terms | none: bootstrap when forced | every program |
+| Orion | `src/fheco/ckks/orion_placement.cpp` | layers | Orion's modelled latency | networks built with the DSL, no rewrites |
+| optimal | `RL/fhe_rl/bootstrap_dp.py` | ciphertext terms | number of bootstraps, exact | every program |
+
+### 2.1 Lazy
+
+The program is simulated in topological order. An operation runs at the lowest level of its cipher operands and consumes its local depth (`LevelDAG::estimate_term_depth`, the levels the generator spends). When a level-consuming operation would leave its result below 0, or at level 0 while more level-consuming operations follow (on Lattigo a product must leave a level; a rescale, a mod_switch, and every HEonGPU product may reach 0), every operand too low is bootstrapped and is back at `l_eff`. The bootstrap goes on the ciphertext a rotation or negation came from, so one bootstrap serves all of a matmul's baby steps, and never on a ciphertext above scale Δ (Lattigo refuses it). After a bootstrap the levels of the terms already placed are recomputed, since the IR replaces every use of the bootstrapped term.
+
+On a chain where a bootstrap restores the top level at a fixed cost, lazy places the fewest bootstraps (the greedy rule of the refuelling problem). It ignores the cost of operations and can bootstrap twice at a join.
+
+Until `930132f1` the same file also built a per-term level digraph and a shortest path ("Orion-style"), which the placement ignored; that dead code is removed and lazy's bootstraps are unchanged.
+
+### 2.2 Orion's placement
+
+Orion (ASPLOS 2025, arXiv 2311.03470, Section 5; reference code `orion/core/level_dag.py`, `auto_bootstrap.py`, `network_dag.py`) assigns one level to every layer by a shortest path through a level digraph.
+
+**Layers.** The DSL's layer functions open a layer while they insert their terms (`ir::Func::begin_layer`, `LayerScope` in `src/fheco/dsl/tensor.hpp`): `matmul` (dense, convolution, pooling) is a linear layer, `poly_activate` an activation, tensor `+`/`−` an add (Orion's `call_function`, the residual join). A DSL tensor is one ciphertext, so every layer reads and returns one ciphertext, as Orion's layer graph assumes. A term inserted later (a rescale) belongs to the layer of the product it completes; any other to its readers' layer.
+
+**Digraph.** Layer X consumes d_X levels (the most any path of its terms consumes), runs at an input level l ∈ [d_X, l_eff] and leaves l − d_X. An edge from a producer at l to a consumer at l' costs 0 if l' ≤ l − d (free drop), t_boot if l' > l − d and the producer can be bootstrapped with l − d ≥ 1, and ∞ otherwise. An add layer is never bootstrapped and keeps a level for its reader. Orion's published cost constants are used unchanged: a linear layer at level l costs 0.001 · (its diagonals) · l, others 0; t_boot = 3.41 · e^(0.18 · l_eff) + 4.81.
+
+**Residual blocks.** Orion inserts a fork after a layer read by several layers (one bootstrap serves all readers) and collapses each fork-join region, innermost first, into an edge whose cost for each (fork level, join level) is the sum of its branches' shortest paths. Here each layer is split into an input node and an output node (Orion's fork, for every layer), and the graph is collapsed by series and parallel reductions on (l_eff + 1)² cost matrices: parallel = sum of branches, series = C(i, j) = min_k C1(i, k) + w(k) + C2(k, j). On a series-parallel layer graph (chains, nested residual blocks) this is exactly Orion's shortest path; on any other graph Orion's method is undefined and the placement stops with an error. The placement is then replayed on the program and fails if any operation would fall below level 0.
+
+**Scope:** networks compiled without rewrites (`--optimizer none`); after RL rewrites the layers dissolve.
+
+### 2.3 The optimum for a fixed operation order
+
+The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Network Inference" (IACR ePrint 2026/3190, Section 4), run on CHEHAB's terms.
+
+**Why terms.** On a series-parallel layer graph Orion's shortest path is already exact for its model (the paper finds Orion's count inside every residual block). At term level the optimum can also bootstrap inside a layer, and it applies to rewritten programs, where lazy is otherwise the only placement.
+
+**Method.** Cipher terms are processed in program order; the state is the level of every live ciphertext. After each term the plan may bootstrap it (cost 1, back to l_eff); since a bootstrap replaces every use of its term, doing it later gives the same levels. Each state reached keeps its cheapest plan (the paper's Theorem 1). The rules are the compiler's own (2.1); replaying lazy under them reproduces the compiler's count. Two exact prunings:
+- **Pareto dominance:** a state is dropped when another costs no more and has every live ciphertext at least as high (the rules only require levels to be high enough, so feasibility is monotone);
+- **branch and bound:** a state costing more than the lazy plan is dropped.
+
+**First results.** On the 490 local validation programs (7 s in total): the optimum never exceeds lazy; it needs 1 bootstrap instead of 2 on train/198 and train/199 (one earlier bootstrap serves two product chains); the largest frontier is 11 states, with up to 46 live ciphertexts. On AlexNet (179,216 terms, 259 live ciphertexts, no bootstrap needed) it solves in 18 s.
+
+## 3. Comparison
+
+`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` then gives the optimum on the lazy exports.
+
+| Network | lazy | Orion | optimal |
+|---|---|---|---|
+| lenet, alexnet | 0 (no bootstrapping) | 0 | 0 |
+| ResNets | pending (job 19928690) | pending | pending |
+
+Planned measures: bootstrap count, Orion's modelled latency, run time on both libraries, peak memory, output error. Then the joint placement of bootstraps and rescales, the research direction where a novel method is sought.
+
+## 4. Audit of every program's levels
+
+`scripts/audit_programs.py` (`scripts/audit_programs.sbatch`) compiles programs on both backends and replays their levels by the backend's rules without running them. It reports underflow (a level below 0), redundant bootstraps (input still at the top), wasted levels at a bootstrap's input, spare levels at the end, a Lattigo scale reaching Δ³, a bootstrap above Δ (`boot_scale`), and compile failures. Sets: the measured programs, the networks, the 69 benchmarks + 20 rewrites each, 200 training programs + 20 rewrites each (about 12,300 programs).
+
+**Result (`02a7379d`, job 19908718):** no underflow, compile error or bootstrap above Δ on either backend. Networks: HEonGPU 66 bootstraps, 0 redundant, 0 wasted levels; Lattigo 60 bootstraps, 0 redundant, 28 wasted levels (a Lattigo product cannot reach level 0: an efficiency cost, not an error). Two Lattigo training programs (train/58, train/59) reach Δ³ before a rescale; Lattigo's `Rescale` divides by one prime, so levels and memory are right and the program is correct while its values stay below Q_l / Δ².
+
+## 5. Issues and fixes
+
+Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section 11).
+
+| # | Issue | Found by | Fix | Commit |
+|---|---|---|---|---|
+| — | the placement ignored the program's rescales: ResNet20 got 2 bootstraps instead of 5 | the previous estimator's work | rescales count in the depth and the placement | `015d20ae` |
+| 33 | ResNet34 on HEonGPU aborted ("Ciphertext modulus can not be rescaled!"): a level was charged for cipher × cipher products only, but the HEonGPU generator rescales every `multiply_plain` | `scripts/check_heongpu_levels.py` (replays HEonGPU levels without a GPU) | `CKKSParams::plain_mul_consumes_level` on the HEonGPU path | `9e90af6c` |
+| 34 | `matmul`'s final rescale was charged on top of its products: 3 of every 10 levels unused | the checker's bootstrap input depths | under the flag a rescale costs nothing and a product may reach 0 | `cadba67c` |
+| 35 | 27 of ResNet20's 33 bootstraps took a ciphertext at the top level: after bootstrapping a rotation's operand, the stale levels of its other rotations were bootstrapped again | the checker's history | levels recomputed after each bootstrap; the rotation's source bootstrapped instead. ResNet20 19 → 6, ResNet34 error → 11 | `acad95fc` |
+| 36 | only one of two too-low operands was bootstrapped | the audit | every too-low operand (a loop) | `7f419c21` |
+| 37 | the last level-consuming operation could go below 0 | the audit | a bootstrap also when the output would go below 0 | `7f419c21` |
+| 38 | the HEonGPU depth counted cipher × cipher products only | review | every product of a ciphertext | `7f419c21` |
+| 39 | items 35–37 applied to HEonGPU only | review | both backends | `7f419c21` |
+| 40 | ResNet34 on Lattigo: "cannot BootstrapMany: initial Q/Scale" — a sum of plaintext products at scale Δ² was bootstrapped | the Lattigo remeasurement | scales tracked; a ciphertext above Δ is never bootstrapped; the audit checks it | `02a7379d` |
+| 41 | the "Orion-style" level digraph was computed and ignored; its operands' levels could disagree at a join | reading the code | removed; Orion implemented on the layer graph (2.2) | `930132f1` |
+
+## 6. Open
+
+1. The ResNet comparison of lazy, Orion and the optimum (section 3), then the optimum ported into the compiler if it beats both.
+2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap needs the bootstrapper to accept such an input.
+3. The joint placement of bootstraps and rescales.
+4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
