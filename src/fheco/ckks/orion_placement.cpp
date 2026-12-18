@@ -59,6 +59,12 @@ OrionPlacement::Result OrionPlacement::solve()
   // its operand's layer; any other term (a rotation the key reduction split) runs for its readers,
   // so it belongs to theirs, which must then be one layer.
   std::unordered_map<std::size_t, int> layer;
+  // A reader outside the topological order is one no output depends on: the order only reaches the
+  // outputs' ancestors, while a term's parents still list such dead readers.
+  auto reader_layer = [&layer](const ir::Term *parent) {
+    auto it = layer.find(parent->id());
+    return it == layer.end() ? DEAD : it->second;
+  };
   for (auto *term : cipher_terms)
   {
     if (term->is_leaf())
@@ -82,7 +88,7 @@ OrionPlacement::Result OrionPlacement::solve()
     std::set<int> readers;
     for (auto *parent : term->parents())
       if (parent->type() == ir::Term::Type::cipher)
-        readers.insert(layer.at(parent->id()));
+        readers.insert(reader_layer(parent));
     readers.erase(DEAD);
     if (readers.empty() && !flow.is_output(term))
       layer[term->id()] = DEAD;
@@ -135,8 +141,8 @@ OrionPlacement::Result OrionPlacement::solve()
 
     bool read_outside = flow.is_output(term);
     for (auto *parent : term->parents())
-      if (parent->type() == ir::Term::Type::cipher && layer.at(parent->id()) != x &&
-          layer.at(parent->id()) != DEAD)
+      if (parent->type() == ir::Term::Type::cipher && reader_layer(parent) != x &&
+          reader_layer(parent) != DEAD)
         read_outside = true;
     if (read_outside)
     {
