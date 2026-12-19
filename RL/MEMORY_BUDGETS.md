@@ -127,7 +127,23 @@ Whether a budget can be met depends on the program and r together. Feasible Acto
 - **Synthetic check:** a program P that meets every budget and Q that cannot go below M₀; after 3,000 dual steps λ(P, r) = 0 at every r; λ(Q, r) = 20 at r ≤ 0.95 and 0 at r ≥ 0.99. A 1.5M-step run takes about 3,500 dual steps.
 - **Logs:** `lambda_r*` (mean λ of the last 512 episodes nearest each r), `lambda_at_cap` (estimates the share of infeasible budgets), `dual_updates`.
 
-**Status:** B (19927755) and C (19927756) are being retrained with this multiplier; A (19902024) stays the baseline, and the three are compared with `scripts/compare_budget_multipliers.sbatch`.
+### 8.5 Result of the retrained B and C
+
+B (19927755) and C (19927756) retrained with this multiplier, A (19902024) unchanged; 69 benchmarks, one training run each (job 19938294, `eval/budget_grid_19902024_19927755_19927756.csv`). *Within*: programs that meet a reachable budget. *Cost*: median (mean) C_exec over the fastest unconstrained result of the three policies.
+
+| r | reachable | within A / B / C | largest violation of a reachable budget, A / B / C | cost A | cost B | cost C |
+|---|---|---|---|---|---|---|
+| 0.75 | 11 | 4 / 2 / 2 | 1756 / 33 / 33% | 1.00 (1.4) | 5.04 (20.9) | 2.78 (11.9) |
+| 0.85 | 19 | 8 / 6 / 4 | 1719 / 18 / 18% | 1.00 (1.4) | 2.50 (9.3) | 2.07 (7.7) |
+| 0.95 | 31 | 15 / 14 / 12 | 2418 / 12 / 19% | 1.00 (1.3) | 1.61 (3.7) | 1.53 (16.5) |
+| 1.05 | 69 | 38 / 52 / 57 | 2813 / 16 / 15% | 1.04 (3.7) | 1.37 (2.8) | 1.34 (18.6) |
+| 1.15 | 69 | 59 / 66 / 67 | 2560 / 6 / 5% | 1.07 (4.0) | 1.31 (2.7) | 1.51 (20.6) |
+| unconstrained | | | | 1.00 (1.4) | 1.00 (1.4) | 1.28 (14.2) |
+
+- **The policies now respond to the budget:** the result ignores r on 0 programs for B and 6 for C (1 and 23 before), and the largest violation of a reachable budget falls from 2797% (B) and 3047% (C) to 33%.
+- **C gained most at loose budgets** (35 → 57 programs at r = 1.05, 53 → 67 at 1.15); B was already there (51 → 52, 65 → 66).
+- **B is the better baseline:** it meets about as many budgets as C and keeps its speed when unconstrained, where C has programs hundreds of times slower.
+- **Neither reduces memory below the start.** For r < 1 the median violation is 33.3, 17.6 and 5.3%, which is exactly 1/r − 1: the median program over its budget ends at M₀. They learned not to grow, not to shrink, so they meet fewer budgets below the start than A, although a rewrite that meets them exists.
 
 ## 9. Files and commands
 
@@ -152,7 +168,7 @@ The noise constraint keeps its absolute budgets and one-hot, so trained noise mo
 
 ## 10. Open
 
-1. The multiplier: from the comparison of the retrained B and C with A.
+1. Budgets below the start (8.5): why B and C end at M₀ when a smaller program is reachable.
 2. The evaluation grid of r and the device memories (section 3).
 3. The payoff table on HEonGPU.
 4. How often rewrites are undone (`estimate_failures` in the training logs).
