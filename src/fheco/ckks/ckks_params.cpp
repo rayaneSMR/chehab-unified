@@ -142,8 +142,8 @@ CKKSParams CKKSParamSelector::default_params(int mult_depth)
   params.log_p = {45, 45};
   
   // Bootstrap primes (used if bootstrapping is enabled)
-  // Based on Lattigo's default bootstrap parameters
-  params.log_p_boot = {61, 61, 61, 61}; // 4 primes of 61 bits each
+  // 60 bits: the largest prime HEonGPU accepts
+  params.log_p_boot = {60, 60, 60, 60};
   params.enable_bootstrap = false; // Disabled by default
   
   // Choose log_n based on depth
@@ -181,13 +181,13 @@ CKKSParams CKKSParamSelector::default_params_with_bootstrap(int mult_depth)
   // Special primes for key-switching
   params.log_p = {45, 45};
   
-  // Bootstrap primes - Orion uses 61-bit primes
+  // Bootstrap primes: 60 bits, the largest HEonGPU accepts (Lattigo's default is 61)
   // Number of primes: max(1, ceil(sqrt(#Qi))) typically 4-8
   int num_boot_primes = std::max(4, static_cast<int>(std::ceil(std::sqrt(params.log_q.size()))));
   params.log_p_boot.clear();
   for (int i = 0; i < num_boot_primes; ++i)
   {
-    params.log_p_boot.push_back(61);
+    params.log_p_boot.push_back(60);
   }
   
   // Orion-compatible bootstrap parameters
