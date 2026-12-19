@@ -78,21 +78,29 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 `RL/fhe_rl/joint_dp.py`, not in the compiler yet. The placements above take the rescales as fixed and count bootstraps; this one also chooses where to rescale and minimises the latency of the whole program, for a fixed operation order.
 
-**Method.** The program is processed backwards. The state holds, for each term already read, the lowest level its readers need it at, at scale Δ and at scale Δ². Dropping a level is free and no operation is cheaper at a higher level, so each term runs at exactly the level its readers need: levels are not a decision. Two are left per term: the scale it is computed at (one rescale then serves all its readers at scale Δ) and whether it is bootstrapped. A state is dropped when another costs no more and needs no more; needing a term at scale Δ and level a counts as no more than needing it at Δ² and level a + 1 or above, plus one rescale. A beam limits the states; the least bound among the dropped ones is a lower bound on every plan, so the result states how far from the optimum it can be.
+**Method.** The program is processed backwards. The state holds, for each term already read, the lowest level its readers need it at, at scale Δ and at scale Δ². Dropping a level is free and no operation is cheaper at a higher level, so each term runs at exactly the level its readers need: levels are not a decision. Two are left per term: the scale it is computed at (one rescale then serves all its readers at scale Δ) and whether it is bootstrapped. A state is dropped when another costs no more and needs no more; needing a term at scale Δ and level a counts as no more than needing it at Δ² and level a + 1 or above, plus one rescale. A beam limits the states.
+
+**Bound.** Each reader of a term pays a share of it, the shares summing to 1, and may have it computed for itself alone, at the level and scale it needs. The least cost of a term under this relaxation is computed exactly by one forward pass over the program, for every need (a level at Δ, a level at Δ²). It never exceeds the true cost, since the one version that serves all the readers costs at least each reader's share of the version that reader needs, and it never decreases along a plan. It orders the beam, discards states that cannot beat the best known plan, and the least bound among the dropped states is a lower bound on every plan: the result states how far from the optimum it can be.
+
+**Shared rotations.** The generator decomposes a source once for all its rotations. Each of its k rotations is charged its own part and 1/k of the decomposition, which is exact when they run at one level and in a row.
 
 **Costs.** `benchmarks/memory_costs/oplatency` measures each Lattigo operation at each level for a network's parameters (job 19938238, ResNet20, Xeon E5-2680 v4): a bootstrap takes 36 s at any input level, a rotation 28 ms at level 0 and 203 ms at level 10, a rescale 7 to 38 ms.
 
 **Check.** `tests/test_joint_dp.py`: without a beam it equals an exhaustive forward search on 1,410 feasible random programs.
 
-**ResNet20 (ReLU), sum of the measured latencies, not a run:**
+**Results:** sums of the measured latencies, not runs (ReLU; the three networks have the same parameters, hence one latency table; beam 16).
 
-| Placement | bootstraps | rescales | total | with shared rotation decompositions |
-|---|---|---|---|---|
-| lazy | 5 | 42 | 344.4 s | 324.7 s |
-| optimal (2.3) | 4 | 42 | 341.1 s | 318.7 s |
-| joint | 4 | 834 | **296.6 s** | **280.6 s** |
+| Network | lazy | Orion | optimal (2.3) | joint | lower bound | search |
+|---|---|---|---|---|---|---|
+| ResNet20 | 324.7 s | 327.5 s | 318.7 s | **264.9 s** | 262.7 s | 7 s |
+| ResNet34 | 594.3 s | 570.4 s | 528.5 s | **463.8 s** | 461.8 s | 12 s |
+| ResNet50 | 994.8 s | 888.3 s | 1108.2 s | **789.2 s** | 658.2 s | 22 s |
+| bootstraps | 5 / 10 / 15 | 4 / 8 / 15 | 4 / 7 / 15 | 4 / 7 / 15 | | |
+| rescales | 42 / 71 / 104 | 42 / 71 / 104 | 42 / 71 / 104 | 195 / 307 / 357 | | |
 
-Saving a bootstrap alone gains little, because the rest of the program then runs at higher levels; the joint placement saves the same bootstrap and keeps the levels low. It is not proved optimal (beam 64, 329 s of search; lower bound 201.5 s), and the search does not yet count the rotations that share a decomposition: the last column only recosts its plan.
+- The joint plan is 17, 12 and 11% below the best of the three others, with the fewest bootstraps.
+- Counting bootstraps alone is not enough: on ResNet50 the three others place 15 each and differ by 25% in time, because the levels the rest of the program runs at differ.
+- It is within 0.8% of the optimum on ResNet20 and 0.4% on ResNet34; on ResNet50 the bound leaves up to 17%.
 
 ## 3. Comparison
 
@@ -139,5 +147,5 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap needs the bootstrapper to accept such an input.
-3. The joint placement (2.4): a tighter bound, shared rotation decompositions in its cost, a faster search, ResNet34 and ResNet50, then the compiler, which must accept rescales it did not place itself.
+3. The joint placement (2.4): port it into the compiler, which must accept rescales it did not place itself, and time real runs; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.

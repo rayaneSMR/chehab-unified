@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "RL"))
 
-from fhe_rl.joint_dp import KINDS, PRODUCTS, Trace, check, solve
+from fhe_rl.joint_dp import KINDS, PRODUCTS, CostToGo, Trace, check, solve, term_costs
 
 
 def random_program(rng):
@@ -76,7 +76,7 @@ def exhaustive(tr, cost):
 
 def test_joint_placement_is_optimal():
     rng = random.Random(0)
-    feasible = bootstrapped = deferred = narrow = 0
+    feasible = bootstrapped = deferred = narrow = tight = 0
     for case in range(1500):
         tr = random_program(rng)
         cost = random_cost(rng, tr.levels)
@@ -87,6 +87,10 @@ def test_joint_placement_is_optimal():
             continue
         feasible += 1
         assert plan is not None and plan.proved and plan.cost == best, (case, plan, best)
+        # The cost-to-go never exceeds the true cost.
+        root = CostToGo(tr, cost, term_costs(tr, cost)).root(tr)
+        assert root <= best * (1 + 1e-9), (case, root, best)
+        tight += root >= best * (1 - 1e-9)
         assert check(tr, plan, cost) == best, case
         bootstrapped += bool(plan.bootstraps)
         deferred += any(tr.kind[t] not in PRODUCTS for t in plan.rescales)
@@ -95,10 +99,11 @@ def test_joint_placement_is_optimal():
         # A beam of one state: never below the optimum, never a false lower bound.
         one = solve(tr, cost, beam=1)
         if one is not None:
-            assert one.lower <= best <= one.cost == check(tr, one, cost), case
+            assert one.lower <= best * (1 + 1e-9) and best <= one.cost == check(tr, one, cost), case
             narrow += one.cost > best
     # The cases exercise what they are meant to.
-    print(f"feasible {feasible}, bootstrapped {bootstrapped}, deferred rescale {deferred}, beam of 1 missed {narrow}")
+    print(f"feasible {feasible}, bootstrapped {bootstrapped}, deferred rescale {deferred}, beam of 1 missed {narrow}, "
+          f"cost-to-go exact {tight}")
     assert feasible > 700 and bootstrapped > 100 and deferred > 100
 
 

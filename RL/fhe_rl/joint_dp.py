@@ -7,10 +7,12 @@ readers need and levels are not a decision. What is left to decide, per term, is
 computed at (one rescale then serves all its degree-1 readers) and whether it is bootstrapped.
 
 A state dominates another when it costs no more and needs no more; needing a term at degree 1 and level
-a is also no more than needing it at degree 2 and level a + 1 or above, at the price of one rescale. A
-state's bound is its cost, the least work of the terms left, and the bootstraps that the worst single
-path from the inputs requires. States beyond the beam are dropped and the least bound among them is
-kept: the plan is optimal when it costs no more than that.
+a is also no more than needing it at degree 2 and level a + 1 or above, at the price of one rescale.
+
+A state's bound is its cost plus the cost-to-go of what it needs (CostToGo): the least cost of computing
+a term when each of its readers pays a share of it and may have it computed for itself alone. The bound
+never overestimates and never decreases along a plan. States beyond the beam are dropped and the least
+bound among them is kept: the plan is optimal when it costs no more than that.
 
     python -m fhe_rl.joint_dp <export.json> ... [--latency latency.tsv]
 
@@ -21,7 +23,10 @@ from __future__ import annotations
 import argparse
 import math
 import time
+from collections import Counter
 from dataclasses import dataclass
+
+import numpy as np
 
 from .bootstrap_dp import Program, depth, feasible, lazy, load, optimal
 
@@ -68,6 +73,9 @@ class Table:
                 costs.append(highest)
             self.by_level[k] = costs
         self.bootstrap = max(rows["bootstrap"].values())
+        # Rotations of one source share its decomposition (the generator's hoisting).
+        self.hoisted = {k: [rows[k].get(level, 0.0) for level in range(levels + 1)]
+                        for k in ("rotate_hoisted", "decompose")}
 
 
 @dataclass
@@ -111,6 +119,25 @@ def kind_of(prog: Program, i: int) -> str:
     raise ValueError(f"operation {op} has no rule")
 
 
+def term_costs(tr: Trace, cost) -> dict[int, list[float]]:
+    """Cost of each term at each level. Each of the k > 1 rotations of a source pays 1/k of its one
+    decomposition, which is exact when they run at one level and in a row."""
+    hoisted = getattr(cost, "hoisted", None)
+    rotations = Counter(tr.operands[t][0] for t in tr.order if tr.kind[t] == "rotate")
+    costs = {}
+    for t in tr.order:
+        kind = tr.kind[t]
+        if kind == "input":
+            costs[t] = [0.0] * (tr.levels + 1)
+        elif kind == "rotate" and hoisted and rotations[tr.operands[t][0]] > 1:
+            k = rotations[tr.operands[t][0]]
+            each = [h + d / k for h, d in zip(hoisted["rotate_hoisted"], hoisted["decompose"])]
+            costs[t] = [max(each[:level + 1]) for level in range(tr.levels + 1)]
+        else:
+            costs[t] = cost.by_level[kind]
+    return costs
+
+
 def choices(kind: str, a: int, b: int, levels: int, floor: int):
     """The ways to serve readers needing degree 1 at level a and degree 2 at level b (NONE: no such
     reader): (bootstrapped, level of the rescale or NONE, degree, level the term runs at)."""
@@ -132,42 +159,66 @@ def operand_degree(kind: str, degree: int) -> int:
     return 1 if kind in PRODUCTS else degree
 
 
-def dominates(cost_a, a, cost_b, b, rescale) -> bool:
-    if cost_a > cost_b:
-        return False
-    for p, r in zip(a, b):
-        if p is r or p == r:
-            continue
-        (x, y), (u, v) = p, r
-        if y > v:
-            return False
-        if x > u:
-            if x + 1 > v:
-                return False
-            cost_a += rescale[x + 1]
-            if cost_a > cost_b:
-                return False
-    return True
+FAR = 1e30  # cost of what cannot be done
 
 
-def path_bootstraps(tr: Trace):
-    """H[term][degree][level]: the fewest bootstraps on the worst single path from the inputs to the
-    term, when it is needed at that degree and level."""
-    H: dict[int, list] = {}
-    for t in tr.order:
-        kind, rows = tr.kind[t], [None]
-        for degree in (1, 2):
-            row = []
-            for level in range(tr.levels + 1):
-                a, b = (level, NONE) if degree == 1 else (NONE, level)
-                best = math.inf
-                for boot, _, d, at in choices(kind, a, b, tr.levels, tr.floor):
-                    od = operand_degree(kind, d)
-                    best = min(best, boot + max((H[o][od][at] for o in tr.operands[t]), default=0))
-                row.append(best)
-            rows.append(row + [0])  # index NONE
-        H[t] = rows
-    return H
+class CostToGo:
+    """V[t][a, b]: least cost of computing term t, needed at degree 1 and level a - 1 and at degree 2 and
+    level b - 1 (0: not needed), when each edge to an operand o carries a share w of o's own V, the
+    shares of o's readers summing to 1.
+
+    It never exceeds the true cost: V does not decrease with a need, so the one version of o that serves
+    all its readers costs at least each reader's share of the version that reader needs."""
+
+    def __init__(self, tr: Trace, cost, costs, share=None):
+        n = tr.levels + 2
+        self.n = n
+        live = set(tr.outputs)
+        for t in reversed(tr.order):
+            if t in live:
+                live.update(tr.operands[t])
+        self.order = [t for t in tr.order if t in live]
+        if share is None:
+            readers = Counter(o for t in self.order for o in tr.operands[t])
+            readers.update(tr.outputs)
+            share = {(t, o): 1 / readers[o] for t in self.order for o in tr.operands[t]}
+            share.update({(None, o): 1 / readers[o] for o in tr.outputs})
+        self.share = share
+        rescale = np.array([FAR] + [float(x) for x in cost.by_level["rescale"][1:]] + [FAR])  # by level
+        a, b = np.arange(n)[:, None] - 1, np.arange(n)[None, :] - 1
+        run = np.minimum(np.maximum(a + 1, b), n - 1)  # n - 1: above the top level
+        both = np.where((a >= 0) & (b >= 0), rescale[np.minimum(a + 1, n - 1)], 0.0)
+        self.V = {}
+        for t in self.order:
+            kind = tr.kind[t]
+            if kind == "input":
+                V = np.full((n, n), FAR)
+                V[:, 0] = 0.0
+                self.V[t] = V
+                continue
+            own = np.asarray(costs[t], float)
+            one, two = np.full(n, FAR), np.full(n, FAR)  # cost of running at degree 1 and 2, by level
+            two[:-1] = own
+            if kind not in PRODUCTS:
+                one[:-1] = own
+            for o in tr.operands[t]:
+                w, U = share[t, o], self.V[o]
+                if kind in PRODUCTS:
+                    two[:-1] += w * U[1:, 0]
+                else:
+                    one[:-1] += w * U[1:, 0]
+                    two[:-1] += w * U[0, 1:]
+            V = both + two[run]  # computed at degree 2, rescaled when needed at degree 1 as well
+            alone = rescale + two
+            alone[:-1] = np.minimum(alone[1:], one[:-1])  # index: level needed at degree 1
+            V[1:, 0] = alone[:-1]
+            V[0, 1:] = two[:-1]
+            V[0, 0] = 0.0
+            V[1:, :] = np.minimum(V[1:, :], cost.bootstrap + V[tr.floor + 1, :])
+            self.V[t] = np.minimum(V, FAR)
+
+    def root(self, tr: Trace) -> float:
+        return sum(self.share[None, o] * self.V[o][1, 0] for o in tr.outputs)
 
 
 @dataclass
@@ -186,87 +237,122 @@ class Plan:
         return self.cost <= self.lower * (1 + 1e-9)
 
 
-def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 64, H=None) -> Plan | None:
-    """The cheapest plan found costing at most `bound`; None when the beam lost them all."""
+def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 16, go: CostToGo | None = None,
+          costs=None) -> Plan | None:
+    """The cheapest plan found costing at most `bound`; None when the beam lost them all.
+
+    A need (degree-1 level a, degree-2 level b) is coded a + 1 + (b + 1) n, 0 when there is none; a state
+    is the byte string of the needs of the live terms, each term in its own slot."""
     start = time.time()
-    H = H or path_bootstraps(tr)
-    by_level, boot_cost = cost.by_level, cost.bootstrap
-    rescale = by_level["rescale"]
-    n = len(tr.order)
-    rest = [0.0] * (n + 1)  # least work of the terms before position p
-    for p, t in enumerate(tr.order):
-        kind = tr.kind[t]
-        rest[p + 1] = rest[p] + (0 if kind == "input" else by_level[kind][1 if kind in PRODUCTS else 0])
-    limit = bound * (1 + 1e-9)
+    costs = costs or term_costs(tr, cost)
+    go = go or CostToGo(tr, cost, costs)
+    n, order, share = go.n, go.order, go.share
+    rescale, boot_cost = cost.by_level["rescale"], cost.bootstrap
+    value = {t: [float(go.V[t][c % n, c // n]) for c in range(n * n)] for t in order}
+    merge = [bytes(max(x % n, y % n) + max(x // n, y // n) * n for x in range(n * n)) for y in range(n * n)]
+    # extra[p][r]: what it costs a state needing p to be no worse than one needing r, None if it is worse.
+    extra = [[None] * (n * n) for _ in range(n * n)]
+    for p in range(n * n):
+        for r in range(n * n):
+            (x, y), (u, v) = (p % n - 1, p // n - 1), (r % n - 1, r // n - 1)
+            if y <= v and x <= u:
+                extra[p][r] = 0.0
+            elif y <= v and x + 1 <= v:
+                extra[p][r] = rescale[x + 1]
+    limit = bound * (1 + 1e-9) if bound < FAR else FAR
 
-    live: list[int] = sorted(tr.outputs)
-    states = [(0.0, tuple((0, NONE) for _ in live))]
+    slot = {}  # term -> position in the state
+    paid = {}  # term -> share of its cost-to-go already counted
+    alive, peak = set(tr.outputs), len(tr.outputs)  # how many slots are needed
+    for t in reversed(order):
+        alive.discard(t)
+        alive.update(tr.operands[t])
+        peak = max(peak, len(alive) + 1)
+    free = list(range(peak))[::-1]
+    root = bytearray(peak)
+    for o in sorted(tr.outputs):
+        slot[o] = free.pop()
+        paid[o] = share[None, o]
+        root[slot[o]] = 1
+    states = [(go.root(tr), 0.0, bytes(root))]  # bound, cost, needs
     steps, lower, widest = [], math.inf, 1
-    for p in range(n - 1, -1, -1):
-        t = tr.order[p]
-        if t not in live:
-            steps.append(None)  # nothing reads it
-            continue
-        kind, at_t = tr.kind[t], live.index(t)
-        live = live[:at_t] + live[at_t + 1:]
-        merged = [(live.index(o), o) for o in tr.operands[t] if o in live]
-        new = [o for o in tr.operands[t] if o not in live]
-        live = live + new
-        tables = [H[o] for o in live]
-        best: dict[tuple, tuple] = {}
-        for parent, (spent, state) in enumerate(states):
-            a, b = state[at_t]
-            base = state[:at_t] + state[at_t + 1:]
-            for choice in choices(kind, a, b, tr.levels, tr.floor):
-                boot, rescaled, degree, level = choice
-                total = spent
-                if kind != "input":
-                    total += by_level[kind][level]
-                if rescaled != NONE:
-                    total += rescale[rescaled]
-                if boot:
-                    total += boot_cost
-                d1 = operand_degree(kind, degree) == 1
-                need = (level, NONE) if d1 else (NONE, level)
-                child = base
-                if merged:
-                    values = list(base)
-                    for k, _ in merged:
-                        x, y = values[k]
-                        values[k] = (max(x, need[0]), max(y, need[1]))
-                    child = tuple(values)
-                child += (need,) * len(new)
-                old = best.get(child)
-                if old is None or total < old[0]:
-                    best[child] = (total, parent, choice)
-        ranked = []
-        for child, (total, parent, choice) in best.items():
-            paths = max((max(h[1][x], h[2][y]) for h, (x, y) in zip(tables, child)), default=0)
-            f = total + rest[p] + (paths * boot_cost if paths else 0)
-            if f <= limit and f < math.inf:
-                ranked.append((f, total, child, parent, choice))
-        ranked.sort(key=lambda r: (r[1], r[0]))
-        kept = []
-        for r in ranked:
-            if not any(dominates(k[1], k[2], r[1], r[2], rescale) for k in kept):
-                kept.append(r)
-        if len(kept) > beam:
-            kept.sort(key=lambda r: r[0])
-            lower = min(lower, kept[beam][0])
-            kept = kept[:beam]
-        if not kept:
+    if states[0][0] > limit:
+        return None
+    for t in reversed(order):
+        kind, own, at, V = tr.kind[t], costs[t], slot.pop(t), value[t]
+        before = paid.pop(t)  # 1 but for rounding
+        free.append(at)
+        operands = []
+        for o in tr.operands[t]:
+            if o not in slot:
+                slot[o] = free.pop()
+                paid[o] = 0.0
+            operands.append((slot[o], value[o], paid[o], paid[o] + share[t, o]))
+            paid[o] += share[t, o]
+        best: dict[bytes, tuple] = {}
+        options: dict[int, list] = {}
+        for parent, (f, spent, state) in enumerate(states):
+            code = state[at]
+            if code not in options:
+                options[code] = []
+                for choice in choices(kind, code % n - 1, code // n - 1, tr.levels, tr.floor):
+                    boot, rescaled, degree, level = choice
+                    if degree == 2 and level < 1:
+                        continue
+                    price = (own[level] + (rescale[rescaled] if rescaled != NONE else 0.0)
+                             + (boot_cost if boot else 0.0))
+                    need = level + 1 if operand_degree(kind, degree) == 1 else (level + 1) * n
+                    options[code].append((price, need, choice))
+            base = f - before * V[code]
+            for price, need, choice in options[code]:
+                g, child = base + price, bytearray(state)
+                child[at] = 0
+                for where, U, old, new in operands:
+                    have = child[where]
+                    both = merge[need][have]
+                    g += new * U[both] - (old * U[have] if old else 0.0)
+                    child[where] = both
+                if g > limit:
+                    continue
+                total, key = spent + price, bytes(child)
+                known = best.get(key)
+                if known is None or total < known[1]:
+                    best[key] = (g, total, key, parent, choice)
+        ranked = sorted(best.values(), key=lambda r: r[1])
+        if len(ranked) > 1:
+            needs = np.frombuffer(b"".join(r[2] for r in ranked), np.uint8).reshape(len(ranked), peak)
+            varying = np.flatnonzero((needs != needs[0]).any(axis=0))
+            needs = needs[:, varying].tolist()
+            kept = []
+            for k, r in enumerate(ranked):
+                for q in kept:
+                    total = ranked[q][1]
+                    for x, y in zip(needs[q], needs[k]):
+                        if x != y:
+                            e = extra[x][y]
+                            if e is None:
+                                break
+                            total += e
+                            if total > r[1]:
+                                break
+                    else:
+                        break  # q is no worse than k
+                else:
+                    kept.append(k)
+            ranked = [ranked[k] for k in kept]
+        if len(ranked) > beam:
+            ranked.sort(key=lambda r: r[0])
+            lower = min(lower, ranked[beam][0])
+            ranked = ranked[:beam]
+        if not ranked:
             return None
-        widest = max(widest, len(kept))
-        steps.append([(r[3], r[4]) for r in kept])
-        states = [(r[1], r[2]) for r in kept]
+        widest = max(widest, len(ranked))
+        steps.append([(r[3], r[4]) for r in ranked])
+        states = [r[:3] for r in ranked]
 
-    index = min(range(len(states)), key=lambda k: states[k][0])
-    plan = Plan(states[index][0], min(lower, states[index][0]), [], {}, {}, {}, widest, 0.0)
-    for p in range(n):  # the last step is the first term
-        step = steps[n - 1 - p]
-        if step is None:
-            continue
-        t = tr.order[p]
+    index = min(range(len(states)), key=lambda k: states[k][1])
+    plan = Plan(states[index][1], min(lower, states[index][1]), [], {}, {}, {}, widest, 0.0)
+    for t, step in zip(order, reversed(steps)):
         index, (boot, rescaled, degree, level) = step[index]
         plan.level[t], plan.degree[t] = level, degree
         if rescaled != NONE:
@@ -277,9 +363,10 @@ def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 64, H=None) -> P
     return plan
 
 
-def check(tr: Trace, plan: Plan, cost) -> float:
+def check(tr: Trace, plan: Plan, cost, costs=None) -> float:
     """Replay a plan forwards, as a program would run; returns its cost or raises."""
     have: dict[int, dict[int, int]] = {}  # term -> degree -> highest level it is available at
+    costs = costs or term_costs(tr, cost)
     total, boots = 0.0, set(plan.bootstraps)
     for t in tr.order:
         if t not in plan.level:
@@ -293,7 +380,7 @@ def check(tr: Trace, plan: Plan, cost) -> float:
                 raise ValueError(f"term {t} reads {o} at level {level}, degree {operand_degree(kind, degree)}: {have[o]}")
         if level < 0 or (degree == 2 and level < 1) or (kind in PRODUCTS and degree != 2):
             raise ValueError(f"term {t} runs at level {level}, degree {degree}")
-        total += cost.by_level[kind][level]
+        total += costs[t][level]
         have[t] = {degree: level}
         if t in plan.rescales:
             r = plan.rescales[t]
@@ -312,7 +399,7 @@ def check(tr: Trace, plan: Plan, cost) -> float:
     return total
 
 
-def as_compiled(prog: Program, bootstraps, cost) -> tuple[float, int]:
+def as_compiled(prog: Program, bootstraps, cost, costs) -> tuple[float, int]:
     """Cost and rescales of the program as the compiler emits it, with the given bootstraps."""
     level, total, rescales, chosen = {}, 0.0, 0, set(bootstraps)
     for i in prog.order:
@@ -322,7 +409,7 @@ def as_compiled(prog: Program, bootstraps, cost) -> tuple[float, int]:
         else:
             at, d = min(level[o] for o in prog.cipher_operands[i]), depth(prog, i)
             if op not in ("rescale", "relin", "mod_switch"):
-                total += cost.by_level[kind_of(prog, i)][at]
+                total += costs[i][at]
             if d and op != "mod_switch":
                 total += cost.by_level["rescale"][at]
                 rescales += 1
@@ -333,11 +420,13 @@ def as_compiled(prog: Program, bootstraps, cost) -> tuple[float, int]:
     return total, rescales
 
 
-def place(tr: Trace, cost, bound: float = math.inf, beam: int = 64, widest: int = 4096) -> Plan | None:
+def place(tr: Trace, cost, bound: float = math.inf, beam: int = 16, widest: int = 256, costs=None) -> Plan | None:
     """Widen the beam until the plan is proved optimal or the beam reaches `widest`."""
-    H, best, lower = path_bootstraps(tr), None, 0.0
+    costs = costs or term_costs(tr, cost)
+    start, go, best = time.time(), CostToGo(tr, cost, costs), None
+    lower = go.root(tr)
     while beam <= widest:
-        plan = solve(tr, cost, best.cost if best else bound, beam, H)
+        plan = solve(tr, cost, best.cost if best else bound, beam, go, costs)
         if plan is not None:
             lower = max(lower, plan.lower)
             if best is None or plan.cost <= best.cost:
@@ -346,6 +435,8 @@ def place(tr: Trace, cost, bound: float = math.inf, beam: int = 64, widest: int 
             if best.proved:
                 break
         beam *= 4
+    if best:
+        best.seconds = time.time() - start
     return best
 
 
@@ -355,8 +446,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("programs", nargs="+")
     ap.add_argument("--latency", help="TSV of benchmarks/memory_costs/oplatency")
-    ap.add_argument("--beam", type=int, default=64)
-    ap.add_argument("--widest", type=int, default=4096)
+    ap.add_argument("--beam", type=int, default=16)
+    ap.add_argument("--widest", type=int, default=256)
     args = ap.parse_args(argv)
     # work: everything but the bootstraps. total and lower: ms with a latency table, else only their order means something.
     print("program\tplacement\tbootstraps\trescales\twork\ttotal\tlower\tproved\tstates\tsolve_s")
@@ -368,6 +459,8 @@ def main(argv=None):
         cost = (Table(args.latency, prog.l_eff) if args.latency
                 else Work(params["log_n"], len(params["log_p"]), prog.l_eff, len(prog.order)))
 
+        costs = term_costs(tr, cost)
+
         def row(name, total, boots, rescales, *extra):
             print("\t".join(map(str, (path, name, boots, rescales, f"{total - boots * cost.bootstrap:.6g}", f"{total:.6g}") + extra)), flush=True)
 
@@ -377,14 +470,14 @@ def main(argv=None):
         plans = [("lazy", replay)] if ok else []
         plans.append(("optimal", optimal(prog, len(replay) if ok else None).bootstraps))
         for name, boots in plans:
-            total, rescales = as_compiled(prog, boots, cost)
+            total, rescales = as_compiled(prog, boots, cost, costs)
             bound = min(bound, total)
             row(name, total, len(boots), rescales)
-        plan = place(tr, cost, bound, args.beam, args.widest)
+        plan = place(tr, cost, bound, args.beam, args.widest, costs)
         if plan is None:
             print(f"{path}\tjoint\tno plan within the bound and beam", flush=True)
             continue
-        replayed = check(tr, plan, cost)
+        replayed = check(tr, plan, cost, costs)
         if not math.isclose(replayed, plan.cost, rel_tol=1e-9):
             raise SystemExit(f"{path}: the plan costs {replayed} replayed, {plan.cost} by the search")
         row("joint", plan.cost, len(plan.bootstraps), len(plan.rescales), f"{plan.lower:.6g}", plan.proved,
