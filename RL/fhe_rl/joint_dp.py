@@ -358,7 +358,8 @@ def main(argv=None):
     ap.add_argument("--beam", type=int, default=64)
     ap.add_argument("--widest", type=int, default=4096)
     args = ap.parse_args(argv)
-    print("program\tplacement\tbootstraps\trescales\twork\tlower_bootstraps\tlower_work\tproved\tstates\tsolve_s")
+    # work: everything but the bootstraps. total and lower: ms with a latency table, else only their order means something.
+    print("program\tplacement\tbootstraps\trescales\twork\ttotal\tlower\tproved\tstates\tsolve_s")
     for path in args.programs:
         prog = load(path)
         with open(path) as f:
@@ -368,7 +369,7 @@ def main(argv=None):
                 else Work(params["log_n"], len(params["log_p"]), prog.l_eff, len(prog.order)))
 
         def row(name, total, boots, rescales, *extra):
-            print("\t".join(map(str, (path, name, boots, rescales, f"{total - boots * cost.bootstrap:.6g}") + extra)), flush=True)
+            print("\t".join(map(str, (path, name, boots, rescales, f"{total - boots * cost.bootstrap:.6g}", f"{total:.6g}") + extra)), flush=True)
 
         bound = math.inf
         replay = lazy(prog)
@@ -386,9 +387,8 @@ def main(argv=None):
         replayed = check(tr, plan, cost)
         if not math.isclose(replayed, plan.cost, rel_tol=1e-9):
             raise SystemExit(f"{path}: the plan costs {replayed} replayed, {plan.cost} by the search")
-        low = math.floor(plan.lower / cost.bootstrap)
-        row("joint", plan.cost, len(plan.bootstraps), len(plan.rescales), low,
-            f"{plan.lower - low * cost.bootstrap:.6g}", plan.proved, plan.max_states, f"{plan.seconds:.1f}")
+        row("joint", plan.cost, len(plan.bootstraps), len(plan.rescales), f"{plan.lower:.6g}", plan.proved,
+            plan.max_states, f"{plan.seconds:.1f}")
 
 
 if __name__ == "__main__":

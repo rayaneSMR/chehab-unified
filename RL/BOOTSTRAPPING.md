@@ -74,20 +74,40 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 **First results.** On the 490 local validation programs (7 s in total): the optimum never exceeds lazy; it needs 1 bootstrap instead of 2 on train/198 and train/199 (one earlier bootstrap serves two product chains); the largest frontier is 11 states, with up to 46 live ciphertexts. On AlexNet (179,216 terms, 259 live ciphertexts, no bootstrap needed) it solves in 18 s.
 
+### 2.4 The joint placement of bootstraps and rescales (prototype)
+
+`RL/fhe_rl/joint_dp.py`, not in the compiler yet. The placements above take the rescales as fixed and count bootstraps; this one also chooses where to rescale and minimises the latency of the whole program, for a fixed operation order.
+
+**Method.** The program is processed backwards. The state holds, for each term already read, the lowest level its readers need it at, at scale Δ and at scale Δ². Dropping a level is free and no operation is cheaper at a higher level, so each term runs at exactly the level its readers need: levels are not a decision. Two are left per term: the scale it is computed at (one rescale then serves all its readers at scale Δ) and whether it is bootstrapped. A state is dropped when another costs no more and needs no more; needing a term at scale Δ and level a counts as no more than needing it at Δ² and level a + 1 or above, plus one rescale. A beam limits the states; the least bound among the dropped ones is a lower bound on every plan, so the result states how far from the optimum it can be.
+
+**Costs.** `benchmarks/memory_costs/oplatency` measures each Lattigo operation at each level for a network's parameters (job 19938238, ResNet20, Xeon E5-2680 v4): a bootstrap takes 36 s at any input level, a rotation 28 ms at level 0 and 203 ms at level 10, a rescale 7 to 38 ms.
+
+**Check.** `tests/test_joint_dp.py`: without a beam it equals an exhaustive forward search on 1,410 feasible random programs.
+
+**ResNet20 (ReLU), sum of the measured latencies, not a run:**
+
+| Placement | bootstraps | rescales | total | with shared rotation decompositions |
+|---|---|---|---|---|
+| lazy | 5 | 42 | 344.4 s | 324.7 s |
+| optimal (2.3) | 4 | 42 | 341.1 s | 318.7 s |
+| joint | 4 | 834 | **296.6 s** | **280.6 s** |
+
+Saving a bootstrap alone gains little, because the rest of the program then runs at higher levels; the joint placement saves the same bootstrap and keeps the levels low. It is not proved optimal (beam 64, 329 s of search; lower bound 201.5 s), and the search does not yet count the rotations that share a decomposition: the last column only recosts its plan.
+
 ## 3. Comparison
 
-`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports, and the compiler's `optimal` placement (job 19935329) generates programs with the same counts.
+`scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports, and the compiler's `optimal` placement (job 19935329) generates programs with the same counts. Orion's column is job 19937971: 51, 87 and 120 layers, modelled latency 167.433, 302.546 and 475.482.
 
 | Network | lazy | Orion | optimal |
 |---|---|---|---|
 | lenet, alexnet | 0 (no bootstrapping) | 0 | 0 |
 | ResNet20 (ReLU, SiLU) | 5 | **4** | **4** |
 | ResNet34 (ReLU, SiLU) | 10 | 8 | **7** |
-| ResNet50 (ReLU, SiLU) | 15 | 15 (ReLU; SiLU to run) | 15 |
+| ResNet50 (ReLU, SiLU) | 15 | 15 | 15 |
 
 The optimum is exact for the lazy program's operation order (Lattigo levels, l_eff = 10): 25,630 to 73,925 terms, up to 187 live ciphertexts (308 in ResNet50), at most 8 states kept after a step, solved in 1.8 to 7.9 s by the prototype; in the compiler, generating a network with the optimal placement takes as long as with lazy (34, 107 and 146 s). It removes 1 of ResNet20's 5 bootstraps and 3 of ResNet34's 10; ResNet50's 15 are already optimal. Activation (ReLU or SiLU) changes neither count.
 
-Planned measures: bootstrap count, Orion's modelled latency, run time on both libraries, peak memory, output error. Then the joint placement of bootstraps and rescales, the research direction where a novel method is sought.
+Planned measures: bootstrap count, Orion's modelled latency, run time on both libraries, peak memory, output error. The joint placement (2.4) joins the comparison once it is in the compiler.
 
 ## 4. Audit of every program's levels
 
@@ -113,11 +133,11 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 41 | the "Orion-style" level digraph was computed and ignored; its operands' levels could disagree at a join | reading the code | removed; Orion implemented on the layer graph (2.2) | `930132f1` |
 | 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | `d8220803` |
 | 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | `3ac37edd` |
-| 44 | Orion then stopped on ResNet50 ("layer 2 is read through two ciphertexts", a product and a sum): a convolution and its shortcut also share a plaintext product where their diagonals are equal, which fix 43 does not cover | job 19935744 | the rule of 2.2 for shared terms, which replaces fix 43's view | this commit |
+| 44 | Orion then stopped on ResNet50 ("layer 2 is read through two ciphertexts", a product and a sum): a convolution and its shortcut also share a plaintext product where their diagonals are equal, which fix 43 does not cover | job 19935744 | the rule of 2.2 for shared terms, which replaces fix 43's view | `0559e12f` |
 
 ## 6. Open
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap needs the bootstrapper to accept such an input.
-3. The joint placement of bootstraps and rescales.
+3. The joint placement (2.4): a tighter bound, shared rotation decompositions in its cost, a faster search, ResNet34 and ResNet50, then the compiler, which must accept rescales it did not place itself.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
