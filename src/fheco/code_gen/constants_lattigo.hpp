@@ -128,6 +128,22 @@ var _ ringqp.Poly
 // Global bootstrapper (will be initialized in main)
 var bootstrapper *bootstrapping.Evaluator
 
+// bootstrap refreshes ct. Lattigo multiplies its input by the scale it aims at over the input's, cut down to an
+// integer: a scale slightly above the default, as dividing by a prime below it leaves, loses a unit there and
+// the output is garbage without an error. The output is declared at the default scale whatever the input's, so
+// declaring the input at it changes nothing else.
+func bootstrap(ct *rlwe.Ciphertext, params hefloat.Parameters, term int) *rlwe.Ciphertext {
+	if int(math.Round(ct.LogScale())) != params.LogDefaultScale() {
+		panic(fmt.Errorf("bootstrap of term %d: its scale is 2^%.2f, not 2^%d", term, ct.LogScale(), params.LogDefaultScale()))
+	}
+	ct.Scale = params.DefaultScale()
+	out, err := bootstrapper.Bootstrap(ct)
+	if err != nil {
+		panic(fmt.Errorf("bootstrap of term %d failed: %w", term, err))
+	}
+	return out
+}
+
 )"};
 
 // Go main function template for CKKS

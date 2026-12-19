@@ -391,10 +391,10 @@ def save_lattigo_code(demo: str, go_path, prefix: str = ""):
         if m:
             f.write(f"Default scale:     2^{m.group(1)}\n")
 
-        boot_count = len(re.findall(r'bootstrapper\.Bootstrap', code))
+        boot_count = len(re.findall(r' = bootstrap\(', code))
         f.write(f"\nBootstrap ops:     {boot_count}\n")
         if boot_count > 0:
-            f.write(f"  (bootstrapper.Bootstrap calls found in generated code)\n")
+            f.write(f"  (bootstrap calls found in generated code)\n")
 
         rescale_count = len(re.findall(r'\.Rescale\(', code))
         modswitch_count = len(re.findall(r'\.ModSwitch\(|ModSwitchDown', code, re.IGNORECASE))

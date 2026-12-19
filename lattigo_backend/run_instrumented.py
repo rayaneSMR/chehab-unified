@@ -72,7 +72,7 @@ def extract_fhe_func_name(go_source: str) -> str:
     """Extract the FHE computation function name (not main, not getRotationSteps)."""
     funcs = re.findall(r'^func\s+(\w+)\s*\(', go_source, re.MULTILINE)
     for f in funcs:
-        if f not in ('main', 'getRotationSteps'):
+        if f not in ('main', 'getRotationSteps', 'bootstrap'):
             return f
     return 'fhe'
 
@@ -80,7 +80,7 @@ def extract_fhe_func_name(go_source: str) -> str:
 def detect_bootstrap(go_source: str) -> bool:
     """Check if the generated Go file uses bootstrapping."""
     return 'bootstrapping.NewParametersFromLiteral' in go_source or \
-           'bootstrapper.Bootstrap' in go_source
+           ' = bootstrap(' in go_source
 
 
 def extract_params_block(go_source: str) -> str:

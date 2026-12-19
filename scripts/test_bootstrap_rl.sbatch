@@ -206,8 +206,8 @@ while IFS= read -r line; do
 
     echo ""
     echo "  [3/6] Inspecting generated Go code for bootstrap..."
-    if grep -q "bootstrapper.Bootstrap" "generated_fhe.go"; then
-        BOOT_COUNT=$(grep -c "bootstrapper.Bootstrap" "generated_fhe.go")
+    if grep -q " = bootstrap(" "generated_fhe.go"; then
+        BOOT_COUNT=$(grep -c " = bootstrap(" "generated_fhe.go")
         echo "  >>> Found $BOOT_COUNT bootstrap call(s) in generated code <<<"
     else
         echo "  WARNING: No bootstrap calls found!"

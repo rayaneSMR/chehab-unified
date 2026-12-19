@@ -109,8 +109,8 @@ run_bootstrap_benchmark() {
 
     echo ""
     echo "  [2/5] Inspecting generated Go code for bootstrap..."
-    if grep -q "bootstrapper.Bootstrap" "$GO_FILE"; then
-        BOOT_COUNT=$(grep -c "bootstrapper.Bootstrap" "$GO_FILE")
+    if grep -q " = bootstrap(" "$GO_FILE"; then
+        BOOT_COUNT=$(grep -c " = bootstrap(" "$GO_FILE")
         echo "  ✓ Found $BOOT_COUNT bootstrap call(s) in generated code"
     else
         echo "  ✗ WARNING: No bootstrap calls found!"
