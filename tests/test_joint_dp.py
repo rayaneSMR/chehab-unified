@@ -76,7 +76,7 @@ def exhaustive(tr, cost):
 
 def test_joint_placement_is_optimal():
     rng = random.Random(0)
-    feasible = bootstrapped = deferred = narrow = tight = 0
+    feasible = bootstrapped = deferred = narrow = tight = raised = 0
     for case in range(1500):
         tr = random_program(rng)
         cost = random_cost(rng, tr.levels)
@@ -88,7 +88,12 @@ def test_joint_placement_is_optimal():
         feasible += 1
         assert plan is not None and plan.proved and plan.cost == best, (case, plan, best)
         # The cost-to-go never exceeds the true cost.
-        root = CostToGo(tr, cost, term_costs(tr, cost)).root(tr)
+        costs = term_costs(tr, cost)
+        equal = CostToGo(tr, cost, costs)
+        go = equal.ascend(tr, cost, costs, 10)
+        root = go.root(tr)
+        raised += root > equal.root(tr) * (1 + 1e-9)
+        assert solve(tr, cost, beam=10**9, go=go).cost == best, case
         assert root <= best * (1 + 1e-9), (case, root, best)
         tight += root >= best * (1 - 1e-9)
         assert check(tr, plan, cost) == best, case
@@ -103,7 +108,7 @@ def test_joint_placement_is_optimal():
             narrow += one.cost > best
     # The cases exercise what they are meant to.
     print(f"feasible {feasible}, bootstrapped {bootstrapped}, deferred rescale {deferred}, beam of 1 missed {narrow}, "
-          f"cost-to-go exact {tight}")
+          f"cost-to-go exact {tight}, raised by ascent {raised}")
     assert feasible > 700 and bootstrapped > 100 and deferred > 100
 
 

@@ -80,27 +80,33 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 **Method.** The program is processed backwards. The state holds, for each term already read, the lowest level its readers need it at, at scale Δ and at scale Δ². Dropping a level is free and no operation is cheaper at a higher level, so each term runs at exactly the level its readers need: levels are not a decision. Two are left per term: the scale it is computed at (one rescale then serves all its readers at scale Δ) and whether it is bootstrapped. A state is dropped when another costs no more and needs no more; needing a term at scale Δ and level a counts as no more than needing it at Δ² and level a + 1 or above, plus one rescale. A beam limits the states.
 
-**Bound.** Each reader of a term pays a share of it, the shares summing to 1, and may have it computed for itself alone, at the level and scale it needs. The least cost of a term under this relaxation is computed exactly by one forward pass over the program, for every need (a level at Δ, a level at Δ²). It never exceeds the true cost, since the one version that serves all the readers costs at least each reader's share of the version that reader needs, and it never decreases along a plan. It orders the beam, discards states that cannot beat the best known plan, and the least bound among the dropped states is a lower bound on every plan: the result states how far from the optimum it can be.
+**Bound.** Each reader of a term pays a share of it, the shares summing to 1, and may have it computed for itself alone, at the level and scale it needs. The least cost of a term under this relaxation is computed exactly by one forward pass over the program, for every need (a level at Δ, a level at Δ²). It never exceeds the true cost, since the one version that serves all the readers costs at least each reader's share of the version that reader needs, and it never decreases along a plan. It orders the beam, discards states that cannot beat the best known plan, and the least bound among the dropped states is a lower bound on every plan: the result states how far from the optimum it can be. The shares start equal; `--steps N` raises the bound by N subgradient steps on them (exponentiated, so they stay positive and sum to 1).
+
+**Prior work on the bound.** Splitting a cost among the parts that use it to obtain a valid lower bound is known in AI planning as cost partitioning (Katz and Domshlak, 2008; saturated cost partitioning, Seipp, Keller and Helmert, JAIR 2020). What we add is its use for placing bootstraps and rescales together, as the guide of the search and as a certificate on its result. A web search found no such certificate in work on bootstrap placement; the search was not exhaustive, and Orbit (ePrint 2026/213, a joint integer program) was read only through the account ePrint 2026/3190 gives of it.
+
+**Bootstrap inputs** may be at level 0. Lattigo documents a minimum of 1, but brings every input down to level 0 itself when q_0 / Δ is at least its message ratio 2^8 (here 2^15); measured at levels 0, 1 and 3, the error is the same (3e-8).
+
+**Running a plan.** `python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go>` rewrites a generated Lattigo program so that it follows the joint plan: only the operations change. `PLACEMENTS="lazy joint" RUN=1` in `scripts/compare_bootstrap_placement.sbatch` runs it against lazy.
 
 **Shared rotations.** The generator decomposes a source once for all its rotations. Each of its k rotations is charged its own part and 1/k of the decomposition, which is exact when they run at one level and in a row.
 
 **Costs.** `benchmarks/memory_costs/oplatency` measures each Lattigo operation at each level for a network's parameters (job 19938238, ResNet20, Xeon E5-2680 v4): a bootstrap takes 36 s at any input level, a rotation 28 ms at level 0 and 203 ms at level 10, a rescale 7 to 38 ms.
 
-**Check.** `tests/test_joint_dp.py`: without a beam it equals an exhaustive forward search on 1,410 feasible random programs.
+**Check.** `tests/test_joint_dp.py`: without a beam it equals an exhaustive forward search on 1,410 feasible random programs, and the bound never exceeds the optimum. `tests/test_joint_program.py`: on 18 random networks run on real ciphertexts (2 or 3 bootstraps each, insecure small parameters), the joint programs differ from the plaintext result by at most 5.1e-5.
 
-**Results:** sums of the measured latencies, not runs (ReLU; the three networks have the same parameters, hence one latency table; beam 16).
+**Results:** sums of the measured latencies, not runs (ReLU; the three networks have the same parameters, hence one latency table; beam widened to 256).
 
-| Network | lazy | Orion | optimal (2.3) | joint | lower bound | search |
-|---|---|---|---|---|---|---|
-| ResNet20 | 324.7 s | 327.5 s | 318.7 s | **264.9 s** | 262.7 s | 7 s |
-| ResNet34 | 594.3 s | 570.4 s | 528.5 s | **463.8 s** | 461.8 s | 12 s |
-| ResNet50 | 994.8 s | 888.3 s | 1108.2 s | **789.2 s** | 658.2 s | 22 s |
-| bootstraps | 5 / 10 / 15 | 4 / 8 / 15 | 4 / 7 / 15 | 4 / 7 / 15 | | |
-| rescales | 42 / 71 / 104 | 42 / 71 / 104 | 42 / 71 / 104 | 195 / 307 / 357 | | |
+| Network | lazy | Orion | optimal (2.3) | joint | lower bound |
+|---|---|---|---|---|---|
+| ResNet20 | 324.7 s | 327.5 s | 318.7 s | **250.0 s** | 235.7 s |
+| ResNet34 | 594.3 s | 570.4 s | 528.5 s | **433.2 s** | 430.7 s |
+| ResNet50 | 994.8 s | 888.3 s | 1108.2 s | **737.7 s** | 628.3 s (35 steps; 574.7 s without) |
+| bootstraps | 5 / 10 / 15 | 4 / 8 / 15 | 4 / 7 / 15 | 4 / 7 / 15 | |
+| rescales | 42 / 71 / 104 | 42 / 71 / 104 | 42 / 71 / 104 | 156 / 324 / 569 | |
 
-- The joint plan is 17, 12 and 11% below the best of the three others, with the fewest bootstraps.
+- The joint plan is 22, 18 and 17% below the best of the three others, with the fewest bootstraps.
 - Counting bootstraps alone is not enough: on ResNet50 the three others place 15 each and differ by 25% in time, because the levels the rest of the program runs at differ.
-- It is within 0.8% of the optimum on ResNet20 and 0.4% on ResNet34; on ResNet50 the bound leaves up to 17%.
+- It is at most 6.1% above the optimum on ResNet20, 0.6% on ResNet34 and 17.4% on ResNet50.
 
 ## 3. Comparison
 
@@ -142,10 +148,11 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 42 | Orion aborted on every ResNet (`unordered_map::at`): a term's parents still list dead terms, which the topological order (the outputs' ancestors only) never gave a layer | job 19928690 | a reader outside the order is dead, by the rule that already marks terms no output depends on | `d8220803` |
 | 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | `3ac37edd` |
 | 44 | Orion then stopped on ResNet50 ("layer 2 is read through two ciphertexts", a product and a sum): a convolution and its shortcut also share a plaintext product where their diagonals are equal, which fix 43 does not cover | job 19935744 | the rule of 2.2 for shared terms, which replaces fix 43's view | `0559e12f` |
+| 45 | Lattigo's bootstrap returns garbage without an error when its input's scale is slightly above Δ, which holds for every bootstrap of the six ResNet programs checked (ResNet20 with the three placements, ResNet34 lazy and Orion, ResNet50 Orion): rescaling leaves an input scale up to 5e-4 above Δ, and Lattigo cuts the ratio of its target scale to it down to an integer. With an input scale 1e-7 above Δ the error is 5e3, against 1e-7 when it is 1e-7 below | running joint plans on real ciphertexts; the ResNets' scales were simulated with their primes | the generated `bootstrap` helper declares the input at Δ, which costs a relative error equal to the deviation, and stops if the scale is not Δ to the nearest power of two | `3863ff81` |
 
 ## 6. Open
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
-2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap needs the bootstrapper to accept such an input.
+2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4); the lazy, Orion and optimal placements do not use it yet.
 3. The joint placement (2.4): port it into the compiler, which must accept rescales it did not place itself, and time real runs; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.

@@ -14,6 +14,9 @@
 #
 #   sbatch scripts/compare_bootstrap_placement.sbatch
 #   NETWORKS="lenet resnet20_relu" RUN=1 sbatch scripts/compare_bootstrap_placement.sbatch
+#   NETWORKS=resnet20_relu PLACEMENTS="lazy joint" RUN=1 sbatch scripts/compare_bootstrap_placement.sbatch
+#
+# "joint" is the lazy program rewritten by RL/fhe_rl/joint_program.py, with the latency table $LATENCY.
 #
 # Results: RL/fhe_rl/datasets/bootstrap_placement/summary.tsv, one row per network and placement;
 # the generated programs and logs in build/placement_work/<network>/<placement>/.
@@ -42,6 +45,7 @@ command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
 $LOCK cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
 RUNNER="$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin"
 COSTS="$PROJ_ROOT/benchmarks/memory_costs"
+LATENCY=${LATENCY:-"$COSTS/oplatency/latency_resnet20_relu.tsv"}
 
 OUT="$PROJ_ROOT/RL/fhe_rl/datasets/bootstrap_placement"
 mkdir -p "$OUT"
@@ -54,10 +58,17 @@ for net in $NETWORKS; do
     rm -rf "$dir" && mkdir -p "$dir"
     echo "== $net / $placement ($(date +%T))"
     start=$(date +%s)
+    base=$placement; [ "$placement" = joint ] && base=lazy
     set +e
     ( cd "$dir" && "$RUNNER" --benchmark "$net" --optimizer none --backend lattigo \
-        --bootstrap-placement "$placement" --export-program "$dir/$net.json" > generate.log 2>&1 )
+        --bootstrap-placement "$base" --export-program "$dir/$net.json" > generate.log 2>&1 )
     code=$?
+    if [ $code -eq 0 ] && [ "$placement" = joint ]; then
+      go_file=$(ls "$dir"/he/*.go)
+      ( cd "$PROJ_ROOT/RL" && python3 -m fhe_rl.joint_program "$dir/$net.json" "$go_file" "$LATENCY" "$dir/joint.go" ) \
+        >> "$dir/generate.log" 2>&1 && mv "$dir/joint.go" "$go_file"
+      code=$?
+    fi
     set -e
     gen_s=$(( $(date +%s) - start ))
     status=ok; boots=""; layers=""; latency=""; run_s=""; run_exit=""
@@ -65,7 +76,7 @@ for net in $NETWORKS; do
       status="failed($code)"
       tail -n 5 "$dir/generate.log" >&2
     else
-      boots=$(cat "$dir"/he/*.go | grep -c "bootstrapper.Bootstrap(" || true)
+      boots=$(cat "$dir"/he/*.go | grep -c " = bootstrap(" || true)
       line=$(grep -m1 "^Orion placement:" "$dir/generate.log" || true)
       layers=$(echo "$line" | sed -n 's/.*: \([0-9]*\) layers.*/\1/p')
       latency=$(echo "$line" | sed -n 's/.*modelled latency \(.*\)$/\1/p')
@@ -79,7 +90,7 @@ for net in $NETWORKS; do
           run_exit=$?
           set -e
           run_s=$(( $(date +%s) - start ))
-          tail -n 3 "$dir/run.log"
+          grep BENCHMARK_METRICS "$dir/run.log" || tail -n 3 "$dir/run.log"
         fi
       fi
     fi

@@ -86,7 +86,7 @@ class Trace:
     operands: dict[int, list[int]]
     outputs: set[int]
     levels: int
-    floor: int  # lowest level a bootstrap accepts
+    floor: int  # lowest level a bootstrap accepts: 0 on both libraries when q0 / scale >= 256 (measured)
 
 
 def trace(prog: Program) -> Trace:
@@ -102,7 +102,7 @@ def trace(prog: Program) -> Trace:
         order.append(i)
         kind[i] = kind_of(prog, i)
         operands[i] = list(dict.fromkeys(ops))
-    return Trace(order, kind, operands, {source[o] for o in prog.outputs}, prog.l_eff, 0 if prog.heongpu else 1)
+    return Trace(order, kind, operands, {source[o] for o in prog.outputs}, prog.l_eff, 0)
 
 
 def kind_of(prog: Program, i: int) -> str:
@@ -219,6 +219,60 @@ class CostToGo:
 
     def root(self, tr: Trace) -> float:
         return sum(self.share[None, o] * self.V[o][1, 0] for o in tr.outputs)
+
+    def slopes(self, tr: Trace, cost, costs) -> dict:
+        """How the bound grows with each share: the V of the operand at what the reader needs of it in the
+        relaxed optimum, averaged over the copies of the reader (their weights sum to 1)."""
+        copies = {t: {} for t in self.order}
+        slope = {}
+        for o in tr.outputs:
+            copies[o][1, 0] = self.share[None, o]
+            slope[None, o] = float(self.V[o][1, 0])
+        rescale = cost.by_level["rescale"]
+        for t in reversed(self.order):
+            kind, operands = tr.kind[t], tr.operands[t]
+            if kind == "input":
+                continue
+            total = dict.fromkeys(operands, 0.0)
+            for (a, b), weight in copies[t].items():
+                best, need = math.inf, None
+                for boot, rescaled, degree, level in choices(kind, a - 1, b - 1, tr.levels, tr.floor):
+                    if degree == 2 and level < 1:
+                        continue
+                    code = (level + 1, 0) if operand_degree(kind, degree) == 1 else (0, level + 1)
+                    price = (costs[t][level] + (rescale[rescaled] if rescaled != NONE else 0.0)
+                             + (cost.bootstrap if boot else 0.0)
+                             + sum(self.share[t, o] * self.V[o][code] for o in operands))
+                    if price < best:
+                        best, need = price, code
+                for o in operands:
+                    copies[o][need] = copies[o].get(need, 0.0) + self.share[t, o] * weight
+                    total[o] += weight * float(self.V[o][need])
+            for o in operands:
+                slope[t, o] = total[o]
+        return slope
+
+    def ascend(self, tr: Trace, cost, costs, steps: int) -> "CostToGo":
+        """The best bound of `steps` subgradient steps on the shares (exponentiated, so that each term's
+        shares stay positive and sum to 1; slopes in units of a bootstrap, step 5 / sqrt(k))."""
+        edges: dict[int, list] = {}
+        for reader, o in self.share:
+            edges.setdefault(o, []).append((reader, o))
+        best = current = self
+        for k in range(1, steps + 1):
+            slope, share = current.slopes(tr, cost, costs), dict(current.share)
+            for group in edges.values():
+                top = max(slope[e] for e in group)
+                if len(group) < 2 or top - min(slope[e] for e in group) <= 1e-12 * top:
+                    continue
+                weights = [max(share[e], 1e-6) * math.exp(5 / math.sqrt(k) * (slope[e] - top) / cost.bootstrap)
+                           for e in group]
+                whole = sum(weights)
+                share.update((e, w / whole) for e, w in zip(group, weights))
+            current = CostToGo(tr, cost, costs, share)
+            if current.root(tr) > best.root(tr):
+                best = current
+        return best
 
 
 @dataclass
@@ -420,10 +474,11 @@ def as_compiled(prog: Program, bootstraps, cost, costs) -> tuple[float, int]:
     return total, rescales
 
 
-def place(tr: Trace, cost, bound: float = math.inf, beam: int = 16, widest: int = 256, costs=None) -> Plan | None:
+def place(tr: Trace, cost, bound: float = math.inf, beam: int = 16, widest: int = 256, costs=None,
+          steps: int = 0) -> Plan | None:
     """Widen the beam until the plan is proved optimal or the beam reaches `widest`."""
     costs = costs or term_costs(tr, cost)
-    start, go, best = time.time(), CostToGo(tr, cost, costs), None
+    start, go, best = time.time(), CostToGo(tr, cost, costs).ascend(tr, cost, costs, steps), None
     lower = go.root(tr)
     while beam <= widest:
         plan = solve(tr, cost, best.cost if best else bound, beam, go, costs)
@@ -447,6 +502,7 @@ def main(argv=None):
     ap.add_argument("programs", nargs="+")
     ap.add_argument("--latency", help="TSV of benchmarks/memory_costs/oplatency")
     ap.add_argument("--beam", type=int, default=16)
+    ap.add_argument("--steps", type=int, default=0, help="subgradient steps that tighten the lower bound")
     ap.add_argument("--widest", type=int, default=256)
     args = ap.parse_args(argv)
     # work: everything but the bootstraps. total and lower: ms with a latency table, else only their order means something.
@@ -473,7 +529,7 @@ def main(argv=None):
             total, rescales = as_compiled(prog, boots, cost, costs)
             bound = min(bound, total)
             row(name, total, len(boots), rescales)
-        plan = place(tr, cost, bound, args.beam, args.widest, costs)
+        plan = place(tr, cost, bound, args.beam, args.widest, costs, args.steps)
         if plan is None:
             print(f"{path}\tjoint\tno plan within the bound and beam", flush=True)
             continue
