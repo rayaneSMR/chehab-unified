@@ -145,6 +145,102 @@ B (19927755) and C (19927756) retrained with this multiplier, A (19902024) uncha
 - **B is the better baseline:** it meets about as many budgets as C and keeps its speed when unconstrained, where C has programs hundreds of times slower.
 - **Neither reduces memory below the start.** For r < 1 the median violation is 33.3, 17.6 and 5.3%, which is exactly 1/r − 1: the median program over its budget ends at M₀. They learned not to grow, not to shrink, so they meet fewer budgets below the start than A, although a rewrite that meets them exists.
 
+### 8.6 Why B and C do not go below the start, and the rules that were missing
+
+Analysis of 2026-12-21, done locally on the benchmarks and the training set; the prototypes are not yet in the repository (8.6.5).
+
+#### 8.6.1 What the current rules can reduce
+
+The payoff table's memory search (`scripts/payoff_table.py`, beam 8, up to 75 rewrites) was rerun on the 33 benchmarks whose smallest program is below 0.95 × the start, recording the rule of each step and the memory after it.
+
+| Rules | Share of the memory removed along the 33 paths |
+|---|---|
+| `mul/sub/add-vectorize` | 88% |
+| `rot-*-vectorize` | 9% |
+| `rotate_k` (fewer rotation keys) | 2% |
+| all others | under 1% |
+
+- Almost every reduction comes from **packing**: the starting program encrypts each scalar input separately (benchmarks_14: 64 of its 101 MB are input ciphertexts); vectorizing puts them in a few ciphertexts (4 MB). The `rotate_k` rules then trade a little speed for fewer rotation keys (3 MB each at N = 2^14).
+- **No path goes up before it goes down:** memory decreases or stays the same at every step. There is no trap that needs a temporary increase.
+- Packing also makes the program faster, so speed and memory agree on these rewrites.
+- With these rules, few budgets below the start can be met: 32 of the 69 benchmarks can go below 0.95 × M₀, 12 below 0.751; 10% of the training programs below 0.751.
+
+#### 8.6.2 What B and C do: they use every action and come back to M₀
+
+At r = 0.75, B's programs cost 5 times the fastest program (median), the starting programs 7 times. The first guess was that B stops after a few rewrites. `eval_budget_grid.py` now records, for every episode, the rules chosen (`actions`) and the memory after each (`memory_path`) (`03c1a78d`), and job 19966922 reran the evaluation with it. **The guess was wrong:**
+
+| | actions per episode (median) | END as first action | episodes ending exactly at M₀ |
+|---|---|---|---|
+| A, every r | 11–15 | 0–2 / 69 | 12–16 / 69 |
+| B, r = 0.75 → 1.15 | **75** (the limit) | 0–1 / 69 | **46** → 17 / 69 |
+| B, unconstrained | 75 | 0 | 11 / 69 |
+| C, r = 0.75, 0.85 | **75** | 0–1 / 69 | **61**, 47 / 69 |
+| C, r ≥ 0.95 | 5–7 | 12–24 / 69 | 35–36 / 69 |
+
+B, and C at tight budgets, never stop: they take all 75 actions and still end at the starting memory, more often the tighter the budget. Their actions therefore leave the memory unchanged or undo each other (identity rewrites such as `add-a-a+0` then `add-0-2`, or rewrites the compiler rejects, which are undone). Which ones is being checked (most frequent actions per policy and r, and one episode in full).
+
+#### 8.6.3 The missing rules: reducing the multiplicative depth
+
+**Why depth matters for memory.** Each level of multiplicative depth adds one prime to every ciphertext and every key, and past a depth the program needs bootstrapping, whose keys alone take gigabytes. Lowering the depth therefore lowers almost every component of the peak.
+
+**What the current rules cannot do.** They regroup products only for vectors, and only up to 4 factors (`assoc-balan-mul-*`). For scalar expressions they have neither associativity of `*` nor distribution. A long product `a·(b·(c·(d·…)))` keeps its depth, and so does a polynomial in Horner form `1 + x(1 + x(1 + …))`. Adding only local rules (associativity, distribution) does not help either: the depth goes down only after many rewrites that leave it unchanged, so neither a greedy search nor the policy finds the way (tested: 5 rewrites, depth 14 → 13).
+
+**The prototype rule `reduce-depth`.** One action, applied to the whole expression at once (as the `de-rotate` rules are), and only where it strictly lowers the depth. It rewrites:
+1. **every product of n factors** into the grouping of least depth: repeatedly multiply the two shallowest factors (tree-height reduction, Baer & Bovet 1968, Brent 1974; that this grouping is optimal follows from the exchange argument of Huffman's algorithm, with max in place of +);
+2. **every polynomial of one variable with constant coefficients** into **Estrin's form** (Estrin 1960): pairs c₂ᵢ + c₂ᵢ₊₁x combined with x², x⁴, …; depth about log₂ d instead of d.
+
+Both keep the value of the expression (checked on random inputs) and leave C_exec unchanged or lower.
+
+**Results, Lattigo, current compiler:**
+
+| Set | Programs the rule applies to | Memory after / before |
+|---|---|---|
+| benchmarks | 27 / 69 | median 0.85, lowest **0.26** (benchmarks_67: 700 → 179 MB); lower in 25 of the 27 |
+| training set | 6,115 / 41,233 (15%) | sample of 60: median **0.41**, lowest 0.27, lower every time |
+| network expressions: `horner_poly_deg14`, `deg26` | 2 / 2 | **16,073 → 55 and 63 MB**: depth 14 → 4 and 26 → 5, no bootstrapping anymore |
+| network expressions: activations of degree 2–4, convolutions, matmul, fc | — | no gain: their depth is already the least |
+
+Example: benchmarks_22 goes down to 0.947 × M₀ with the current rules in 6 rewrites, and to 0.396 with this one action.
+
+With this one action added (and no search combining it with the others, so a lower bound):
+
+| Benchmarks that can go below | current rules | + `reduce-depth` |
+|---|---|---|
+| 0.95 × M₀ | 32 / 69 | **41 / 69** |
+| 0.85 × M₀ | 19 / 69 | **27 / 69** |
+| 0.751 × M₀ | 12 / 69 | **22 / 69** |
+
+On 21 of the 27 programs it applies to, the single action goes lower than the best the current rules reach in up to 44 rewrites.
+
+**What is and is not new.** Tree-height reduction and Estrin's scheme are classic compiler methods. What they bring here is the memory-reducing actions the policy lacked, at no cost in speed, which makes budgets below the start reachable, and so learnable, for many more programs. The new budget method itself (multiplier, reward) remains to be designed on top of it.
+
+#### 8.6.4 A flaw found on the way: C_exec ignores depth
+
+`pytrs/cost.py` counts operations in the tree, but not levels or bootstrapping. It rates the Horner form of `horner_poly_deg14` (16 GB, needs bootstrapping) as cheaper than Estrin's (55 MB): 7,044 against 9,262. A policy that optimizes speed is thus pushed toward the deepest forms. C_exec should charge an operation by the level it runs at, and charge the bootstraps.
+
+#### 8.6.5 Next steps
+
+1. Done (8.6.2): B and C do not stop early, they loop for 75 actions; next, which actions they loop on. The summary of 8.6.2 was produced by:
+   ```bash
+   python3 - <<'EOF'
+   import csv, collections
+   g = collections.defaultdict(list)
+   for r in csv.DictReader(open("RL/eval/budget_grid_19902024_19927755_19927756.csv")):
+       a = r["actions"].split()
+       g[(r["model"], r["ratio"])].append((len(a), a[0] if a else "", float(r["m"]) / float(r["m0"])))
+   for k in sorted(g):
+       v = g[k]; n = sorted(x[0] for x in v)
+       print(k, "actions median", n[len(n)//2], "| END first:", sum(x[1] == "END" for x in v), "/", len(v),
+             "| ends at M0:", sum(abs(x[2] - 1) < 1e-6 for x in v))
+   EOF
+   ```
+2. Put `reduce-depth` into pytrs (a rule type, like `de-rotate`) and into the environment's list of rule types; the action space grows by one rule, so the policies are retrained.
+3. Recompute the payoff table with it (M_min falls for many programs, so more budgets below the start become reachable).
+4. Make C_exec depend on depth (8.6.4).
+5. Then design and compare the new budget method against A, B and C.
+
+Prototypes (local, outside the repository): `C:\claude-work\shrink\estrin_rule.py` (the rule), `paths.py` (the payoff search with its path), `estrin_test.py` and `estrin_scan.py` (checks and scans), `bench_*.jsonl` (the 33 paths).
+
 ## 9. Files and commands
 
 | File | Role |
@@ -168,7 +264,7 @@ The noise constraint keeps its absolute budgets and one-hot, so trained noise mo
 
 ## 10. Open
 
-1. Budgets below the start (8.5): why B and C end at M₀ when a smaller program is reachable.
+1. Budgets below the start (8.5, 8.6): find the actions B and C loop on (8.6.2); add `reduce-depth`; a depth-aware C_exec.
 2. The evaluation grid of r and the device memories (section 3).
 3. The payoff table on HEonGPU.
 4. How often rewrites are undone (`estimate_failures` in the training logs).

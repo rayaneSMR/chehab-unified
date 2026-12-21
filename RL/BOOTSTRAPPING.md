@@ -108,6 +108,17 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 - Counting bootstraps alone is not enough: on ResNet50 the three others place 15 each and differ by 25% in time, because the levels the rest of the program runs at differ.
 - It is at most 6.1% above the optimum on ResNet20, 0.6% on ResNet34 and 17.4% on ResNet50.
 
+**Real run, ResNet20 (ReLU, Lattigo, job 19949960, one run each):**
+
+| | lazy | joint |
+|---|---|---|
+| compute time | 260.5 s | **201.6 s** (−22.6%) |
+| modelled | 324.7 s | 250.0 s (−23.0%) |
+| bootstraps | 5 | 4 |
+| level at the end | 3 | 0 |
+
+The model overestimates both runs by about 20% (the latency table was measured on another node), but the ratio holds: measured 0.774, modelled 0.770. The output error is NaN in both programs, lazy included, so it does not come from the joint placement: the placeholder weights push values out of the range a bootstrap accepts. Correctness on real ciphertexts therefore still rests on the 18 random networks above, until the trained weights are available.
+
 ## 3. Comparison
 
 `scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports, and the compiler's `optimal` placement (job 19935329) generates programs with the same counts. Orion's column is job 19937971: 51, 87 and 120 layers, modelled latency 167.433, 302.546 and 475.482.
@@ -154,5 +165,5 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4); the lazy, Orion and optimal placements do not use it yet.
-3. The joint placement (2.4): port it into the compiler, which must accept rescales it did not place itself, and time real runs; a tighter bound on ResNet50.
+3. The joint placement (2.4): port it into the compiler, which must accept rescales it did not place itself; time ResNet34 and ResNet50 (ResNet20 is timed); check the output error with trained weights; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.

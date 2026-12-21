@@ -402,14 +402,14 @@ Lattigo by parameter set (bench, median): N 2^14 −0.5 to +4.9%; N 2^15 +1.1 to
 | resnet20_silu | 55,194.1 / 55,926.7–55,974.5 | −1.4 to −1.3% | 68,141.6 / 68,219.3 | −0.11% |
 | resnet34_relu | 65,057.6 / 65,903.6–66,022.3 | −1.5 to −1.3% | 77,867.1 / 77,998.3 | −0.17% |
 | resnet34_silu | 65,055.6 / 65,955.2–65,995.4 | −1.4% | 77,900.1 / 78,052.3 | −0.2% |
-| resnet50_relu (earlier compiler, 1 TB node) | 163,521 / 166,368 | −1.7% | 188,805 / above the H200's 141 GB | |
-| resnet50_silu (earlier compiler) | 163,473 / 166,209 | −1.6% | 188,793 / above 141 GB | |
+| resnet50_relu | 163,521.1 / 165,964.5–166,361.1 | −1.7 to −1.5% | 188,805 / above the H200's 141 GB | |
+| resnet50_silu | 163,473.1 / 166,112.4–166,234.6 | −1.7 to −1.6% | 188,793 / above 141 GB | |
 
-Lattigo: job 19898054 and, for ResNet34, 19909696, 3 runs each. HEonGPU: jobs 19879179 (small networks), 19883407 (ResNet20, resnet34_relu) and 19899343 (resnet34_silu), the ResNets on the current placement (6 and 11 bootstraps), exact pool peaks, no spread. HEonGPU peaks at a rotation on the small networks and at a bootstrap on the ResNets; every setup step matches the probes within 0.1 MB, including the three bootstrapping steps (matrices 3,298.5 MB, keys 6,664.0, switching keys 289.0, measured exactly as derived from the source).
+Lattigo: job 19898054, for ResNet34 19909696, for ResNet50 19960325 and 19960326 (260–300 GB requested: with the default `--mem=0` a smaller node killed resnet50 at 104.6 GB), 3 runs each. HEonGPU: jobs 19879179 (small networks), 19883407 (ResNet20, resnet34_relu) and 19899343 (resnet34_silu), the ResNets on the current placement (6 and 11 bootstraps), exact pool peaks, no spread. HEonGPU peaks at a rotation on the small networks and at a bootstrap on the ResNets; every setup step matches the probes within 0.1 MB, including the three bootstrapping steps (matrices 3,298.5 MB, keys 6,664.0, switching keys 289.0, measured exactly as derived from the source).
 
 **The ResNets' −1.2% on Lattigo.** A probe run of resnet20_silu (25,653 probes) matches every object within 0.5% (Galois keys 9,143 measured / 9,128 model; bootstrapper 11,489 / 11,667; plaintexts 32,966 / 33,132 MB). The gap is the bootstrapper's freed DFT-generation values: Go keeps about 990 MB of their pages and does not reuse them for the plaintexts. That is Go's memory manager, which rule 4 does not model.
 
-**Not testable:** HEonGPU resnet50 (188.8 GB > 141 GB); Lattigo resnet50 on the current compiler (killed at the node's 104.6 GB, as predicted); alexnet (about 1.1 TB on both).
+**Not testable:** HEonGPU resnet50 (188.8 GB; the cluster's largest GPU is the H200, 141 GB); alexnet (about 1.1 TB on both; on Lattigo a 2 TB node holds it, but the Go compiler cannot compile its circuit, section 11.6).
 
 ## 9. Backend independence
 
@@ -476,7 +476,7 @@ Before: two fitted terms (setup overhead, written buffers), medians −3.3% / �
 | 13–15 | small networks at N = 2^9 (insecure, below HEonGPU's minimum), primes under 30 bits, P raised to 50 bits failing the security check | secure N (2^13, 2^14), primes ≥ 30 bits, the same parameters on both libraries (`6bc1d5d5`, `3ce2b591`) |
 | 15b | ResNets could not run on HEonGPU: no bootstrapping, 61-bit P primes | `regular_bootstrapping` generated; P 60 bits on both (`9f0f9d23`) |
 | 15c | constants encoded over 26 primes and dropped in place: 82 GB of plaintexts | dropped out of place (`d8f54d49`) |
-| 15d | expressions with bootstrapping stopped on HEonGPU ("invalid modulus bit size": benchmarks_32_s40 and three training programs): 61-bit bootstrap primes | 60 bits, as for the ResNets (`582d1789`) |
+| 15d | expressions with bootstrapping stopped on HEonGPU ("invalid modulus bit size": benchmarks_32_s40 and three training programs): 61-bit bootstrap primes | 60 bits, as for the ResNets (`582d1789`); job 19949961: all four run, +0.09 to +0.18% |
 | 16 | SiLU ResNets reached the bootstrap with an invalid scale | SiLU from ciphertext operations only (`e958de94`) |
 | 25 | full_dnn's outputs overflowed a 33-bit first prime | 40-bit first prime (`32a44e96`) |
 | 26 | ResNet20's HEonGPU program took hours to compile | values in tables, constants in a binary file, one helper per operation kind (`5cda1701`, `dc767dd7`, `02f5241c`) |
@@ -502,11 +502,13 @@ Before: two fitted terms (setup overhead, written buffers), medians −3.3% / �
 | a state that does not compile got the previous state's memory | fixed (`RL/MEMORY_BUDGETS.md` section 6) |
 | the budgets never bound | fixed: budgets relative to each program's peak (`RL/MEMORY_BUDGETS.md`) |
 | **the ResNets compute invalid values** (x² as ReLU, constant weights, no normalisation) | open: trained weights will be supplied; memory is not affected |
-| AlexNet: Go compiler crash, about 1.1 TB | set aside |
+| AlexNet: Go compiler crash, about 1.1 TB | set aside (below) |
+
+**Why AlexNet cannot be measured on Lattigo.** Job 19960380 ran it on cn270 (`condo`, 2 TB): the export took 11 minutes, then `go build` stopped with "internal compiler error: panic: assertion failed" (`RL/fhe_rl/datasets/memory_validation/alexnet/build.log`). Memory was not the cause (134 GB used, node of 2 TB). The generator writes the circuit as **one Go function** of several million statements, which the Go compiler cannot handle; the constants and the reference computation are already split into functions of 4,000 lines (`gen_func_lattigo.cpp`), the circuit is not. Splitting it is possible: the live ciphertexts in a structure shared by the pieces, each set to `nil` after its last use so that Go frees it as now. It was not done because it changes the code of every Lattigo program measured so far, which would then need measuring again if the moment Go frees a ciphertext moved. AlexNet keeps its prediction (1.1 TB); the four ResNets validate the estimator at large scale (55 to 166 GB, −1.3 to −1.7%).
 
 ## 12. Open items
 
-1. **Remeasurement on the current compiler** (bench, train, networks): HEonGPU done except the four programs of fix 15d (job 19949961); Lattigo to finish.
+1. **Remeasurement on the current compiler** (bench, train, networks): HEonGPU done (the four programs of fix 15d ran in job 19949961); Lattigo to finish; resnet50 measured (8.3); alexnet does not compile in Go (11.6).
 2. HEonGPU lenet −3.9% at a rotation: trace with per-operation probes.
 3. A held-out library (section 9).
 
