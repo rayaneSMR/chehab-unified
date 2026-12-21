@@ -54,14 +54,20 @@ def episode(model, env, expression: str, ratio, preference) -> dict:
     obs = env.reset()
     fhe = env.envs[0].env
     m0, c0 = float(fhe.initial_constraint), float(fhe.initial_cost)
-    done = False
+    names = list(fhe.rules.keys())
+    done, actions, memory = False, [], []
     while not done:
         action, _ = model.predict(obs, deterministic=True)
+        actions.append(names[int(action[0]) // fhe.max_positions])
         obs, _, dones, infos = env.step(action)
         done = bool(dones[0])
+        if not done:
+            memory.append(f"{float(fhe.curr_constraint):.1f}")
     info = infos[0]
+    # The rules chosen, in order, and the memory after each (MB): what the policy did, not only where it ended.
     return {"m0": m0, "c0": c0, "m": float(info.get("constraint_value", fhe.curr_constraint)),
-            "c": float(info.get("cost", fhe.current_cost)), "budget": float(info.get("budget"))}
+            "c": float(info.get("cost", fhe.current_cost)), "budget": float(info.get("budget")),
+            "actions": " ".join(actions), "memory_path": " ".join(memory)}
 
 
 def main():
