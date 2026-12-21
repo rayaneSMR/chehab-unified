@@ -70,54 +70,160 @@ In 64-bit words, ring degree N, Q ciphertext primes, P key-switching primes; a c
 | plaintext at level l | (l + 1) · N |
 | key-switching key with d digits | 2 · d · (Q + P) · N |
 
-### 4.2 Step 1: levels (forward analysis)
+### 4.2 Step 1: at which level is each ciphertext?
 
-`term_levels`, one pass in program order: an input is at the top level (Q − 1), a bootstrap returns to the top, and an operation takes the lowest level of its cipher operands minus the profile's `level_drop` (Lattigo: cipher × cipher products, squares, rescales, mod_switches; HEonGPU: relinearisations, squares, plaintext products, mod_switches, and a rescale only of an unrescaled operand). The profile may build its context on a larger ring than the circuit uses (`Ring.q` sizes temporaries, `Ring.levels` sets the top level); only HEonGPU with bootstrapping does.
+**Why.** A ciphertext at level l holds l + 1 primes, so its size depends on its level. The export does not give the levels: they are computed first.
 
-### 4.3 Step 2: live intervals (liveness analysis)
+**How** (`term_levels`). Go through the operations once, in the order they run:
 
-This is live-variable analysis (Aho, Lam, Sethi & Ullman, *Compilers*, §9.2.5) on one basic block. On straight-line code the dataflow equations reduce to one question per buffer, when it is last accessed, so each buffer b gets one **live interval [first write of b, last access of b]**: the live-interval construction of linear-scan register allocation (Poletto & Sarkar, TOPLAS 1999), with buffers in place of registers.
-
-| Difference from textbook liveness | Why |
+| Term | Its level |
 |---|---|
-| the unit is a buffer (`object`), not a value | several values share a buffer; memory is held by the buffer |
-| a write extends the interval like a read | the buffer must exist to be written |
-| inputs and outputs are pinned (never die) | the generated `main` keeps them |
-| HEonGPU pins every buffer | ciphertexts are C++ locals of the circuit function, freed when it returns |
-| a buffer's size changes over its interval | Lattigo's `Resize` keeps the rows of the highest level written |
+| input | the top level, Q − 1 |
+| bootstrap | back to the top level |
+| any other operation | the lowest level among its ciphertext operands, minus 1 if the operation consumes a level |
 
-### 4.4 Step 3: the sweep
+**Which operations consume a level.** A product takes the scale from Δ to Δ². A rescale brings it back to Δ by dividing by one prime, and that prime is gone: it is the rescale that consumes the level, not the product. A mod_switch also drops a prime, without dividing. The scheme is the same on both libraries; what differs is where the generated code rescales, and the profile says it (`level_drop`):
 
-```python
-best = memory before the circuit
-for i, op in enumerate(ops):
-    count the setup objects this operation writes (residency, 4.5)
-    size, transient = profile.operation(op, level, held[op.object], ...)
-    M(i) = setup + plaintexts + inputs + sum(held[b] for live b) + transient + baseline
-    best = max(best, M(i))
-    held[op.object] = size                 # the result replaces the buffer's content after the op
-    for b in dies_after[i]: del held[b]    # end of b's live interval
+| Operation of the program | Lattigo code | Levels | HEonGPU code | Levels |
+|---|---|---|---|---|
+| cipher × cipher | `MulRelin`, then `Rescale` | 1 | multiply only | 0 |
+| relinearisation | done by `MulRelin` | 0 | relinearise, then rescale | 1 |
+| square | `MulRelin`, then `Rescale` | 1 | multiply, relinearise, rescale | 1 |
+| cipher × plaintext | multiply only, stays at Δ² | 0 | multiply, then rescale | 1 |
+| rescale | `Rescale` | 1 | rescale, only if the operand is not rescaled yet | 1 or 0 |
+| mod_switch | drops a prime | 1 | drops a prime | 1 |
+
+The compiler puts one rescale after a sum of products. On HEonGPU each plaintext product is already rescaled, and the library refuses to rescale twice ("Ciphertexts can not be rescaled!"), so the generator skips it. For a·p + b·q, with p and q plaintexts, from level 3:
+
+| Operation | Level on Lattigo | Level on HEonGPU |
+|---|---|---|
+| a·p | 3 | 2 (rescaled) |
+| b·q | 3 | 2 (rescaled) |
+| add | 3 | 2 |
+| rescale | 2 | 2 (skipped) |
+
+Both end at level 2, but the ciphertexts in between are larger on Lattigo: this is why the peak needs each library's rule.
+
+**So `level_drop` describes our generator as much as the library.** For each operation, its value is the number of rescale and mod_switch calls the generator writes for it. If a generator changes where it rescales, the profile's `level_drop` must change with it, even with the same library version. For example, if the Lattigo generator rescaled after each plaintext product, `lattigo.yaml` would need `mul_cp: 1`, and `rescale: 1 if operand_unrescaled else 0` so that the skipped rescale is not counted twice. Forgetting it gives wrong levels, so wrong sizes, without any error.
+
+**The example used in 4.2 to 4.5:** y = (x + rotate(x))², with x = a · b, on Lattigo, at N = 2¹⁴, Q = 4 primes, P = 2. The top level is 3, and a ciphertext at levels 3, 2, 1 takes 1.0, 0.75, 0.5 MB.
+
+| # | Operation | Written into buffer | Level | Why |
+|---|---|---|---|---|
+| – | inputs a, b | A, B | 3 | top level |
+| 1 | x = a · b | C | 2 | operands at 3, a product consumes 1 |
+| 2 | r = rotate(x) | D | 2 | a rotation consumes none |
+| 3 | s = x + r | C (reused) | 2 | an addition consumes none |
+| 4 | y = s² (output) | C (reused) | 1 | operand at 2, a square consumes 1 |
+
+A **buffer** is the ciphertext variable of the generated program (`object` in the export). The compiler reuses buffers: here x, s and y are three values stored one after the other in C.
+
+**HEonGPU with bootstrapping needs two prime counts.** A bootstrap is a long computation that consumes 15 levels, so it needs 15 primes of its own above those of the circuit. Lattigo gives it separate parameters; HEonGPU puts all the primes in one context and sizes its keys and temporaries for all of them, even when the ciphertext is smaller. The code keeps both numbers (ResNet20, where one polynomial over one prime takes 0.5 MB):
+
+| Number | ResNet20 | Gives | Example |
+|---|---|---|---|
+| `Ring.levels`, primes of the circuit | 11 | the top level (10), hence the ciphertext sizes | a top-level ciphertext: 11 MB |
+| `Ring.q`, primes of the whole context | 11 + 15 = 26 | the keys and the temporaries | the temporaries of a rotation: 235 MB; the relinearisation key: 136 MB |
+
+One exception: an input is encrypted over the 26 primes, then lowered without giving memory back, so its buffer stays at 26 MB (measured: 26.0). Without bootstrapping the two numbers are equal.
+
+### 4.3 Step 2: from when to when does each buffer exist?
+
+**Why.** Only the buffers that exist at the same moment add up. For each buffer we need the operation that creates it and the one after which it can be freed.
+
+**How.** A buffer's **live interval** goes from its first write to its last use, read or write. In the example:
+
+```text
+operation      1: x=a·b   2: rotate   3: add   4: square
+buffer A       ########## ########## ######## ##########   input: kept to the end
+buffer B       ########## ########## ######## ##########   input: kept to the end
+buffer C       ########## ########## ######## ##########   first write at 1, holds the output: kept
+buffer D                  ########## ########              first write at 2, last read at 3: freed
 ```
 
-`size` is what the buffer holds afterwards; `transient` is what the operation adds while it runs (the buffer's growth or first write, a new output, the library's temporaries, the whole bootstrap pipeline during a bootstrap). The peak is a sweep-line maximum of weighted overlapping intervals, the memory analogue of MaxLive (maximum register pressure); weights change over time, so the sweep runs in program order. Cost O(T · B) for T operations and B live buffers.
+D is freed after operation 3, because nothing uses it later.
 
-Candidates outside the circuit are also compared: before the first operation; `setup_transient` (while the setup builds its objects: Lattigo's DFT generation values, HEonGPU's matrix generation); `input_encryption` (HEonGPU, the last input's encryption); `outputs_copied` (HEonGPU, the result map).
+Two rules are added to "first write to last use":
 
-### 4.5 What is alive, and when it counts
+- **Inputs and outputs are never freed:** the generated `main` still holds them.
+- **On HEonGPU no buffer is freed before the end:** its ciphertexts are local variables of the circuit function, which C++ destroys when the function returns. D would stay to the end.
 
-| Component | Lives | Size |
+**A buffer's size can change.** On Lattigo it holds its largest content so far: in C, y needs only 0.5 MB, but C keeps the 0.75 MB of x, because `Resize` to a lower level does not give memory back.
+
+**In the literature** this is liveness analysis (Aho, Lam, Sethi & Ullman, *Compilers*, §9.2.5), with the live intervals of linear-scan register allocation (Poletto & Sarkar, TOPLAS 1999) and buffers in place of registers. The program has no branch or loop, so one pass is enough.
+
+### 4.4 Step 3: add up what exists, operation by operation
+
+**How.** Go through the operations again. At each one, add everything that exists at that moment; the peak is the largest of these sums:
+
+> memory during operation i = what exists for the whole run (setup, plaintexts, inputs, baseline) + the buffers alive at i + what operation i needs only while it runs
+
+The last part is the **transient**: the room for a new result, and the library's temporaries. After the operation, its result becomes the content of its buffer, and the buffers whose interval ends there are freed.
+
+In the example, before the circuit, 32.27 MB already exist: keys 8.38, inputs A and B 2.0, baseline 21.89.
+
+| # | Operation | Before the circuit | Lattigo work buffers | Buffers alive | Transient | **Total, MB** |
+|---|---|---|---|---|---|---|
+| 1 | x = a · b | 32.27 | 9.62 | none yet | 0.75 (C is created) | 42.64 |
+| 2 | rotate | 32.27 | 9.62 | C 0.75 | 0.75 (D is created) | **43.39** |
+| 3 | add | 32.27 | 9.62 | C 0.75 + D 0.75 | 0 (written into C) | **43.39** |
+| 4 | square | 32.27 | 9.62 | C 0.75 (D is freed) | 0 (written into C) | 42.64 |
+
+**Predicted peak: 43.39 MB**, first reached at the rotation, when x and its rotation both exist. The column "Lattigo work buffers" is explained in 4.5.
+
+**The same thing as code** (`peak_memory`):
+
+```python
+peak = memory before the circuit
+for i, op in enumerate(operations):
+    size, transient = profile.operation(op, ...)   # the library's rule for this operation
+    total = whole_run + sum(held.values()) + transient
+    peak = max(peak, total)
+    held[op.buffer] = size                         # the result is now in its buffer
+    for b in dies_after[i]:                        # buffers last used by this operation
+        del held[b]
+```
+
+**The peak can also be outside the circuit**, so these moments are compared too:
+
+- just before the first operation;
+- while the setup builds its objects (Lattigo's bootstrapping matrices, HEonGPU's matrix generation);
+- while the last input is encrypted (HEonGPU);
+- while the outputs are copied (HEonGPU).
+
+**Cost.** One step per operation, each adding up the live buffers. In compiler terms this is the maximum register pressure (MaxLive), counted in bytes instead of registers.
+
+### 4.5 What is counted, and from when
+
+| What | Exists | In the example |
 |---|---|---|
-| setup objects: keys, automorphism tables, bootstrapping keys and matrices | whole run | the profile's `setup` |
-| library work buffers (Lattigo evaluator, hoisting, bootstrapper buffers) | from the first write to the end | each part at its largest write |
-| plaintexts (constants, plaintext inputs) | whole run | one plaintext each |
-| input ciphertexts | whole run | the input's buffer |
-| ciphertext buffers | their live interval | high-water mark of the writes |
-| operation transient | that operation | `transient` |
-| baseline | whole run | Lattigo: Go runtime 10.14 MB + encoders, encryptors, decryptor, ring tables; HEonGPU: 0 |
+| keys and other setup objects | the whole run | 8.38 MB |
+| baseline: the language runtime and small objects (Lattigo: Go runtime 10.14 MB, encoders, encryptors, decryptor, ring tables; HEonGPU: 0) | the whole run | 21.89 MB |
+| input ciphertexts | the whole run | 2.0 MB |
+| plaintexts (constants, plaintext inputs) | the whole run | none |
+| the library's work buffers | from their first write to the end | 9.62 MB |
+| ciphertext buffers | their live interval (4.3) | C, D |
+| transient | one operation | 0.75 MB at operations 1 and 2 |
 
-**Residency.** HEonGPU's pool counts a buffer from its allocation ("allocated"). Lattigo is RSS: Go gets zeroed pages, which count only once written ("written"). A rescale or plaintext product writes only `buffQ[0]`; the first key switch writes most work buffers; only a full decomposition (inside a bootstrap) writes `BuffDecompQP[1:]`. The model keeps, per object, the largest write so far: a monotone forward analysis.
+**Work buffers** are the library's scratch memory: room for intermediate results inside an operation, never one of the program's ciphertexts. A rotation, for instance, splits its ciphertext into digits, multiplies them by the key and adds the results there. Lattigo allocates them once, with the evaluator, and reuses them at every operation; HEonGPU instead allocates temporaries in each operation and frees them at its end (they are part of the transient).
 
-### 4.6 Worked example
+**Why "from their first write"?** We measure the same thing for both libraries, the peak memory the program occupies, but a CPU process and a GPU pool do not start counting a buffer at the same moment:
+
+- **HEonGPU** has its own GPU memory pool. A buffer counts as soon as it is **allocated**.
+- **Lattigo** is measured by the memory the operating system has really given to the process (RSS). When Go allocates a buffer, the system gives its pages only when something is **written** into them. A buffer allocated and not yet written costs nothing.
+
+So for Lattigo the model must know which operation writes into which work buffer:
+
+| Operation | Work buffers it writes |
+|---|---|
+| addition, subtraction | none |
+| rescale, plaintext product | one polynomial, `buffQ[0]` (0.5 MB in the example) |
+| rotation, square, cipher × cipher product (key switching) | all except a part of the decomposition buffer, `BuffDecompQP[1:]` (9.62 MB) |
+| bootstrap | the bootstrapper's own buffers as well |
+
+Once written, the memory stays counted to the end. This is why the 9.62 MB appear at operation 1, the first that needs a key switch, and never go away. With only additions, they would never be counted.
+
+### 4.6 Worked example on a measured program
 
 Benchmark program 37 (`datasets/memory_validation/unified/lattigo/bench/37/`), Lattigo, N = 2¹⁴, Q = 4 primes, P = 2, four inputs, nine operations, one rotation key. A top-level ciphertext is 1.0 MB, one at level 2 is 0.75 MB, a switching key 3.0 MB.
 
@@ -209,9 +315,40 @@ No runtime constant: the pool counts only HEonGPU's allocations.
 
 ### 7.1 Bootstrapping
 
-The generator emits `regular_bootstrapping` with Lattigo v5.0.7's default layout: one context of the circuit's primes, then SlotsToCoeffs (3 × 39 bits), EvalMod (8 × 60) and CoeffsToSlots (4 × 56), P = `log_p_boot`; EvalMod K 16, cosine degree 30, 3 double angles; BSGS ratio 2, 4 pieces for CoeffsToSlots and 3 for SlotsToCoeffs; Hamming weight 192 and a sparse key of 32. Inputs are encrypted over all of Q and dropped in place; plaintexts are dropped out of place. A bootstrap drops its operand to level 0 in place; its output is at the circuit's top level in a full-context buffer.
+**What a bootstrap does.** A ciphertext that has used its levels gets them back. The generated code calls HEonGPU's `regular_bootstrapping`, which works in four stages:
 
-`heongpu_bootstrap.py` ports HEonGPU's `Vandermonde` index logic. At N = 2^16: SlotsToCoeffs 32, 63, 63 diagonals (8 baby steps each); CoeffsToSlots 31, 31, 31, 8 (baby steps 8, 8, 8, 4); 48 rotation keys + conjugation. With Q' = Q + P of the context:
+| Stage | What it does | Primes it uses |
+|---|---|---|
+| 1. Raise | puts the level 0 ciphertext back on all the primes; each coefficient gains an unwanted multiple of the first prime | 0 |
+| 2. CoeffsToSlots | moves the coefficients into the slots, where they can be computed on | 4 |
+| 3. EvalMod | removes the unwanted multiples with a cosine polynomial (on the real and imaginary parts, so twice) | 8 |
+| 4. SlotsToCoeffs | moves the values back | 3 |
+
+Hence the 15 primes above the circuit's, all in one context (ResNet20: 11 + 15 = 26).
+
+**Matrices.** Stages 2 and 4 multiply by a large matrix, split into smaller ones ("pieces": 4 for CoeffsToSlots, 3 for SlotsToCoeffs). Each piece is stored as its diagonals, one plaintext per diagonal. Multiplying by a matrix normally takes one rotation per diagonal; the baby-step giant-step method (BSGS) does a few small rotations (baby steps) and combines them with a few large ones (giant steps): 8 of each can cover 64 diagonals. At N = 2^16:
+
+| | Diagonals per piece | Baby steps per piece |
+|---|---|---|
+| CoeffsToSlots | 31, 31, 31, 8 | 8, 8, 8, 4 |
+| SlotsToCoeffs | 32, 63, 63 | 8, 8, 8 |
+
+Each distinct rotation needs its own key: 48 rotation keys, plus 1 for conjugation.
+
+**Why this matters for memory.** The keys (ResNet20: 49 × 136 MB = 6.7 GB) and the 259 plaintexts of the matrices stay in GPU memory for the whole run. During a bootstrap, the results of all the baby steps of a piece are held at once: this is where a bootstrap peaks.
+
+**Where the buffers end up.** An input ciphertext is encrypted over all the primes, then dropped to its level *in place*: it keeps its large buffer (26 MB on ResNet20, for 11 MB of data). A plaintext is dropped *out of place*, into a new, smaller buffer. A bootstrap drops its operand to level 0 in place, and its output is at the circuit's top level in a buffer sized for all the primes.
+
+The settings, all taken from Lattigo v5.0.7's defaults:
+
+| Setting | Value | What it is |
+|---|---|---|
+| primes per stage | SlotsToCoeffs 3 × 39 bits, EvalMod 8 × 60, CoeffsToSlots 4 × 56; P = `log_p_boot` | the 15 primes above |
+| EvalMod | K 16, cosine degree 30, 3 double angles | range of multiples removed; degree of the polynomial; times the angle is doubled after it |
+| BSGS | ratio 2 | aims at about twice as many baby steps as giant steps |
+| secret keys | Hamming weight 192, sparse key 32 | non-zero coefficients; the temporary sparse key keeps the unwanted multiples small |
+
+`heongpu_bootstrap.py` computes the counts above by porting HEonGPU's own index logic (its `Vandermonde` class) to Python, and replays a bootstrap with `Simulator`. With Q' = Q + P of the context:
 
 | Object | Formula | Source |
 |---|---|---|
@@ -232,11 +369,11 @@ ResNet20 (q_c = 11, 26 Q and 8 P primes): one bootstrap peaks in CoeffsToSlots a
 | bench | CHEHAB benchmarks at several rewriting states | 270 | 269 |
 | train | RL training expressions | 196 | 193 |
 | probes | memory before every operation | all states | 24 programs, every setup step and operation |
-| networks | `dnn_tensor` benchmarks | 12 | 9 |
+| networks | `dnn_tensor` benchmarks | 12 | 10 |
 
 Each Lattigo program runs 3 times; the highest is compared (run-to-run spread: median 1.0%, max 14%). All parameters are 128-bit secure. Jobs: `scripts/measure_unified_lattigo.sbatch`, `scripts/measure_unified_heongpu.sbatch`, `scripts/measure_lattigo_memory.sbatch`; comparison: `scripts/compare_unified_memory.py <sets> --repredict`, `scripts/compare_network_memory.py`.
 
-**Which compiler.** The bootstrap placement and the HEonGPU depth changed on 2026-12-14/15 (`RL/BOOTSTRAPPING.md`, items 33–40). The programs measured before remain valid measurements of those programs; every set is being remeasured on the current compiler (section 12).
+**Which compiler.** The bootstrap placement and the HEonGPU depth changed on 2026-12-14/15 (`RL/BOOTSTRAPPING.md`, items 33–40). The programs measured before remain valid measurements of those programs; the HEonGPU sets are remeasured on the current compiler (jobs 19899341 to 19899343), the Lattigo ones are not all yet (section 12). A program whose export is unchanged is not run again and keeps the prediction written at the time, hence `--repredict` in the comparison.
 
 ### 8.2 Programs
 
@@ -246,10 +383,10 @@ Error = predicted / measured − 1 (positive = over-prediction).
 |---|---|---|---|---|---|---|
 | Lattigo bench | 270 | +0.8% | −2.7% | +6.5% | −9.7% | +15.9% |
 | Lattigo train | 196 | +0.1% | −2.2% | +4.9% | −6.4% | +11.6% |
-| HEonGPU bench (current compiler, 102 of 276 so far) | 102 | −0.0% | −1.3% | −0.0% | −2.8% | +2.7% |
+| HEonGPU bench | 269 | −0.0% | −1.2% | −0.0% | −2.8% | +2.7% |
 | HEonGPU train | 193 | −0.0% | −0.9% | −0.0% | −1.9% | +2.1% |
 
-Lattigo by parameter set (bench, median): N 2^14 −0.5 to +4.9%; N 2^15 +1.1 to +4.6%; N 2^16 with bootstrapping −0.4% (−61 MB on 16.7 GB). The largest Lattigo misses are small programs (30–60 MB) where a 2 MB page weighs most. HEonGPU's setup and encryption match the pool probes to the byte; its remaining misses are products of ciphertexts at different levels.
+Lattigo by parameter set (bench, median): N 2^14 −0.5 to +4.9%; N 2^15 +1.1 to +4.6%; N 2^16 with bootstrapping −0.4% (−61 MB on 16.7 GB). The largest Lattigo misses are small programs (30–60 MB) where a 2 MB page weighs most. HEonGPU's setup and encryption match the pool probes to the byte; its remaining misses are products of ciphertexts at different levels. At N 2^15 (135 programs of both sets, 236 to 1,617 MB) it is within 0.4% on every program.
 
 ### 8.3 Networks
 
@@ -264,11 +401,11 @@ Lattigo by parameter set (bench, median): N 2^14 −0.5 to +4.9%; N 2^15 +1.1 to
 | resnet20_relu (bootstrapping) | 55,210.1 / 55,762.5–55,935.5 | −1.3 to −1.0% | 68,183.6 / 68,254.8 | −0.10% |
 | resnet20_silu | 55,194.1 / 55,926.7–55,974.5 | −1.4 to −1.3% | 68,141.6 / 68,219.3 | −0.11% |
 | resnet34_relu | 65,057.6 / 65,903.6–66,022.3 | −1.5 to −1.3% | 77,867.1 / 77,998.3 | −0.17% |
-| resnet34_silu | 65,055.6 / 65,955.2–65,995.4 | −1.4% | 77,900.1 / not yet | |
+| resnet34_silu | 65,055.6 / 65,955.2–65,995.4 | −1.4% | 77,900.1 / 78,052.3 | −0.2% |
 | resnet50_relu (earlier compiler, 1 TB node) | 163,521 / 166,368 | −1.7% | 188,805 / above the H200's 141 GB | |
 | resnet50_silu (earlier compiler) | 163,473 / 166,209 | −1.6% | 188,793 / above 141 GB | |
 
-Lattigo: job 19898054 and, for ResNet34, 19909696, 3 runs each. HEonGPU: job 19879179 (small networks), the ResNets on the current placement (6 and 11 bootstraps), exact pool peaks, no spread. HEonGPU peaks at a rotation on the small networks and at a bootstrap on the ResNets; every setup step matches the probes within 0.1 MB, including the three bootstrapping steps (matrices 3,298.5 MB, keys 6,664.0, switching keys 289.0, measured exactly as derived from the source).
+Lattigo: job 19898054 and, for ResNet34, 19909696, 3 runs each. HEonGPU: jobs 19879179 (small networks), 19883407 (ResNet20, resnet34_relu) and 19899343 (resnet34_silu), the ResNets on the current placement (6 and 11 bootstraps), exact pool peaks, no spread. HEonGPU peaks at a rotation on the small networks and at a bootstrap on the ResNets; every setup step matches the probes within 0.1 MB, including the three bootstrapping steps (matrices 3,298.5 MB, keys 6,664.0, switching keys 289.0, measured exactly as derived from the source).
 
 **The ResNets' −1.2% on Lattigo.** A probe run of resnet20_silu (25,653 probes) matches every object within 0.5% (Galois keys 9,143 measured / 9,128 model; bootstrapper 11,489 / 11,667; plaintexts 32,966 / 33,132 MB). The gap is the bootstrapper's freed DFT-generation values: Go keeps about 990 MB of their pages and does not reuse them for the plaintexts. That is Go's memory manager, which rule 4 does not model.
 
@@ -339,6 +476,7 @@ Before: two fitted terms (setup overhead, written buffers), medians −3.3% / �
 | 13–15 | small networks at N = 2^9 (insecure, below HEonGPU's minimum), primes under 30 bits, P raised to 50 bits failing the security check | secure N (2^13, 2^14), primes ≥ 30 bits, the same parameters on both libraries (`6bc1d5d5`, `3ce2b591`) |
 | 15b | ResNets could not run on HEonGPU: no bootstrapping, 61-bit P primes | `regular_bootstrapping` generated; P 60 bits on both (`9f0f9d23`) |
 | 15c | constants encoded over 26 primes and dropped in place: 82 GB of plaintexts | dropped out of place (`d8f54d49`) |
+| 15d | expressions with bootstrapping stopped on HEonGPU ("invalid modulus bit size": benchmarks_32_s40 and three training programs): 61-bit bootstrap primes | 60 bits, as for the ResNets (`582d1789`) |
 | 16 | SiLU ResNets reached the bootstrap with an invalid scale | SiLU from ciphertext operations only (`e958de94`) |
 | 25 | full_dnn's outputs overflowed a 33-bit first prime | 40-bit first prime (`32a44e96`) |
 | 26 | ResNet20's HEonGPU program took hours to compile | values in tables, constants in a binary file, one helper per operation kind (`5cda1701`, `dc767dd7`, `02f5241c`) |
@@ -368,10 +506,9 @@ Before: two fitted terms (setup overhead, written buffers), medians −3.3% / �
 
 ## 12. Open items
 
-1. **Remeasurement on the current compiler** (bench, train, networks; both libraries): HEonGPU chain 19899341 → 42 → 43 pending; section 8 is replaced by its results.
+1. **Remeasurement on the current compiler** (bench, train, networks): HEonGPU done except the four programs of fix 15d (job 19949961); Lattigo to finish.
 2. HEonGPU lenet −3.9% at a rotation: trace with per-operation probes.
-3. HEonGPU resnet34_silu: not measured yet.
-4. A held-out library (section 9).
+3. A held-out library (section 9).
 
 ## 13. Files
 

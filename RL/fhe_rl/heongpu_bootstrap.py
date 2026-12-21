@@ -1,5 +1,7 @@
 """HEonGPU 1.1.4's CKKS bootstrapping, sized from its source (src/lib/host/ckks/operator.cu, util.cu).
 
+The index logic below is ported from HEonGPU 1.1.4 (Apache License 2.0), translated to Python.
+
 gen_func_heongpu generates bootstrapping as Lattigo's default layout: above the circuit's primes,
 SlotsToCoeffs (3 primes), EvalMod (8) and CoeffsToSlots (4), P = log_p_boot, and
 HEArithmeticOperator::regular_bootstrapping with EvalModConfig(level_start)'s defaults (K 16, cosine
