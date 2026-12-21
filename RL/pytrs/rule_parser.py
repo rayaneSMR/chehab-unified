@@ -36,7 +36,8 @@ def parse_rules_from_text(rules_text: str) -> List[RewriteRule]:
         rule_type = rule_type or "normal"  # Default to "normal" if not specified
         
         # For vectorize rules, handle searcher/applier as operator strings
-        if rule_type in ["vectorize", "vectorize-flexible", "vectorize-rotation", "vectorize-rotation-flexible"]:
+        if rule_type in ["vectorize", "vectorize-flexible", "vectorize-rotation", "vectorize-rotation-flexible",
+                         "reduce-depth"]:
             # Clean the strings (remove quotes if present)
             searcher_clean = searcher_str.strip(' "')
             applier_clean = applier_str.strip(' "')

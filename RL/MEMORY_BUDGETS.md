@@ -177,7 +177,24 @@ At r = 0.75, B's programs cost 5 times the fastest program (median), the startin
 | C, r = 0.75, 0.85 | **75** | 0–1 / 69 | **61**, 47 / 69 |
 | C, r ≥ 0.95 | 5–7 | 12–24 / 69 | 35–36 / 69 |
 
-B, and C at tight budgets, never stop: they take all 75 actions and still end at the starting memory, more often the tighter the budget. Their actions therefore leave the memory unchanged or undo each other (identity rewrites such as `add-a-a+0` then `add-0-2`, or rewrites the compiler rejects, which are undone). Which ones is being checked (most frequent actions per policy and r, and one episode in full).
+B, and C at tight budgets, never stop: they take all 75 actions and still end at the starting memory, more often the tighter the budget. Their actions therefore leave the memory unchanged or undo each other (identity rewrites such as `add-a-a+0` then `add-0-2`, or rewrites the compiler rejects, which are undone). 
+
+**They loop on identity rewrites that cancel each other.** Most frequent actions:
+
+| | actions |
+|---|---|
+| B, r = 0.75 | `mul-a+b-1-a+b` 17%, `mul-a-a*1` 17%, `add-a-a+0` 13%, `sub-0-0-0` 11%, `sub-0-2` 8%, `add-0-0+0` 8%, `add-0-2` 7%: all insert or remove ×1, +0, −0 |
+| C, r = 0.75 | `mul-a-b-1-a-b` 40%, `exp-assoc-0` 14%, `mul-a-a*1` 8%, `mul-1-2` 8%, `mul-1` 7% |
+| B, C at r = 1.05 and unconstrained | identities still frequent, but packing appears (`add-vectorize`, `mul-vectorize` 3–14%) |
+
+One episode in full (B, r = 0.75, `expr_2`, M₀ = 30.6 MB): two `add-vectorize`, then `sub-a*b-0-a*b` (a·b → a·b − 0) and `sub-0-2` (a − 0 → a) alternately for the remaining 73 actions, memory 30.6 MB throughout.
+
+What it means:
+1. **The loop is a way of doing nothing without END.** A round trip costs almost nothing (the insertion loses 250/n of the speed reward, the removal gains 250/(n + 250)), and it ends on the starting program, so the memory penalty equals END's. Nothing makes END preferable.
+2. **At tight budgets the policies stop packing**, the only rewrite that lowers memory with the current rules (8.6.1), although packing never raises memory on the smallest paths. Likely cause: λ at its cap for the infeasible budgets pushes toward touching nothing.
+3. The loop costs 75 compilations per episode instead of about 10.
+
+**Proposed fix: no return to a state already visited in the episode.** An action leading to an expression already visited in the episode is masked. This cannot remove an optimal policy: the final reward and the memory penalty depend only on the final program; the speed part of the step reward, (x − y)/x for C_exec going from x to y, satisfies (x − y)/x ≤ ln(x/y) (since 1 − 1/t ≤ ln t), and the logarithms sum to 0 around a cycle, so a cycle earns at most 0; the key part, (k − k′)/n, sums to exactly 0 (this holds for non-negative preference weights and the default `lambda_env = lambda_kl = 0`, whose bonuses are not sums of differences). **Implemented (`FHE_RL_NO_REVISIT=1`, `env_unified.py`).** Computing the result of every action to build the mask cost 102 ms per step against 55, so the block is lazy: an action whose result is already visited is treated as an invalid rewrite (reward −1, no compilation, state unchanged) and is masked from then on in that state. The visited set holds the expressions of the episode, reset at each episode. Off by default, so older runs are unchanged. Local test (WSL, 513 random steps on the benchmarks): 57 ms per step and 3 returns without it, 48 ms and 0 returns with it; on `expr_2`-like loops, `sub-a*b-0-a*b` → `sub-0-2` is masked after the first round trip.
 
 #### 8.6.3 The missing rules: reducing the multiplicative depth
 
@@ -189,7 +206,18 @@ B, and C at tight budgets, never stop: they take all 75 actions and still end at
 1. **every product of n factors** into the grouping of least depth: repeatedly multiply the two shallowest factors (tree-height reduction, Baer & Bovet 1968, Brent 1974; that this grouping is optimal follows from the exchange argument of Huffman's algorithm, with max in place of +);
 2. **every polynomial of one variable with constant coefficients** into **Estrin's form** (Estrin 1960): pairs c₂ᵢ + c₂ᵢ₊₁x combined with x², x⁴, …; depth about log₂ d instead of d.
 
-Both keep the value of the expression (checked on random inputs) and leave C_exec unchanged or lower.
+Both keep the value of the expression (checked on random inputs). C_exec is unchanged or lower on the benchmarks, higher on Horner polynomials (8.6.4).
+
+**Implemented** in `pytrs/depth.py` (rule type `reduce-depth`, declared in `rules_depth.txt`). The environment loads it when `FHE_RL_EXTRA_RULES=rules_depth.txt` (files separated by `:`, relative to `RL/`); unset, the action space is the old one, so trained models still load. Through the environment (Lattigo, one step):
+
+| Program | Memory | C_exec | Step reward |
+|---|---|---|---|
+| benchmarks_24 | 876.9 → 358.3 MB | 40,271 → 40,267 | +0.0001 |
+| benchmarks_67 | 699.9 → 179.4 MB | 18,279 → 18,265 | +0.0008 |
+| Horner degree 14 | 16,073.4 → 55.3 MB | 7,044 → 9,262 | −0.31 |
+| benchmarks_6 (no deep product) | masked | | |
+
+On some programs one application exposes new product chains and the action stays available; each application strictly lowers the depth of the subtrees it rewrites, so the sequence ends (benchmarks_24, 67: after 2 applications).
 
 **Results, Lattigo, current compiler:**
 
@@ -234,7 +262,7 @@ On 21 of the 27 programs it applies to, the single action goes lower than the be
              "| ends at M0:", sum(abs(x[2] - 1) < 1e-6 for x in v))
    EOF
    ```
-2. Put `reduce-depth` into pytrs (a rule type, like `de-rotate`) and into the environment's list of rule types; the action space grows by one rule, so the policies are retrained.
+2. Done: `reduce-depth` in pytrs and in the environment (8.6.3), no return to a visited state (8.6.2). Next: retrain B and C with `FHE_RL_EXTRA_RULES=rules_depth.txt FHE_RL_NO_REVISIT=1`; the action space grows by one rule, so they are evaluated separately from the old models.
 3. Recompute the payoff table with it (M_min falls for many programs, so more budgets below the start become reachable).
 4. Make C_exec depend on depth (8.6.4).
 5. Then design and compare the new budget method against A, B and C.
@@ -264,7 +292,7 @@ The noise constraint keeps its absolute budgets and one-hot, so trained noise mo
 
 ## 10. Open
 
-1. Budgets below the start (8.5, 8.6): find the actions B and C loop on (8.6.2); add `reduce-depth`; a depth-aware C_exec.
+1. Budgets below the start (8.5, 8.6): retrain B and C with `reduce-depth` and no revisits; a depth-aware C_exec.
 2. The evaluation grid of r and the device memories (section 3).
 3. The payoff table on HEonGPU.
 4. How often rewrites are undone (`estimate_failures` in the training logs).

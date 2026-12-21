@@ -88,7 +88,19 @@ def create_rules(path: str = None, rotations_rules_path: str = None, rules_subse
                 cand2 = os.path.join(repo_root, "rotations_rules.txt")
                 if os.path.exists(cand2):
                     rotations_rules_path = cand2
-    return _create_rules(path, rotations_rules_path)
+    rules = _create_rules(path, rotations_rules_path)
+    # Rules added after the others, from the files of $FHE_RL_EXTRA_RULES (separated by ":"), e.g.
+    # RL/rules_depth.txt. Unset, the action space is the one existing models were trained with; set,
+    # the models must be trained, tested and evaluated with the same value. A relative path is taken
+    # from RL/. Not for the rotation-only subset.
+    extra = os.environ.get("FHE_RL_EXTRA_RULES", "")
+    if extra and rules_subset != "rotations":
+        rl_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for f in extra.split(":"):
+            f = f if os.path.isabs(f) else os.path.join(rl_dir, f)
+            for name, rule in _create_rules(f, None).items():
+                rules.setdefault(name, rule)
+    return rules
 
 def load_embedding_model_dynamic(checkpoint_path=None, device=DEVICE):
     embeddings_model = TRAE()  

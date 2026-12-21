@@ -88,6 +88,10 @@ class RewriteRule:
             self.max_vector_size = MAX_VECTOR_SIZE
             self.lhs = None
             self.rhs = None
+        elif rule_type == "reduce-depth":
+            # Code rule (pytrs/depth.py): searcher and applier are unused.
+            self.lhs = None
+            self.rhs = None
         else:
             # Regular rule behavior
             self.lhs = Pattern(lhs)
@@ -491,6 +495,9 @@ class RewriteRule:
             return self._find_vectorize_matches(expr)
         elif self.rule_type == "de-rotate":
             return [([], expr)] if self._derotate_all(expr) is not None else []
+        elif self.rule_type == "reduce-depth":
+            from depth import targets
+            return [([], expr)] if targets(expr) else []
         else:
             # Regular rules
             matches: List[Tuple[List[int], Expr]] = []
@@ -621,6 +628,9 @@ class RewriteRule:
     ) -> Expr:
         if self.rule_type == "de-rotate":
             return self._derotate_all(expr) or expr
+        if self.rule_type == "reduce-depth":
+            from depth import reduce_depth
+            return reduce_depth(expr) or expr
         if path is not None:
             return self._apply_via_path(expr, path)
         if match is not None:
@@ -691,5 +701,7 @@ class RewriteRule:
             return f"name:{self.name},type:vectorize-rotation,scalar_op:{self.scalar_op},vector_op:{self.vector_op},max_size:{self.max_vector_size}"
         elif self.rule_type == "vectorize-rotation-flexible":
             return f"name:{self.name},type:vectorize-rotation-flexible,target_ops:{self.target_ops},vector_op:{self.vector_op},max_size:{self.max_vector_size}"
+        elif self.lhs is None:
+            return f"name:{self.name},type:{self.rule_type}"
         else:
             return f"name:{self.name},searcher:{self.lhs.expr},applier:{self.rhs}"

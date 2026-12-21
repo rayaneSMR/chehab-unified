@@ -149,6 +149,17 @@ class fheEnvUnified(gym.Env):
         self._MASK_CACHE_MAX = 20_000
         self._emb_cache = {}
         self._mask_cache = {}
+        # No return to a state already visited in the episode ($FHE_RL_NO_REVISIT=1): an action whose
+        # result is an expression of the episode so far is invalid (state unchanged, -1, no compilation)
+        # and masked for the rest of the episode in that state. It removes no optimal policy: the
+        # final reward and the constraint depend only on the final program, and around a cycle the step
+        # rewards sum to at most 0 ((x - y) / x <= ln(x / y) for the speed part, whose logarithms sum to
+        # 0; the key part sums to exactly 0). It removes the loops of identity rewrites that cancel each
+        # other (e.g. add-a-a+0 then add-0-2), on which trained policies spent their 75 actions.
+        # RL/MEMORY_BUDGETS.md section 8.6.2. Off by default: earlier runs are unchanged.
+        self.no_revisit = os.environ.get("FHE_RL_NO_REVISIT", "0") == "1"
+        self.visited = set()
+        self._blocked = {}   # expression -> actions found to lead back to a visited state
 
         # Clamping threads inside each worker environment to prevent thread contention
         torch.set_num_threads(1)
@@ -335,6 +346,8 @@ class fheEnvUnified(gym.Env):
         else:
             raise EstimateError(f"the {self.metric_name} of none of the {len(self.expressions)} expressions can be estimated")
         self.initial_expression = self.expression
+        self.visited = {self.expression}
+        self._blocked = {}
         self.steps = 0
 
         # Base costs
@@ -503,6 +516,12 @@ class fheEnvUnified(gym.Env):
                     reward = self.calculate_final_reward()
                     obs = self._get_obs(self.curr_constraint)
                     return obs, reward, terminated, True, self._step_info(reward, terminated, True)
+            if not invalid and self.no_revisit and temp in self.visited:
+                # Back to a state of this episode (or no change): invalid, and masked from now on here.
+                if self.verbose:
+                    print(f"[env] {rule_name} returns to a visited state: invalid")
+                self._blocked.setdefault(self.expression, set()).add(int(action))
+                invalid = True
             if not invalid:
                 try:
                     new_constraint = self._estimate(temp)
@@ -516,6 +535,7 @@ class fheEnvUnified(gym.Env):
             reward = -1.0
         elif rule_name != "END":
             self.expression = temp
+            self.visited.add(temp)
             self.curr_constraint = new_constraint
 
             try:
@@ -709,7 +729,7 @@ class fheEnvUnified(gym.Env):
 
     _NON_REGULAR_RULE_TYPES = (
         "vectorize", "vectorize-flexible", "vectorize-rotation",
-        "vectorize-rotation-flexible", "de-rotate",
+        "vectorize-rotation-flexible", "de-rotate", "reduce-depth",
     )
 
     def _find_matches(self, rule_obj, parsed):
@@ -839,6 +859,16 @@ class fheEnvUnified(gym.Env):
                                              dtype=np.float32)
 
     def get_action_mask(self) -> np.ndarray:
+        mask = self._base_action_mask()
+        blocked = self._blocked.get(self.expression) if self.no_revisit else None
+        if blocked:
+            for a in blocked:
+                mask[a] = 0.0
+            if not np.any(mask):
+                mask[self._end_action()] = 1.0
+        return mask
+
+    def _base_action_mask(self) -> np.ndarray:
         n_actions = len(self.rules.keys()) * self.max_positions
         mask = np.zeros(n_actions, dtype=np.float32)
         try:
