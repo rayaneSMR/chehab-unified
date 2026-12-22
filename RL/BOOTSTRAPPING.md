@@ -98,6 +98,15 @@ The term ids are the export's: the plan is computed at export time, its bootstra
 | ReLU: solve time | 10.9 s | 150 s |
 | SiLU, textbook cost model (`work`) | 4, 181, 140,938,721 | identical, 216 s against 13 s |
 
+On the larger networks (ReLU, the same latency table: they have ResNet20's parameters), compiler only:
+
+| Network | Bootstraps | Rescales | Joint plan | As compiled (lazy) | Change | Lower bound | Solve |
+|---|---|---|---|---|---|---|---|
+| ResNet34 | 7 | 324 | 433.2 s | 594.3 s | −27.1% | 430.7 s (the plan is within 0.6% of the optimum) | 12 s |
+| ResNet50 | 15 | 569 | 737.7 s | 994.8 s | −25.8% | 574.7 s (within 28%) | 65 s |
+
+Modelled times, sums of the measured latencies; on ResNet20 the model overestimated both runs by about 20% but kept their ratio (2.4, Results).
+
 Identical means the same bootstraps, rescales, level and degree of every term, and the same lower bound. The Python `check` replays the C++ plan to the same cost. The Go program `joint_program.py` writes from the compiler's plan is byte for byte the one it writes from its own.
 
 **Running a plan.** `python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go> [--plan export]` rewrites a generated Lattigo program so that it follows the joint plan: only the operations change. With `--plan export` it applies the compiler's plan; otherwise it solves itself. `PLACEMENTS="lazy joint" RUN=1` in `scripts/compare_bootstrap_placement.sbatch` runs it against lazy, with the compiler's plan.
@@ -179,5 +188,5 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4); the lazy, Orion and optimal placements do not use it yet.
-3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; time ResNet34 and ResNet50 (ResNet20 is timed); check the output error with trained weights; a tighter bound on ResNet50.
+3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; run ResNet34 and ResNet50 (their plans are modelled; ResNet20 is timed); check the output error with trained weights; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
