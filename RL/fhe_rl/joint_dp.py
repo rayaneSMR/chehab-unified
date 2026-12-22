@@ -38,14 +38,22 @@ KINDS = ("add", "rotate", "mul_plain", "mul", "square", "rescale")
 class Work:
     """Modular multiplications of textbook RNS-CKKS (hybrid key switching), by kind and level."""
 
+    @staticmethod
+    def switch_parts(log_n: int, alpha: int, level: int) -> dict[str, float]:
+        """A key switch at this level, part by part: the INTT of the switched polynomial, its
+        decomposition (ModUp of each digit to Q+P, NTT), the inner product with the key, and the
+        ModDown of the two results."""
+        ntt, q = log_n / 2, level + 1  # ntt: per coefficient of a limb
+        digits, raised = math.ceil(q / alpha), q + alpha
+        return dict(intt=q * ntt, decompose=digits * (raised * ntt + alpha * raised), inner=2 * digits * raised,
+                    mod_down=2 * (alpha * ntt + alpha * q + q * ntt + q))
+
     def __init__(self, log_n: int, alpha: int, levels: int, terms: int):
         ntt = log_n / 2  # per coefficient of a limb
         self.by_level = {k: [] for k in KINDS}
         for level in range(levels + 1):
             q = level + 1
-            digits, raised = math.ceil(q / alpha), q + alpha
-            switch = (q * ntt + digits * (raised * ntt + alpha * raised) + 2 * digits * raised
-                      + 2 * (alpha * ntt + alpha * q + q * ntt + q))
+            switch = sum(self.switch_parts(log_n, alpha, level).values())
             costs = dict(add=0, rotate=switch, mul_plain=2 * q, mul=4 * q + switch, square=3 * q + switch,
                          rescale=2 * (q * ntt + level))
             for k in KINDS:

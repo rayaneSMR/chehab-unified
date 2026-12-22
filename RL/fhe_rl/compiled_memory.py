@@ -97,6 +97,9 @@ class CompiledMemoryEstimator:
         (self._dir / "run").mkdir()
         self._cache: OrderedDict[str, dict | CompileError] = OrderedDict()
         self._cache_size = cache_size
+        # Also compute C_exec of the compiled program (exec_cost.program_cost) into details()["exec"]:
+        # set before the first estimate, the cache holding it from then on.
+        self.with_exec = False
 
     def program(self, expr: str) -> dict:
         """The program the compiler generates for the expression (chehab-program/1)."""
@@ -137,6 +140,9 @@ class CompiledMemoryEstimator:
                      "rotation_keys": len(program["rotation_steps"]),
                      "components": {k: v for k, v in peak.as_mb().items() if k != "total"},
                      "total": peak.total / MB}
+            if self.with_exec:
+                from .exec_cost import program_cost
+                found["exec"] = program_cost(program)
         except CompileError as e:
             found = e
         self._cache[expr] = found

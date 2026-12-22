@@ -19,6 +19,7 @@ BOOTSTRAP_COUNTS_DIR = Path(__file__).resolve().parent / "bootstrap_counts"
 BTPCOUNTS_SRC = Path(__file__).resolve().parents[2] / "benchmarks" / "memory_costs"
 _bootstrap_counts: dict[str, dict] = {}
 BOOTSTRAP_COUNTS_FIELDS = {"cts_level_start", "stc_level_start", "imag_part", "mod1"}
+MATRIX_FIELDS = {"giant_steps"}
 
 
 def bootstrap_counts(program: dict) -> dict:
@@ -30,7 +31,12 @@ def bootstrap_counts(program: dict) -> dict:
         return _bootstrap_counts[key]
     path = BOOTSTRAP_COUNTS_DIR / f"{key}.json"
     # A file written by an older btpcounts lacks the fields added since: generate it again.
-    stale = path.exists() and not BOOTSTRAP_COUNTS_FIELDS <= json.loads(path.read_text()).keys()
+    if path.exists():
+        old = json.loads(path.read_text())
+        stale = not (BOOTSTRAP_COUNTS_FIELDS <= old.keys()
+                     and all(MATRIX_FIELDS <= m.keys() for m in old.get("matrices", [])))
+    else:
+        stale = False
     if not path.exists() or stale:
         import subprocess
         import tempfile
@@ -94,6 +100,14 @@ def power_basis(degree: int) -> int:
     (an upper bound for odd or even polynomials)."""
     if degree < 1:
         return 0
+    powers, log_degree, log_split = basis_powers(degree)
+    # EvaluatePatersonStockmeyerPolynomialVector: a result and a temporary per split level.
+    return len(powers) + 2 * (log_degree - log_split) + 1
+
+
+def basis_powers(degree: int) -> tuple[set[int], int, int]:
+    """The powers of x in he.EvaluatePolynomial's power basis for this degree, logDegree and logSplit
+    (see power_basis)."""
     log_degree = degree.bit_length()
     log_split = log_degree >> 1
     a = (1 << log_split) + (1 << (log_degree - log_split)) + log_degree - log_split - 3
@@ -119,8 +133,7 @@ def power_basis(degree: int) -> int:
     gen(1 << (log_degree - 1))
     for i in range((1 << log_split) - 1, 2, -1):
         gen(i)
-    # EvaluatePatersonStockmeyerPolynomialVector: a result and a temporary per split level.
-    return len(powers) + 2 * (log_degree - log_split) + 1
+    return powers, log_degree, log_split
 
 
 def bootstrap_work(program: dict) -> int:

@@ -46,6 +46,9 @@ type matrix struct {
 	// excluded): GetPreRotatedCiphertextForDiagonalMatrixMultiplication allocates one QP ciphertext
 	// (NewElementExtended) per baby step, freed after the matrix.
 	BabySteps int `json:"baby_steps"`
+	// Giant steps (he.BSGSIndex's index, rotation 0 excluded): MultiplyByDiagMatrixBSGS does one
+	// ModDown and one key switch for each.
+	GiantSteps int `json:"giant_steps"`
 }
 
 // mod1 is what sizes EvalMod (hefloat.Mod1Evaluator): the polynomials it evaluates and the level it
@@ -168,7 +171,7 @@ func main() {
 		for i := range d.lit.Levels {
 			for j := 0; j < d.lit.Levels[i]; j++ {
 				list := diags[idx].DiagonalsIndexList()
-				n, baby := len(list), 0
+				n, baby, giant := len(list), 0, 0
 				if d.lit.LogBSGSRatio >= 0 {
 					n1 := he.FindBestBSGSRatio(list, cols, d.lit.LogBSGSRatio)
 					index, _, rotN2 := he.BSGSIndex(list, cols, n1)
@@ -181,8 +184,13 @@ func main() {
 							baby++
 						}
 					}
+					for j := range index {
+						if j != 0 {
+							giant++
+						}
+					}
 				}
-				c.Matrices = append(c.Matrices, matrix{DFT: d.name, Level: level, Vectors: n, BabySteps: baby})
+				c.Matrices = append(c.Matrices, matrix{DFT: d.name, Level: level, Vectors: n, BabySteps: baby, GiantSteps: giant})
 				idx++
 			}
 			level -= pb.LevelsConsumedPerRescaling()

@@ -246,6 +246,39 @@ On 21 of the 27 programs it applies to, the single action goes lower than the be
 
 `pytrs/cost.py` counts operations in the tree, but not levels or bootstrapping. It rates the Horner form of `horner_poly_deg14` (16 GB, needs bootstrapping) as cheaper than Estrin's (55 MB): 7,044 against 9,262. A policy that optimizes speed is thus pushed toward the deepest forms. C_exec should charge an operation by the level it runs at, and charge the bootstraps.
 
+**Implemented: C_exec of the compiled program (`fhe_rl/exec_cost.py`, `FHE_RL_EXEC_COST=compiled`).** The cost is counted in modular multiplications, on the program the compiler generates for the state (the one the memory estimator compiles anyway, so no extra compilation):
+
+* **Operations:** each one costs what textbook RNS-CKKS with hybrid key switching costs at the level it runs at (`joint_dp.Work`, the model of the joint placement). A key switch at level l works on l + 1 primes: the INTT of the polynomial, the decomposition of its digits into Q + P, the inner product with the key, and the ModDown. The levels are those of the compiler's program, replayed with its bootstraps (`joint_dp.as_compiled`).
+* **Bootstraps:** each one costs the operations of Lattigo v5.0.7's bootstrapping circuit, counted from its source with the same model, on the bootstrapping parameters:
+  * ModUp: two key switches (to and from the sparse secret), and the lift to the top level;
+  * CoeffsToSlots and SlotsToCoeffs: one cost per DFT matrix, from `MultiplyByDiagMatrixBSGS`: one decomposition, one hoisted rotation per baby step, one plaintext product per vector, and one ModDown and key switch per giant step;
+  * the conjugation;
+  * EvalMod, once per part: the power basis and the Paterson–Stockmeyer products of its polynomial, then the double-angle squarings.
+
+  The vectors and baby and giant steps of each matrix are those Lattigo itself reports (`benchmarks/memory_costs/btpcounts`, which now also records `giant_steps`).
+* **No fitted constant.** Measured on the ResNet20 parameters (`oplatency`, job 19938238), the model gives these ratios:
+
+  | ratio | model | measured |
+  |---|---|---|
+  | bootstrap / rotation at level 10 | 178.0 | 177.8 |
+  | bootstrap / rotation at level 5 | 423.5 | 417.5 |
+  | bootstrap / multiplication at level 10 | 171.3 | 169.9 |
+  | multiplication / rotation at level 10 | 1.039 | 1.046 |
+  | rescale / rotation at level 10 | 0.174 | 0.186 |
+  | plaintext product / rotation at level 10 | 0.020 | 0.025 |
+
+  The model counts no memory traffic, which is what the cheapest operations spend most of their time on: it underrates plaintext products by about 20%.
+
+**Effect on the step reward of `reduce-depth`** (one step through the environment, Lattigo):
+
+| Program | Memory | C_exec tree → compiled | Step reward, tree | Step reward, compiled |
+|---|---|---|---|---|
+| benchmarks_24 | 876.9 → 358.3 MB | 41,100 → 28,600 | +0.0001 | **+0.30** |
+| benchmarks_67 | 699.9 → 179.4 MB | 45,900 → 17,500 | +0.0008 | **+0.62** |
+| Horner degree 14 | 16,073 → 55 MB | 259,600 → 2,860 | −0.31 | **+0.99** |
+
+With the compiled C_exec, speed and memory point the same way for depth: the rewrite that removes the bootstraps is the one that saves the most time. Step time is unchanged (46 ms with it, 47 ms without, 513 random steps). The no-revisit argument of 8.6.2 still holds, since this cost also depends only on the state. HEonGPU's bootstrap is not modelled yet (an error if asked).
+
 #### 8.6.5 Next steps
 
 1. Done (8.6.2): B and C do not stop early, they loop for 75 actions; next, which actions they loop on. The summary of 8.6.2 was produced by:
@@ -264,7 +297,7 @@ On 21 of the 27 programs it applies to, the single action goes lower than the be
    ```
 2. Done: `reduce-depth` in pytrs and in the environment (8.6.3), no return to a visited state (8.6.2). Next: retrain B and C with `FHE_RL_EXTRA_RULES=rules_depth.txt FHE_RL_NO_REVISIT=1`; the action space grows by one rule, so they are evaluated separately from the old models.
 3. Recompute the payoff table with it (M_min falls for many programs, so more budgets below the start become reachable).
-4. Make C_exec depend on depth (8.6.4).
+4. Done: C_exec of the compiled program (8.6.4). Next: train with it (`FHE_RL_EXEC_COST=compiled`); the evaluation scripts still report the tree C_exec (`test._get_split_costs`).
 5. Then design and compare the new budget method against A, B and C.
 
 Prototypes (local, outside the repository): `C:\claude-work\shrink\estrin_rule.py` (the rule), `paths.py` (the payoff search with its path), `estrin_test.py` and `estrin_scan.py` (checks and scans), `bench_*.jsonl` (the 33 paths).
@@ -292,7 +325,7 @@ The noise constraint keeps its absolute budgets and one-hot, so trained noise mo
 
 ## 10. Open
 
-1. Budgets below the start (8.5, 8.6): retrain B and C with `reduce-depth` and no revisits; a depth-aware C_exec.
+1. Budgets below the start (8.5, 8.6): A, B and C retrained with `reduce-depth` and no revisits (jobs 19975751–53); then with the compiled C_exec.
 2. The evaluation grid of r and the device memories (section 3).
 3. The payoff table on HEonGPU.
 4. How often rewrites are undone (`estimate_failures` in the training logs).

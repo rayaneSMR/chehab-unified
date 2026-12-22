@@ -49,7 +49,11 @@ class Program:
 
 
 def load(path: str) -> Program:
-    data = json.load(open(path))
+    return from_export(json.load(open(path)))
+
+
+def from_export(data: dict) -> Program:
+    """The program of a chehab-program/1 export (as CompiledMemoryEstimator.program returns it)."""
     params = data["params"]
     terms = data["terms"]
     cipher = {t["id"] for t in terms if t.get("type") == "cipher"}

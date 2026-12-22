@@ -6,7 +6,7 @@ import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 from pytrs import parse_sexpr, expr_to_str
-from pytrs.cost import split_cost_mo, exec_cost_mo
+from pytrs.cost import split_cost_mo, exec_cost_mo, keys_cost
 import torch
 
 from .config import get_tokenizer_type
@@ -211,6 +211,19 @@ class fheEnvUnified(gym.Env):
 
         self.noise_estimator = self.estimator  # Compatibility alias
 
+        # C_exec ($FHE_RL_EXEC_COST): "tree" (default) counts the operations of the expression
+        # (pytrs.cost.exec_cost_mo), ignoring levels and bootstrapping; "compiled" counts the modular
+        # multiplications of the program the compiler generates, each operation at its level, the
+        # bootstraps included (exec_cost.py; RL/MEMORY_BUDGETS.md section 8.6.4). Memory metric only:
+        # it reads the program the memory estimator compiles anyway.
+        self.exec_cost = os.environ.get("FHE_RL_EXEC_COST", "tree")
+        if self.exec_cost not in ("tree", "compiled"):
+            raise ValueError(f"FHE_RL_EXEC_COST must be tree or compiled, not {self.exec_cost!r}")
+        if self.exec_cost == "compiled":
+            if self.constraint_metric != "mem":
+                raise ValueError("FHE_RL_EXEC_COST=compiled needs the memory metric")
+            self.estimator.with_exec = True
+
         if budget_options is not None:
             self.budget_options = list(budget_options)
         else:
@@ -286,7 +299,10 @@ class fheEnvUnified(gym.Env):
         self.pref_locked = False
 
     def get_split_costs(self, expr_str):
-        # (C_exec, C_keys): C_exec = C_ops + rotations_cost + D_circ + D_mult, C_keys = unique rotation keys
+        # (C_exec, C_keys): C_exec = C_ops + rotations_cost + D_circ + D_mult, or that of the compiled
+        # program ($FHE_RL_EXEC_COST=compiled); C_keys = unique rotation keys
+        if self.exec_cost == "compiled":
+            return self.get_cost(expr_str), keys_cost(parse_sexpr(expr_str))
         return split_cost_mo(parse_sexpr(expr_str))
 
     def _sample_preference(self) -> tuple[np.ndarray, str]:
@@ -725,6 +741,8 @@ class fheEnvUnified(gym.Env):
 
     def get_cost(self, expr: str) -> float:
         # "Total cost" reported in logs/tests = C_exec (keys are tracked separately)
+        if self.exec_cost == "compiled":
+            return self.estimator.details(expr)["exec"]
         return exec_cost_mo(parse_sexpr(expr))
 
     _NON_REGULAR_RULE_TYPES = (
