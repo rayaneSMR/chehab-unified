@@ -16,6 +16,8 @@
 #   NETWORKS="lenet resnet20_relu" RUN=1 sbatch scripts/compare_bootstrap_placement.sbatch
 #   NETWORKS=resnet20_relu PLACEMENTS="lazy joint" RUN=1 sbatch scripts/compare_bootstrap_placement.sbatch
 #
+# Placements: lazy, lazy0 (lazy where a Lattigo product may reach level 0), orion, optimal, joint.
+#
 # "joint" is the lazy program rewritten by RL/fhe_rl/joint_program.py to follow the joint placement of
 # bootstraps and rescales, with the latency table $LATENCY; the compiler computes the plan
 # (--joint-plan, src/fheco/ckks/joint_placement.cpp) and the script applies it (--plan export).

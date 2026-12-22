@@ -184,9 +184,10 @@ std::vector<size_t> LevelDAG::get_bootstrap_locations()
     const auto op_type = term->op_code().type();
     // In HEonGPU every level-consuming op ends with its rescale (see estimate_term_depth), so a
     // product may reach level 0 as well; its bootstrap() drops to Q0 before bootstrapping anyway.
+    // lazy0: on Lattigo too, since its bootstrapping accepts an input at level 0 (BOOTSTRAPPING.md 2.4).
     const int min_output_level =
       op_type == ir::OpCode::Type::rescale || op_type == ir::OpCode::Type::mod_switch ||
-      params_.plain_mul_consumes_level ? 0 : 1;
+      params_.plain_mul_consumes_level || params_.bootstrap_placement == BootstrapPlacement::lazy0 ? 0 : 1;
     // Below level 0 the operation cannot run: a bootstrap is always needed. Level 0 itself is
     // avoided only when a level-consuming operation follows. Every operand too low is
     // bootstrapped (a product of two ciphertexts both at the bottom needs both).

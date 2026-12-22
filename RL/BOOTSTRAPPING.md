@@ -131,6 +131,15 @@ Identical means the same bootstraps, rescales, level and degree of every term, a
 - Counting bootstraps alone is not enough: on ResNet50 the three others place 15 each and differ by 25% in time, because the levels the rest of the program runs at differ.
 - It is at most 6.1% above the optimum on ResNet20, 0.6% on ResNet34 and 17.4% on ResNet50.
 
+**Lazy with products reaching level 0 (`--bootstrap-placement lazy0`).** Lazy keeps a Lattigo product's result at level 1 or more when more products follow (2.1), although a bootstrap accepts an input at level 0. `lazy0` drops that rule, to measure how much of the joint plan's gain it explains. It does the opposite: more bootstraps and a slower program (modelled with the same latency table, generated locally):
+
+| Network | lazy | lazy0 | joint |
+|---|---|---|---|
+| ResNet20 | 5 bootstraps, 324.7 s | 6 bootstraps, 385.4 s (+18.7%) | 4 bootstraps, 250.0 s |
+| ResNet34 | 10 bootstraps, 594.3 s | 11 bootstraps, 659.5 s (+11.0%) | 7 bootstraps, 433.2 s |
+
+The joint plan is the same from either program, since it re-places every bootstrap and rescale. So the joint plan's gain does not come from reaching level 0. Using up every level before bootstrapping is the greedy rule of 2.1; it is optimal on a chain, but at a join it can leave both branches at the bottom, each then needing its own bootstrap (a likely cause, not traced). ResNet50 does not fit in the local machine's memory: it is to be generated on the cluster.
+
 **Real run, ResNet20 (ReLU, Lattigo, job 19949960, one run each):**
 
 | | lazy | joint |
@@ -210,6 +219,6 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 ## 6. Open
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
-2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4); the lazy, Orion and optimal placements do not use it yet.
+2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4). In lazy it costs more than it saves (`lazy0`, 2.4: one more bootstrap on ResNet20 and ResNet34); Orion and optimal do not use it yet.
 3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; repeated runs of the three networks (one run each so far; ResNet50's lazy program took 583 s and 800 s in two jobs); check the output error with trained weights; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.

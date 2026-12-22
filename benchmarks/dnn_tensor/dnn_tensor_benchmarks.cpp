@@ -481,9 +481,10 @@ int main(int argc, char **argv)
       // fewest bootstraps for the program's operation order (src/fheco/ckks/optimal_placement.hpp)
       const string value = argv[index];
       if (value == "lazy") bootstrap_placement = ckks::BootstrapPlacement::lazy;
+      else if (value == "lazy0") bootstrap_placement = ckks::BootstrapPlacement::lazy0;
       else if (value == "orion") bootstrap_placement = ckks::BootstrapPlacement::orion;
       else if (value == "optimal") bootstrap_placement = ckks::BootstrapPlacement::optimal;
-      else throw invalid_argument("--bootstrap-placement must be lazy, orion or optimal");
+      else throw invalid_argument("--bootstrap-placement must be lazy, lazy0, orion or optimal");
     }
     else if (argument == "--joint-plan" && ++index < argc)
     {

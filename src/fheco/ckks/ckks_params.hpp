@@ -35,10 +35,12 @@ enum class RingType
  */
 // Where bootstraps go (see BootstrapSolver): lazy bootstraps a ciphertext only when the next
 // product would run out of levels; orion is Orion's shortest path on the network's layer graph;
-// optimal is the fewest bootstraps for the program's operation order (optimal_placement.hpp).
+// optimal is the fewest bootstraps for the program's operation order (optimal_placement.hpp);
+// lazy0 is lazy where a Lattigo product may also leave its result at level 0 (a bootstrap accepts it).
 enum class BootstrapPlacement
 {
   lazy,
+  lazy0,
   orion,
   optimal
 };
