@@ -105,7 +105,7 @@ On the larger networks (ReLU, the same latency table: they have ResNet20's param
 | ResNet34 | 7 | 324 | 433.2 s | 594.3 s | −27.1% | 430.7 s (the plan is within 0.6% of the optimum) | 12 s |
 | ResNet50 | 15 | 569 | 737.7 s | 994.8 s | −25.8% | 574.7 s (within 28%) | 65 s |
 
-Modelled times, sums of the measured latencies; on ResNet20 the model overestimated both runs by about 20% but kept their ratio (2.4, Results).
+Modelled times, sums of the measured latencies; on ResNet20 the model overestimated both runs by about 20% but kept their ratio (2.4, Results). Measured since: ResNet34 −26.8%; ResNet50 −24.9% in one job and +6.8% in another (2.4, Real run).
 
 Identical means the same bootstraps, rescales, level and degree of every term, and the same lower bound. The Python `check` replays the C++ plan to the same cost. The Go program `joint_program.py` writes from the compiler's plan is byte for byte the one it writes from its own.
 
@@ -141,6 +141,29 @@ Identical means the same bootstraps, rescales, level and degree of every term, a
 | level at the end | 3 | 0 |
 
 The model overestimates both runs by about 20% (the latency table was measured on another node), but the ratio holds: measured 0.774, modelled 0.770. The output error is NaN in both programs, lazy included, so it does not come from the joint placement: the placeholder weights push values out of the range a bootstrap accepts. Correctness on real ciphertexts therefore still rests on the 18 random networks above, until the trained weights are available.
+
+**Real run, ResNet34 (ReLU, Lattigo, job 19979125, node dn105, one run each, the compiler's plan):**
+
+| | lazy | joint |
+|---|---|---|
+| compute time | 570.8 s | **417.7 s** (−26.8%) |
+| modelled | 594.3 s | 433.2 s (−27.1%) |
+| bootstraps | 10 | 7 |
+| level at the end | 9 | 0 |
+
+Measured ratio 0.732, modelled 0.729. The whole run (key generation and setup included) took 1037 s and 885 s: the setup, about 466 s, is the same in both.
+
+**Real run, ResNet50 (ReLU, Lattigo, the compiler's plan, one run each per job):**
+
+| | lazy | joint |
+|---|---|---|
+| compute time, job 19980673 (node cn245, joint first) | 799.7 s | **600.8 s** (−24.9%) |
+| compute time, job 19979127 (node cn243, lazy first) | 582.6 s | 622.0 s (+6.8%) |
+| modelled | 994.8 s | 737.7 s (−25.8%) |
+| peak memory (job 19980673) | 170.1 GB | 167.9 GB |
+| bootstraps | 15 | 15 |
+
+The second job matches the model's ratio (measured 0.751, modelled 0.742). The first does not, and the gap is in its lazy run: the joint program took 622.0 s and 600.8 s in the two jobs, the lazy one 582.6 s and 799.7 s. The garbage collector takes 0% of the time in both programs, and the joint program uses slightly less memory, so neither memory nor collection explains the first job. One run per program is not enough on these nodes: the paper's numbers need repeated runs.
 
 ## 3. Comparison
 
@@ -188,5 +211,5 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4); the lazy, Orion and optimal placements do not use it yet.
-3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; run ResNet34 and ResNet50 (their plans are modelled; ResNet20 is timed); check the output error with trained weights; a tighter bound on ResNet50.
+3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; repeated runs of the three networks (one run each so far; ResNet50's lazy program took 583 s and 800 s in two jobs); check the output error with trained weights; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
