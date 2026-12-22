@@ -14,6 +14,8 @@
 #   ALGO=lagrangian_pid          A: one PID lambda for every budget (the current method)
 #   ALGO=lagrangian_conditioned  B: lambda(r) in the reward
 #   ALGO=ppo_lagrangian          C: lambda(r) and a cost critic
+#   ALGO=ppo METHOD=feasibility_first  D: no multiplier, Deb's feasibility rules as a shaped reward
+#                                      (RL/MEMORY_BUDGETS.md section 8.7)
 # Everything else is the same for the three: memory budgets r log-uniform in the default range
 # (env_unified.DEFAULT_MEM_BUDGET_RATIOS), a quarter unconstrained, --method none (no penalty in the
 # environment: the multiplier is the only constraint mechanism), the same policy, data and length.
@@ -37,7 +39,8 @@ mkdir -p "$PROJ_ROOT/logs"
 cd "$PROJ_ROOT/RL"
 export PYTHONPATH="$PROJ_ROOT/RL:$PROJ_ROOT/RL/pytrs:${PYTHONPATH:-}"
 
-ALGO=${ALGO:?set ALGO to lagrangian_pid, lagrangian_conditioned or ppo_lagrangian}
+ALGO=${ALGO:?set ALGO to lagrangian_pid, lagrangian_conditioned, ppo_lagrangian or ppo}
+METHOD=${METHOD:-none}
 TIMESTEPS=${TIMESTEPS:-1500000}
 NUM_ENVS=${NUM_ENVS:-8}
 EVAL_FREQ=${EVAL_FREQ:-300000}
@@ -63,7 +66,7 @@ stdbuf -oL -eL python -u -m fhe_rl \
     --timesteps "$TIMESTEPS" \
     --eval_freq "$EVAL_FREQ" \
     --num_envs "$NUM_ENVS" \
-    --method none \
+    --method "$METHOD" \
     --algo "$ALGO" \
     --budget_encoding film \
     --policy_variant film_a \
@@ -71,4 +74,4 @@ stdbuf -oL -eL python -u -m fhe_rl \
     --fresh_start \
     "$@" \
     > "$PROJ_ROOT/logs/train_budget_multiplier_${ALGO}_${SLURM_JOB_ID:-local}.log" 2>&1
-echo "done $(date): RL/model_${SLURM_JOB_ID:-jobid}_none_film_a_gnn.zip"
+echo "done $(date): RL/model_${SLURM_JOB_ID:-jobid}_${METHOD}_film_a_gnn.zip"

@@ -390,6 +390,7 @@ class fheEnvUnified(gym.Env):
             self.current_w, mode_name = self._sample_preference()
         self.current_mode_name = mode_name
         self._last_r_vec = np.array([0.0, 0.0], dtype=np.float32)
+        self._phi = self.feasibility_score()  # the start's score (feasibility_first)
 
         if self.verbose:
             print(f"\n{BLUE}{'='*40} EPISODE START {'='*40}{RESET}")
@@ -463,6 +464,7 @@ class fheEnvUnified(gym.Env):
         rule_name = list(self.rules.keys())[rule_idx]
         terminated = False
         truncated = False
+        invalid = False
         reward = 0
 
         old_cost = self.current_cost
@@ -612,6 +614,10 @@ class fheEnvUnified(gym.Env):
                 reward = -100.0
             else:
                 reward = self.calculate_final_reward()   # no budget-use bonus (see NATO-SC)
+
+        # ── Feasibility first (RL/MEMORY_BUDGETS.md section 8.7) ──
+        if self.constraint_method == "feasibility_first":
+            reward = self._feasibility_first_reward(rule_name != "END" and invalid)
 
         cost_red = ((self.initial_cost - self.current_cost) / max(self.initial_cost, 1e-6)) * 100.0
         ops_red = ((self.initial_ops - self.curr_ops) / max(self.initial_ops, 1e-6)) * 100.0
@@ -841,6 +847,31 @@ class fheEnvUnified(gym.Env):
         if not 0.0 < lo <= hi:
             raise ValueError(f"budget ratios need 0 < r_min <= r_max, not ({lo}, {hi})")
         self.budget_ratios = (float(lo), float(hi))
+
+    def feasibility_score(self) -> float:
+        """Deb's feasibility rules (Deb 2000) as one number for the current state: within the budget
+        (or unconstrained) exp(w . r) > 0, r the reward vector from the start (speed, keys); over it
+        minus the relative violation, (M - B) / B < 0. So a state within the budget always ranks above
+        one over it, states within it rank by speed, and states over it by violation. exp keeps the
+        order of w . r, equals 1 at the start, and its slope there is that of the speed reward."""
+        if self._unconstrained() or self.curr_constraint <= self.budget:
+            r = self._reward_vector(self.initial_ops, self.curr_ops, self.initial_keys, self.curr_keys)
+            return float(np.exp(np.dot(self.current_w, r)))
+        return -(self.curr_constraint - self.budget) / self.budget
+
+    def _feasibility_first_reward(self, invalid: bool) -> float:
+        """The episode's objective is the score of its final program, F(s_T), times 100 (the scale of
+        the other methods' final reward), undiscounted: the episode is judged by its result only, and
+        PPO's gamma serves as GAE's variance reduction (Schulman et al. 2016). An invalid action also
+        costs -1, as in the other methods. The score is paid as it accrues, by potential-based shaping
+        with potential F and gamma = 1 (Ng, Harada and Russell 1999), which leaves the optimal policies
+        unchanged: 100 (F(s') - F(s)) per step, so the return is 100 (F(s_T) - F(s_0)). Every step that
+        lowers the violation, or within the budget raises the speed, is rewarded when it happens; a
+        step that changes nothing earns 0, so stalling pays nothing; no multiplier is needed."""
+        phi = self.feasibility_score()
+        reward = (-1.0 if invalid else 0.0) + 100.0 * (phi - self._phi)
+        self._phi = phi
+        return reward
 
     def _unconstrained(self) -> bool:
         if self.budget is None:

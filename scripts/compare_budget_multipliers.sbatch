@@ -13,7 +13,8 @@
 #
 #   sbatch --export=ALL,A=<job A>,B=<job B>,C=<job C> scripts/compare_budget_multipliers.sbatch
 #
-# Results: RL/eval/budget_grid_<A>_<B>_<C>.csv, the summary at the end of the log.
+# D=<job D> adds the feasibility-first run (--method feasibility_first, RL/MEMORY_BUDGETS.md 8.7).
+# Results: RL/eval/budget_grid_<A>_<B>_<C>[_<D>].csv, the summary at the end of the log.
 
 set +u
 if [ -f "/share/apps/NYUAD5/miniconda/3-4.11.0/bin/activate" ]; then
@@ -29,10 +30,13 @@ cd "$PROJ_ROOT/RL"
 export PYTHONPATH="$PROJ_ROOT/RL:$PROJ_ROOT/RL/pytrs:${PYTHONPATH:-}"
 mkdir -p eval
 
-A=${A:?job id of run A}; B=${B:?job id of run B}; C=${C:?job id of run C}
-echo "budget grid: A=$A B=$B C=$C | commit $(git rev-parse --short HEAD) | $(date)"
+A=${A:?job id of run A}; B=${B:?job id of run B}; C=${C:?job id of run C}; D=${D:-}
+MODELS=("A=model_${A}_none_film_a_gnn.zip" "B=model_${B}_none_film_a_gnn.zip" "C=model_${C}_none_film_a_gnn.zip")
+OUT="eval/budget_grid_${A}_${B}_${C}"
+if [ -n "$D" ]; then MODELS+=("D=model_${D}_feasibility_first_film_a_gnn.zip"); OUT="${OUT}_${D}"; fi
+echo "budget grid: ${MODELS[*]} | commit $(git rev-parse --short HEAD) | $(date)"
 python -u -m fhe_rl.eval_budget_grid \
-    --models "A=model_${A}_none_film_a_gnn.zip" "B=model_${B}_none_film_a_gnn.zip" "C=model_${C}_none_film_a_gnn.zip" \
+    --models "${MODELS[@]}" \
     --dataset ./fhe_rl/datasets/benchmarks.txt \
     --payoff ./fhe_rl/datasets/payoff/bench.csv \
-    --out "eval/budget_grid_${A}_${B}_${C}.csv"
+    --out "${OUT}.csv"

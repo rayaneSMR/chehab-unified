@@ -2,7 +2,7 @@
 
 State as of 2026-12-18 (branch `unified-ram-film`). How the constrained RL agent's memory budget is defined, sampled in training, given to the policy, enforced by a Lagrange multiplier, and set in evaluation and deployment. The memory comes from the peak-memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md`).
 
-Contents: 1 problem · 2 previous design · 3 relative budgets · 4 range of r · 5 reward · 6 programs that cannot be estimated · 7 curriculum · 8 the multiplier · 9 files and commands · 10 open
+Contents: 1 problem · 2 previous design · 3 relative budgets · 4 range of r · 5 reward · 6 programs that cannot be estimated · 7 curriculum · 8 the multiplier (8.7: feasibility first, no multiplier) · 9 files and commands · 10 open
 
 ## 1. The problem
 
@@ -298,9 +298,56 @@ With the compiled C_exec, speed and memory point the same way for depth: the rew
 2. Done: `reduce-depth` in pytrs and in the environment (8.6.3), no return to a visited state (8.6.2). Next: retrain B and C with `FHE_RL_EXTRA_RULES=rules_depth.txt FHE_RL_NO_REVISIT=1`; the action space grows by one rule, so they are evaluated separately from the old models.
 3. Recompute the payoff table with it (M_min falls for many programs, so more budgets below the start become reachable).
 4. Done: C_exec of the compiled program (8.6.4). Next: train with it (`FHE_RL_EXEC_COST=compiled`); the evaluation scripts still report the tree C_exec (`test._get_split_costs`).
-5. Then design and compare the new budget method against A, B and C.
+5. The new budget method: feasibility first (8.7), to be compared with A, B and C.
 
 Prototypes (local, outside the repository): `C:\claude-work\shrink\estrin_rule.py` (the rule), `paths.py` (the payoff search with its path), `estrin_test.py` and `estrin_scan.py` (checks and scans), `bench_*.jsonl` (the 33 paths).
+
+### 8.7 A new method without a multiplier: feasibility first (D)
+
+**Why change the approach.** A, B and C all price the budget with a Lagrange multiplier, and their failures come from it. A has one λ for many budgets (8.1). B and C learn λ(program, r), which is finite only where the budget can be met: on the infeasible budgets, more than half of the episodes, it climbs to its cap (8.3, 8.4). The penalty also arrives only at the end of the episode, so no single step is credited for lowering the memory, and B and C learned not to grow rather than to shrink (8.5). Yet the problem itself states what to prefer, with no price to learn: meet the budget if possible, as fast as possible; otherwise come as close to it as possible (the rule FAC prescribes for infeasible budgets).
+
+**The method** (`--method feasibility_first`, `env_unified.feasibility_score`, PPO with no wrapper):
+
+1. **Deb's feasibility rules as a score** (Deb 2000, the constraint handling of evolutionary optimization). Given the budget B, the score of a state is:
+
+       F(s) = exp(w · r(s))       if M(s) ≤ B, or the episode is unconstrained
+       F(s) = −(M(s) − B) / B     otherwise
+
+   r(s) is the reward vector from the start (speed (C₀ − C)/C₀, keys), with the preference weights w. A state within the budget scores above 0 and one over it below 0, so the three rules hold: within beats over; within, the faster wins; over, the smaller violation wins. exp keeps the order of w · r, equals 1 at the start, and has the slope of the speed reward there. Within the budget, memory earns nothing, as section 5 requires.
+2. **The episode's objective is 100 · F(s_T)**, the score of its final program, undiscounted. The scale is that of the other methods' final reward. Undiscounted, because the episode is judged by its result alone; PPO's γ = 0.99 then only reduces the variance of the advantages (GAE, Schulman et al. 2016).
+3. **It is paid as it accrues**, by potential-based shaping with potential F and γ = 1 (Ng, Harada and Russell 1999): each step earns 100 · (F(s′) − F(s)), and an invalid action −1 as in the other methods. Shaping of this form leaves the optimal policies unchanged. The return is exactly 100 · (F(s_T) − F(s₀)).
+
+**What it changes:**
+- **No multiplier:** nothing to learn, nothing to saturate, no dual step, no payoff table.
+- **Infeasible budgets are handled by the same rule:** below the start, every step that lowers the memory earns its share of the violation removed, so the policy minimizes the violation without first learning that the budget cannot be met.
+- **Memory is credited at the step that lowers it,** at no extra compilation (the memory of every state is estimated anyway). Meeting the budget pays the jump from below 0 to above 0 at that step.
+- **Stalling pays nothing:** a step that changes nothing earns 0, whereas with γ < 1 in the shaping an episode stuck over its budget would gain by delaying its end (tested: +5.8 with γ = 0.99, 0 with γ = 1).
+- **The optimum is the problem's definition.** The environment is deterministic and the return depends only on the final program, so a policy that maximizes it reaches, from each start, the fastest program within the budget if one is reachable, and otherwise the one with the least violation.
+
+**Relation to published methods:**
+- **Sauté RL** (Sootla et al., ICML 2022): puts the remaining budget of a cumulative cost into the state and replaces the reward once it is spent. Here the constraint is on the final state, not a sum.
+- **Lexicographic RL** (Skalse et al., IJCAI 2022): one value function per objective. Here a single scalar carries the order.
+- **CCPO** (Yao et al., NeurIPS 2023): thresholds as inputs, still Lagrangian.
+- **FAC** (Ma et al., 2021): one multiplier per state, B and C here.
+
+We found no published use of Deb's rules as a shaping potential for a budget-conditioned policy.
+
+**Local tests** (WSL, Lattigo, with `reduce-depth`, no revisits and the compiled C_exec):
+
+| benchmarks_67, reduce-depth then END | F(s₀) | F after | reward of the step | reward of END |
+|---|---|---|---|---|
+| r = 0.30 (below what any rewrite reaches but this one) | −2.333 | +1.859 | +419.2 | 0 |
+| r = 0.75 | −0.333 | +1.859 | +219.2 | 0 |
+| r = 1.05, unconstrained | +1.000 | +1.859 | +85.9 | 0 |
+
+On 12 random episodes the sum of the rewards equals 100 · (F(s_T) − F(s₀)) to the third decimal, minus 1 per invalid action. A 512-step training run (2 environments) runs and saves `model_<job>_feasibility_first_film_a_gnn.zip`.
+
+**Comparison.** D is trained like A, B and C (same data, policy, length and budgets), and evaluated with them on the same grid:
+
+```bash
+sbatch --export=ALL,ALGO=ppo,METHOD=feasibility_first,FHE_RL_EXTRA_RULES=rules_depth.txt,FHE_RL_NO_REVISIT=1,FHE_RL_EXEC_COST=compiled scripts/train_budget_multiplier.sbatch
+sbatch --export=ALL,A=<A>,B=<B>,C=<C>,D=<D>,FHE_RL_EXTRA_RULES=rules_depth.txt,FHE_RL_NO_REVISIT=1,FHE_RL_EXEC_COST=compiled scripts/compare_budget_multipliers.sbatch
+```
 
 ## 9. Files and commands
 
@@ -329,4 +376,4 @@ The noise constraint keeps its absolute budgets and one-hot, so trained noise mo
 2. The evaluation grid of r and the device memories (section 3).
 3. The payoff table on HEonGPU.
 4. How often rewrites are undone (`estimate_failures` in the training logs).
-5. A novel multiplier method that beats B and C.
+5. Compare the feasibility-first method D (8.7) with A, B and C.
