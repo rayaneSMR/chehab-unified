@@ -62,6 +62,10 @@ struct CKKSParams
   // rescales where the rescale terms are, and its bootstrapper scales the input down.
   bool plain_mul_consumes_level = false;
   BootstrapPlacement bootstrap_placement = BootstrapPlacement::lazy;
+  // The joint placement of bootstraps and rescales (joint_placement.hpp): "" not computed; "work" with
+  // the textbook cost model; else the path of a latency table (benchmarks/memory_costs/oplatency).
+  // Its plan goes into the program export; the generated program follows bootstrap_placement.
+  std::string joint_plan;
 
   // Computed values
   std::size_t poly_modulus_degree() const { return 1ULL << log_n; }

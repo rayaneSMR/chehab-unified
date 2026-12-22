@@ -74,9 +74,9 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 **First results.** On the 490 local validation programs (7 s in total): the optimum never exceeds lazy; it needs 1 bootstrap instead of 2 on train/198 and train/199 (one earlier bootstrap serves two product chains); the largest frontier is 11 states, with up to 46 live ciphertexts. On AlexNet (179,216 terms, 259 live ciphertexts, no bootstrap needed) it solves in 18 s.
 
-### 2.4 The joint placement of bootstraps and rescales (prototype)
+### 2.4 The joint placement of bootstraps and rescales
 
-`RL/fhe_rl/joint_dp.py`, not in the compiler yet. The placements above take the rescales as fixed and count bootstraps; this one also chooses where to rescale and minimises the latency of the whole program, for a fixed operation order.
+`RL/fhe_rl/joint_dp.py` (prototype) and `src/fheco/ckks/joint_placement.cpp` (in the compiler, same plans). The placements above take the rescales as fixed and count bootstraps; this one also chooses where to rescale and minimises the latency of the whole program, for a fixed operation order.
 
 **Method.** The program is processed backwards. The state holds, for each term already read, the lowest level its readers need it at, at scale Δ and at scale Δ². Dropping a level is free and no operation is cheaper at a higher level, so each term runs at exactly the level its readers need: levels are not a decision. Two are left per term: the scale it is computed at (one rescale then serves all its readers at scale Δ) and whether it is bootstrapped. A state is dropped when another costs no more and needs no more; needing a term at scale Δ and level a counts as no more than needing it at Δ² and level a + 1 or above, plus one rescale. A beam limits the states.
 
@@ -86,7 +86,21 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 **Bootstrap inputs** may be at level 0. Lattigo documents a minimum of 1, but brings every input down to level 0 itself when q_0 / Δ is at least its message ratio 2^8 (here 2^15); measured at levels 0, 1 and 3, the error is the same (3e-8).
 
-**Running a plan.** `python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go>` rewrites a generated Lattigo program so that it follows the joint plan: only the operations change. `PLACEMENTS="lazy joint" RUN=1` in `scripts/compare_bootstrap_placement.sbatch` runs it against lazy.
+**In the compiler.** `dnn_tensor_benchmarks_runner_bin --joint-plan <latency.tsv | work> --export-program <x.json>` computes the plan on the program the compiler generates and writes it into the export as `joint_plan`:
+- `bootstraps`, `rescales` (term → level), `level` and `degree` per term;
+- `cost`, `lower`, `proved`, and `lazy_cost` (the generated program's own placement, as compiled).
+
+The term ids are the export's: the plan is computed at export time, its bootstraps seen through, because inserting the bootstraps recreates their readers under new ids. The beam starts at 16 and widens by 4 up to 256 until the plan is proved. The plan is replayed and checked before it is written; an error is written instead of a plan, and does not stop the compilation. The generated program still follows `--bootstrap-placement`: the code generator rescales every product where it is computed and leaves the levels to Lattigo, so following the plan needs a generator change. Until then the plan is applied to the generated program by `joint_program.py`.
+
+| ResNet20, latency table of job 19938238 | C++ | Python |
+|---|---|---|
+| ReLU: bootstraps, rescales, cost, lower bound | 4, 156, 250,015 ms, 235,719 ms | identical |
+| ReLU: solve time | 10.9 s | 150 s |
+| SiLU, textbook cost model (`work`) | 4, 181, 140,938,721 | identical, 216 s against 13 s |
+
+Identical means the same bootstraps, rescales, level and degree of every term, and the same lower bound. The Python `check` replays the C++ plan to the same cost. The Go program `joint_program.py` writes from the compiler's plan is byte for byte the one it writes from its own.
+
+**Running a plan.** `python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go> [--plan export]` rewrites a generated Lattigo program so that it follows the joint plan: only the operations change. With `--plan export` it applies the compiler's plan; otherwise it solves itself. `PLACEMENTS="lazy joint" RUN=1` in `scripts/compare_bootstrap_placement.sbatch` runs it against lazy, with the compiler's plan.
 
 **Shared rotations.** The generator decomposes a source once for all its rotations. Each of its k rotations is charged its own part and 1/k of the decomposition, which is exact when they run at one level and in a row.
 
@@ -165,5 +179,5 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4); the lazy, Orion and optimal placements do not use it yet.
-3. The joint placement (2.4): port it into the compiler, which must accept rescales it did not place itself; time ResNet34 and ResNet50 (ResNet20 is timed); check the output error with trained weights; a tighter bound on ResNet50.
+3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; time ResNet34 and ResNet50 (ResNet20 is timed); check the output error with trained weights; a tighter bound on ResNet50.
 4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.

@@ -1,4 +1,5 @@
 #include "fheco/code_gen/program_export.hpp"
+#include "fheco/ckks/joint_placement.hpp"
 #include "fheco/ir/op_code.hpp"
 #include "fheco/ir/term.hpp"
 #include <algorithm>
@@ -158,7 +159,11 @@ void ProgramExport::write(
       os << ", \"hoisted\": true";
     os << "}";
   }
-  os << "\n]\n}\n";
+  os << "\n]";
+  // The joint placement's plan of this program, when asked for (CKKSParams::joint_plan).
+  if (ckks_params && ckks_params->enable_bootstrap && !ckks_params->joint_plan.empty())
+    os << ",\n\"joint_plan\": " << ckks::JointPlacement::plan_json(func, *ckks_params);
+  os << "\n}\n";
 
   objects_.clear();
   hoisted_.clear();

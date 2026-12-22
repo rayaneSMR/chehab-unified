@@ -431,6 +431,7 @@ int main(int argc, char **argv)
   bool use_naf = false;
   size_t rotation_keys_threshold = 0;
   ckks::BootstrapPlacement bootstrap_placement = ckks::BootstrapPlacement::lazy;
+  string joint_plan;
 
   for (int index = 1; index < argc; ++index)
   {
@@ -483,6 +484,12 @@ int main(int argc, char **argv)
       else if (value == "orion") bootstrap_placement = ckks::BootstrapPlacement::orion;
       else if (value == "optimal") bootstrap_placement = ckks::BootstrapPlacement::optimal;
       else throw invalid_argument("--bootstrap-placement must be lazy, orion or optimal");
+    }
+    else if (argument == "--joint-plan" && ++index < argc)
+    {
+      // Also compute the joint placement of bootstraps and rescales (src/fheco/ckks/joint_placement.hpp)
+      // with the textbook cost model ("work") or a latency table (its path), into --export-program
+      joint_plan = argv[index];
     }
     else if (argument == "--w-ops" && ++index < argc)
     {
@@ -555,6 +562,7 @@ int main(int argc, char **argv)
     {
       ckks::CKKSParams params = get_orion_ckks_params(benchmark);
       params.bootstrap_placement = bootstrap_placement;
+      params.joint_plan = joint_plan;
       if (use_naf)
         Compiler::gen_lattigo_code(func, generated, params, rotation_keys_threshold);
       else
@@ -585,6 +593,7 @@ int main(int argc, char **argv)
     {
       ckks::CKKSParams params = get_orion_ckks_params(benchmark);
       params.bootstrap_placement = bootstrap_placement;
+      params.joint_plan = joint_plan;
       Compiler::gen_heongpu_code(func, generated, 1, params);
     }
     else

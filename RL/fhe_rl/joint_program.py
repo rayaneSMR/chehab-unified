@@ -5,7 +5,11 @@ network function that holds the FHE operations, and nothing else: parameters, ke
 timing and the check against the plaintext reference stay those of the generated program, so that the
 two programs differ by the placement only.
 
-    python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go>
+    python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go> [--plan export]
+
+--plan export applies the plan the compiler computed (dnn_tensor_benchmarks_runner_bin --joint-plan
+<latency.tsv>, src/fheco/ckks/joint_placement.cpp: the same plans as joint_dp, faster) instead of
+solving here; it is replayed and checked all the same.
 
 Each term runs at the level the plan gives it: its result is written to a ciphertext resized to that
 level, at which Lattigo evaluates it (an operation runs at the lowest level among its operands and its
@@ -19,7 +23,7 @@ import re
 from collections import Counter
 
 from .bootstrap_dp import load
-from .joint_dp import PRODUCTS, NONE, Table, as_compiled, check, lazy, place, term_costs, trace
+from .joint_dp import PRODUCTS, NONE, Plan, Table, as_compiled, check, lazy, place, term_costs, trace
 
 HELPERS = '''
 // fit gives ct the level an operation must run at, allocating it at its first use.
@@ -213,6 +217,8 @@ def main(argv=None):
     ap.add_argument("latency")
     ap.add_argument("out")
     ap.add_argument("--beam", type=int, default=16)
+    ap.add_argument("--plan", choices=["solve", "export"], default="solve",
+                    help="solve here (default) or apply the export's joint_plan, computed by the compiler")
     args = ap.parse_args(argv)
     with open(args.export) as f:
         data = json.load(f)
@@ -220,8 +226,18 @@ def main(argv=None):
     tr = trace(prog)
     cost = Table(args.latency, prog.l_eff)
     costs = term_costs(tr, cost)
-    plan = place(tr, cost, as_compiled(prog, lazy(prog), cost, costs)[0], args.beam, args.beam, costs)
-    check(tr, plan, cost, costs)
+    if args.plan == "export":
+        j = data.get("joint_plan")
+        if not j or "error" in j:
+            raise SystemExit(f"{args.export}: no joint plan from the compiler ({(j or {}).get('error', 'absent')})")
+        as_int = lambda m: {int(k): v for k, v in m.items()}  # noqa: E731
+        plan = Plan(j["cost"], j["lower"], j["bootstraps"], as_int(j["rescales"]), as_int(j["level"]),
+                    as_int(j["degree"]), j["max_states"], j["seconds"])
+    else:
+        plan = place(tr, cost, as_compiled(prog, lazy(prog), cost, costs)[0], args.beam, args.beam, costs)
+    replayed = check(tr, plan, cost, costs)
+    if abs(replayed - plan.cost) > 1e-9 * max(1.0, abs(plan.cost)):
+        raise SystemExit(f"{args.export}: the plan costs {replayed} replayed, {plan.cost} as given")
     with open(args.program) as f:
         text = f.read()
     body = operations(data, prog, tr, plan)

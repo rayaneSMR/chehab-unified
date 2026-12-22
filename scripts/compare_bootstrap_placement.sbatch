@@ -16,7 +16,9 @@
 #   NETWORKS="lenet resnet20_relu" RUN=1 sbatch scripts/compare_bootstrap_placement.sbatch
 #   NETWORKS=resnet20_relu PLACEMENTS="lazy joint" RUN=1 sbatch scripts/compare_bootstrap_placement.sbatch
 #
-# "joint" is the lazy program rewritten by RL/fhe_rl/joint_program.py, with the latency table $LATENCY.
+# "joint" is the lazy program rewritten by RL/fhe_rl/joint_program.py to follow the joint placement of
+# bootstraps and rescales, with the latency table $LATENCY; the compiler computes the plan
+# (--joint-plan, src/fheco/ckks/joint_placement.cpp) and the script applies it (--plan export).
 #
 # Results: RL/fhe_rl/datasets/bootstrap_placement/summary.tsv, one row per network and placement;
 # the generated programs and logs in build/placement_work/<network>/<placement>/.
@@ -52,6 +54,7 @@ mkdir -p "$OUT"
 SUMMARY="$OUT/summary.tsv"
 [ -f "$SUMMARY" ] || printf "network\tplacement\tstatus\tbootstraps\tlayers\torion_latency\tgen_s\trun_s\trun_exit\tjob\n" > "$SUMMARY"
 
+declare -A JOINT_ARGS=([joint]="--joint-plan $LATENCY")
 for net in $NETWORKS; do
   for placement in $PLACEMENTS; do
     dir="$PROJ_ROOT/build/placement_work/$net/$placement"
@@ -61,11 +64,12 @@ for net in $NETWORKS; do
     base=$placement; [ "$placement" = joint ] && base=lazy
     set +e
     ( cd "$dir" && "$RUNNER" --benchmark "$net" --optimizer none --backend lattigo \
-        --bootstrap-placement "$base" --export-program "$dir/$net.json" > generate.log 2>&1 )
+        --bootstrap-placement "$base" --export-program "$dir/$net.json" \
+        ${JOINT_ARGS[$placement]:-} > generate.log 2>&1 )
     code=$?
     if [ $code -eq 0 ] && [ "$placement" = joint ]; then
       go_file=$(ls "$dir"/he/*.go)
-      ( cd "$PROJ_ROOT/RL" && python3 -m fhe_rl.joint_program "$dir/$net.json" "$go_file" "$LATENCY" "$dir/joint.go" ) \
+      ( cd "$PROJ_ROOT/RL" && python3 -m fhe_rl.joint_program "$dir/$net.json" "$go_file" "$LATENCY" "$dir/joint.go" --plan export ) \
         >> "$dir/generate.log" 2>&1 && mv "$dir/joint.go" "$go_file"
       code=$?
     fi
