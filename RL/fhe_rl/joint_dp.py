@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import math
 import time
+from array import array
 from collections import Counter
 from dataclasses import dataclass
 
@@ -304,14 +305,16 @@ def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 16, go: CostToGo
     """The cheapest plan found costing at most `bound`; None when the beam lost them all.
 
     A need (degree-1 level a, degree-2 level b) is coded a + 1 + (b + 1) n, 0 when there is none; a state
-    is the byte string of the needs of the live terms, each term in its own slot."""
+    is the array of the needs of the live terms (two bytes each), each term in its own slot."""
     start = time.time()
     costs = costs or term_costs(tr, cost)
     go = go or CostToGo(tr, cost, costs)
     n, order, share = go.n, go.order, go.share
     rescale, boot_cost = cost.by_level["rescale"], cost.bootstrap
     value = {t: [float(go.V[t][c % n, c // n]) for c in range(n * n)] for t in order}
-    merge = [bytes(max(x % n, y % n) + max(x // n, y // n) * n for x in range(n * n)) for y in range(n * n)]
+    if n * n > 1 << 16:
+        raise ValueError(f"{tr.levels} levels: a need must fit in two bytes")
+    merge = [[max(x % n, y % n) + max(x // n, y // n) * n for x in range(n * n)] for y in range(n * n)]
     # extra[p][r]: what it costs a state needing p to be no worse than one needing r, None if it is worse.
     extra = [[None] * (n * n) for _ in range(n * n)]
     for p in range(n * n):
@@ -331,12 +334,12 @@ def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 16, go: CostToGo
         alive.update(tr.operands[t])
         peak = max(peak, len(alive) + 1)
     free = list(range(peak))[::-1]
-    root = bytearray(peak)
+    root = array("H", bytes(2 * peak))
     for o in sorted(tr.outputs):
         slot[o] = free.pop()
         paid[o] = share[None, o]
         root[slot[o]] = 1
-    states = [(go.root(tr), 0.0, bytes(root))]  # bound, cost, needs
+    states = [(go.root(tr), 0.0, root)]  # bound, cost, needs
     steps, lower, widest = [], math.inf, 1
     if states[0][0] > limit:
         return None
@@ -351,7 +354,7 @@ def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 16, go: CostToGo
                 paid[o] = 0.0
             operands.append((slot[o], value[o], paid[o], paid[o] + share[t, o]))
             paid[o] += share[t, o]
-        best: dict[bytes, tuple] = {}
+        best: dict[bytes, tuple] = {}  # needs as bytes -> (bound, cost, needs, parent, choice)
         options: dict[int, list] = {}
         for parent, (f, spent, state) in enumerate(states):
             code = state[at]
@@ -367,7 +370,7 @@ def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 16, go: CostToGo
                     options[code].append((price, need, choice))
             base = f - before * V[code]
             for price, need, choice in options[code]:
-                g, child = base + price, bytearray(state)
+                g, child = base + price, array("H", state)
                 child[at] = 0
                 for where, U, old, new in operands:
                     have = child[where]
@@ -376,13 +379,13 @@ def solve(tr: Trace, cost, bound: float = math.inf, beam: int = 16, go: CostToGo
                     child[where] = both
                 if g > limit:
                     continue
-                total, key = spent + price, bytes(child)
+                total, key = spent + price, child.tobytes()
                 known = best.get(key)
                 if known is None or total < known[1]:
-                    best[key] = (g, total, key, parent, choice)
+                    best[key] = (g, total, child, parent, choice)
         ranked = sorted(best.values(), key=lambda r: r[1])
         if len(ranked) > 1:
-            needs = np.frombuffer(b"".join(r[2] for r in ranked), np.uint8).reshape(len(ranked), peak)
+            needs = np.frombuffer(b"".join(r[2].tobytes() for r in ranked), np.uint16).reshape(len(ranked), peak)
             varying = np.flatnonzero((needs != needs[0]).any(axis=0))
             needs = needs[:, varying].tolist()
             kept = []

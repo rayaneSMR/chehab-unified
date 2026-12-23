@@ -98,7 +98,16 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 | Networks | ResNet-20, SqueezeNet, AlexNet, MobileNet, VGG16, full size, ReLU as three composed Chebyshev polynomials, N = 2^17 (2^15 not secure), L_bts 16 or 12 | scaled-down ResNet20/34/50 (16×16, 8–64 channels, x²), N = 2^16 |
 | Results | geo-mean speedup 19% over DaCapo, 73% over Orion, 52% over ReSBM (estimated cost for ReSBM); compile under 6 min | 22, 18, 17% below the best of lazy, Orion, optimal (modelled) |
 
-What is ours, then, is narrower than the problem: the method (need-states with the Δ/Δ² exchange, beam search) and above all the bound, which gives a certificate on the whole program where Orbit's partitioned ILP gives none. Orbit's decision space is larger on two points (per-edge rescales, any scale), so on a program where those matter Orbit may find a cheaper plan than joint. No comparison has been run: Orbit reads MLIR from DaCapo's Python frontend, our programs come from the CHEHAB DSL, and neither tool reads the other's input.
+What is ours, then, is narrower than the problem: the method (need-states with the Δ/Δ² exchange, beam search) and above all the bound, which gives a certificate on the whole program where Orbit's partitioned ILP gives none. Orbit's decision space is larger on two points (per-edge rescales, any scale), so on a program where those matter Orbit may find a cheaper plan than joint. Orbit reads MLIR from DaCapo's Python frontend and our programs come from the CHEHAB DSL, so the comparison runs on Orbit's side: `python -m fhe_rl.orbit_input <input.mlir> <cost.json> --orbit <orbit_output.mlir>` turns one of Orbit's benchmarks into the joint placement's trace, places it, and prices both plans with Orbit's latency table by the same rules (an operation at its input level, single or double by its plaintext operand, a rotation times its offset's NAF weight, the mean bootstrap; mod-switch and upscale apart). It holds at Orbit's sw51 setting (S_f = S_min = 2^51), where the scales are Delta and Delta^2. `scripts/compare_orbit.sbatch` runs it on the cluster.
+
+First runs (one laptop, Orbit with 8 threads, Gurobi 14; ReLU and SiLU ResNet-20 of Orbit's artifact, N = 2^17, L_bts = 16):
+
+| Benchmark | Orbit: bootstraps, rescales, cost | joint: bootstraps, rescales, cost | joint lower bound | Orbit compile | joint solve (Python) |
+|---|---|---|---|---|---|
+| ResNet-20 ReLU | 56, 914, 4402.85 s | 56, 914, 4402.69 s | 2456.1 s (not proved) | 130.6 s | 39.3 s |
+| ResNet-20 SiLU | 38, 686, 3127.29 s | 38, 686, 3125.21 s | 1803.7 s (not proved) | 114.5 s | 48.7 s |
+
+The two placers tie: the same counts and costs within 0.07%. The bound is weak on these programs (44% below the plan), so neither plan is certified. Orbit's own estimate of its plan is lower (4356.16 and 3082.71 s): every operation prices the same but the rotations (253.2 s against 300.8 s on ReLU), which its estimator counts lower after compression; the cause is not traced.
 
 **Bootstrap inputs** may be at level 0. Lattigo documents a minimum of 1, but brings every input down to level 0 itself when q_0 / Δ is at least its message ratio 2^8 (here 2^15); measured at levels 0, 1 and 3, the error is the same (3e-8).
 
