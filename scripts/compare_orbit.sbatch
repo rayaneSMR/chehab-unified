@@ -35,11 +35,25 @@ ORBIT_COMMIT=${ORBIT_COMMIT:-ec4c2a3ef98ef2f6811772c3834f3f27e1b2c6ad}
 if [ "${SETUP:-0}" = 1 ]; then
   [ -d "$ORBIT/.git" ] || git clone https://github.com/cmu-cryptosystems/Orbit.git "$ORBIT"
   git -C "$ORBIT" checkout -q "$ORBIT_COMMIT"
-  python3 -m venv "$ORBIT/venv"
-  # Not requirements.txt: the restricted license bundled with its gurobipy 12.0.2 expired on 2026-11-23;
-  # a later gurobipy bundles a later one (14.0.0: until 2028-11-29), enough for partitioned runs.
-  "$ORBIT/venv/bin/pip" install -q networkx numpy matplotlib more-itertools joblib gurobipy
-  "$ORBIT/venv/bin/python" -c "import gurobipy; print('gurobipy', gurobipy.gurobi.version())"
+  # Not requirements.txt: the restricted license bundled with gurobipy 12.0.x expired on 2026-11-23; 14.0
+  # bundles one until 2028-11-29, enough for partitioned runs. gurobipy 14 needs Python 3.10 or later, so the
+  # venv is made from the first such interpreter found (ORBIT_PYTHON to choose one).
+  PY=${ORBIT_PYTHON:-}
+  if [ -z "$PY" ]; then
+    for c in python3.13 python3.12 python3.11 python3.10 python python3; do
+      if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+        PY=$(command -v "$c"); break
+      fi
+    done
+  fi
+  [ -n "$PY" ] || { echo "no Python 3.10 or later found: set ORBIT_PYTHON" >&2; exit 1; }
+  echo "venv from $PY ($("$PY" --version))"
+  rm -rf "$ORBIT/venv"
+  "$PY" -m venv "$ORBIT/venv"
+  "$ORBIT/venv/bin/pip" install -q --upgrade pip
+  "$ORBIT/venv/bin/pip" install -q networkx numpy matplotlib more-itertools joblib "gurobipy>=14"
+  # Fails here, not in the job, when the bundled license has expired.
+  "$ORBIT/venv/bin/python" -c "import gurobipy as gp; gp.Model(); print('gurobipy', gp.gurobi.version())"
   exit 0
 fi
 
