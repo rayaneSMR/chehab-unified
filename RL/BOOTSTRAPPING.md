@@ -82,7 +82,23 @@ The forward dynamic program of "Optimal Bootstrap Placement for CKKS Neural-Netw
 
 **Bound.** Each reader of a term pays a share of it, the shares summing to 1, and may have it computed for itself alone, at the level and scale it needs. The least cost of a term under this relaxation is computed exactly by one forward pass over the program, for every need (a level at Δ, a level at Δ²). It never exceeds the true cost, since the one version that serves all the readers costs at least each reader's share of the version that reader needs, and it never decreases along a plan. It orders the beam, discards states that cannot beat the best known plan, and the least bound among the dropped states is a lower bound on every plan: the result states how far from the optimum it can be. The shares start equal; `--steps N` raises the bound by N subgradient steps on them (exponentiated, so they stay positive and sum to 1).
 
-**Prior work on the bound.** Splitting a cost among the parts that use it to obtain a valid lower bound is known in AI planning as cost partitioning (Katz and Domshlak, 2008; saturated cost partitioning, Seipp, Keller and Helmert, JAIR 2020). What we add is its use for placing bootstraps and rescales together, as the guide of the search and as a certificate on its result. A web search found no such certificate in work on bootstrap placement; the search was not exhaustive, and Orbit (ePrint 2026/213, a joint integer program) was read only through the account ePrint 2026/3190 gives of it.
+**Prior work on the bound.** Splitting a cost among the parts that use it to obtain a valid lower bound is known in AI planning as cost partitioning (Katz and Domshlak, 2008; saturated cost partitioning, Seipp, Keller and Helmert, JAIR 2020). What we add is its use for placing bootstraps and rescales together, as the guide of the search and as a certificate on its result. A web search found no such certificate in work on bootstrap placement; the search was not exhaustive.
+
+**Prior work on the problem.** Placing bootstraps and rescales together to minimise the latency of every operation at its level is not new: Orbit (Zhou et al., USENIX Security 2026; ePrint 2026/213) solves it, and DaCapo (USENIX Security 2024) and ReSBM (ASPLOS 2025) manage scale and bootstraps together by heuristics. Orbit, read in full:
+
+| | Orbit | joint |
+|---|---|---|
+| Decisions | level and scale of every operation and edge; a bootstrap per operation; any number of rescales per operation and per edge (a rescale may serve one reader only) | per term: Δ or Δ², bootstrap or not; one rescale serves all readers at Δ; levels follow from the readers |
+| Scales | any scale between S_min and S_max (S_f ≠ S_min allowed) | Δ and Δ² only |
+| Objective | Σ cost(op, input level) + bootstraps + rescales, profiled on Lattigo; mod-switch and upscale not charged (§4.4–4.5) | the same form, from the oplatency table; a level drop is free |
+| Solver | integer linear program, Gurobi | backward search: dominance, beam, cost-partitioning bound |
+| Scaling | compression (proved optimal, Thm 5.1); SISO partitions with complete tables (proved optimal when S_f = S_min, Thm 5.2); with S_f ≠ S_min an iterative scale choice with a penalty α = 0.2 chosen empirically (§5.3) | beam widened 16 → 256 |
+| Guarantee | none on the whole network: the heuristics "do not guarantee global optimality" (§8); no bound or gap is reported | a lower bound on every plan, hence a stated gap (0.6% on ResNet34, 17.4% on ResNet50) |
+| Topology | overlapping skip connections or multi-input/multi-output paths "may not be effectively compressed or cleanly partitioned" (§8) | any DAG; the cost grows with the beam |
+| Networks | ResNet-20, SqueezeNet, AlexNet, MobileNet, VGG16, full size, ReLU as three composed Chebyshev polynomials, N = 2^17 (2^15 not secure), L_bts 16 or 12 | scaled-down ResNet20/34/50 (16×16, 8–64 channels, x²), N = 2^16 |
+| Results | geo-mean speedup 19% over DaCapo, 73% over Orion, 52% over ReSBM (estimated cost for ReSBM); compile under 6 min | 22, 18, 17% below the best of lazy, Orion, optimal (modelled) |
+
+What is ours, then, is narrower than the problem: the method (need-states with the Δ/Δ² exchange, beam search) and above all the bound, which gives a certificate on the whole program where Orbit's partitioned ILP gives none. Orbit's decision space is larger on two points (per-edge rescales, any scale), so on a program where those matter Orbit may find a cheaper plan than joint. No comparison has been run: Orbit reads MLIR from DaCapo's Python frontend, our programs come from the CHEHAB DSL, and neither tool reads the other's input.
 
 **Bootstrap inputs** may be at level 0. Lattigo documents a minimum of 1, but brings every input down to level 0 itself when q_0 / Δ is at least its message ratio 2^8 (here 2^15); measured at levels 0, 1 and 3, the error is the same (3e-8).
 
