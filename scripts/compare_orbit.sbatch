@@ -58,6 +58,12 @@ if [ "${SETUP:-0}" = 1 ]; then
 fi
 
 [ -x "$ORBIT/venv/bin/python" ] || { echo "run SETUP=1 bash scripts/compare_orbit.sbatch first" >&2; exit 1; }
+# The joint placement runs in the project's environment; Orbit in its own venv (below).
+if [ -f "/share/apps/NYUAD5/miniconda/3-4.11.0/bin/activate" ]; then
+    source /share/apps/NYUAD5/miniconda/3-4.11.0/bin/activate
+fi
+conda activate /scratch/${USER}/conda/envs/chehabEnv 2>/dev/null || conda activate chehabEnv 2>/dev/null || true
+JOINT_PY=$(command -v python3)
 BENCHES=${BENCHES:-"ResNet:ReLU ResNet:SiLU SqueezeNet:SiLU VGG16:SiLU AlexNet:SiLU MobileNet:SiLU"}
 STEPS=${STEPS:-0}
 CPUS=${SLURM_CPUS_PER_TASK:-8}
@@ -73,7 +79,8 @@ echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job $JOB | commit $(git -C "$PROJ_ROO
 for bench in $BENCHES; do
   model=${bench%%:*}; act=${bench##*:}; name="${model}${act}64k"
   echo "== $name"
-  ( cd "$ORBIT" && /usr/bin/time -f "orbit wall %e s" "$ORBIT/venv/bin/python" scripts/optimizer/orbit/run_orbit.py \
+  # run_orbit.py starts its optimizer as "python3": the venv's bin first on PATH makes that the venv's Python.
+  ( cd "$ORBIT" && export PATH="$ORBIT/venv/bin:$PATH" && /usr/bin/time -f "orbit wall %e s" python3 scripts/optimizer/orbit/run_orbit.py \
       --model "$model" --act "$act" --n 64 --Lm 16 --Sw 51 --threads "$CPUS" ) || echo "orbit failed on $name"
   mlir=$(find "$ORBIT/mlirs_output/orbit/$model/51/$act" -name "orbit_${name}_Lm16_Sw51_bypass_noqbp_comp_part.mlir" 2>/dev/null | head -1)
   log="${mlir%.mlir}.txt"
@@ -81,9 +88,9 @@ for bench in $BENCHES; do
   compile=$(grep -m1 "Orbit Compilation time" "$log" 2>/dev/null | grep -oE '[0-9.]+' | head -1)
   args=()
   [ -n "$mlir" ] && args=(--orbit "$mlir")
-  ( cd "$PROJ_ROOT/RL" && python3 -m fhe_rl.orbit_input "$ORBIT/mlirs_input/$name.mlir" "$COSTS" "${args[@]}" --steps "$STEPS" ) \
+  ( cd "$PROJ_ROOT/RL" && "$JOINT_PY" -m fhe_rl.orbit_input "$ORBIT/mlirs_input/$name.mlir" "$COSTS" "${args[@]}" --steps "$STEPS" ) \
     | tail -n +2 \
     | awk -F'\t' -v OFS='\t' -v name="$name" -v est="$estimate" -v comp="$compile" -v job="$JOB" \
         '{ $1 = name; if ($2 == "orbit") print $0, est, comp, job; else print $0, "", "", job; fflush() }' \
-    | tee -a "$SUMMARY"
+    | tee -a "$SUMMARY" || echo "joint failed on $name"
 done
