@@ -82,10 +82,13 @@ for bench in $BENCHES; do
   # run_orbit.py starts its optimizer as "python3": the venv's bin first on PATH makes that the venv's Python.
   ( cd "$ORBIT" && export PATH="$ORBIT/venv/bin:$PATH" && /usr/bin/time -f "orbit wall %e s" python3 scripts/optimizer/orbit/run_orbit.py \
       --model "$model" --act "$act" --n 64 --Lm 16 --Sw 51 --threads "$CPUS" ) || echo "orbit failed on $name"
-  mlir=$(find "$ORBIT/mlirs_output/orbit/$model/51/$act" -name "orbit_${name}_Lm16_Sw51_bypass_noqbp_comp_part.mlir" 2>/dev/null | head -1)
+  mlir=$(find "$ORBIT/mlirs_output/orbit/$model/51/$act" -name "orbit_${name}_Lm16_Sw51_bypass_noqbp_comp_part.mlir" 2>/dev/null | head -1 || true)
   log="${mlir%.mlir}.txt"
-  estimate=$(grep -m1 "No Modswitch/Upscale Cost" "$log" 2>/dev/null | awk '{print $(NF-1)}')
-  compile=$(grep -m1 "Orbit Compilation time" "$log" 2>/dev/null | grep -oE '[0-9.]+' | head -1)
+  # Orbit's own estimate of its plan ("Final tdag latency: 4356.159 sec. (accurate estimation)") and its compile
+  # time. Either may be missing if Orbit failed: never let that stop the job.
+  estimate=$(grep -m1 "Final tdag latency" "$log" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
+  compile=$(grep -m1 "Orbit Compilation time" "$log" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)
+  echo "orbit plan: ${mlir:-none} | estimate ${estimate:-none} s | compile ${compile:-none} s"
   args=()
   [ -n "$mlir" ] && args=(--orbit "$mlir")
   ( cd "$PROJ_ROOT/RL" && "$JOINT_PY" -m fhe_rl.orbit_input "$ORBIT/mlirs_input/$name.mlir" "$COSTS" "${args[@]}" --steps "$STEPS" ) \
