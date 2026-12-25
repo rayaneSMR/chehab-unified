@@ -2,8 +2,8 @@
 method (Mavrotas 2009, "Effective implementation of the ε-constraint method in Multi-Objective
 Mathematical Programming problems").
 
-For a program p, the two objectives are the execution cost C_exec (pytrs.cost.exec_cost_mo, the
-environment's speed objective) and the peak memory M (the environment's memory estimator). The
+For a program p, the two objectives are the execution cost C_exec (the environment's speed objective:
+pytrs.cost.exec_cost_mo, or the compiled program's cost with $FHE_RL_EXEC_COST=compiled) and the peak memory M (the environment's memory estimator). The
 payoff table optimizes each objective in turn, the other breaking ties (lexicographic optimization,
 so that both points are Pareto-optimal):
 
@@ -53,7 +53,10 @@ def _init(backend: str, max_positions: int):
     from fhe_rl.utils import create_rules
     rules = create_rules(str(ROOT / "RL" / "rules.txt"), str(ROOT / "RL" / "rotations_rules.txt"))
     rules.pop("END", None)
-    _worker.update(rules=rules, estimator=make_memory_estimator(backend),
+    estimator = make_memory_estimator(backend)
+    # C_exec as the environment computes it ($FHE_RL_EXEC_COST, env_unified.fheEnvUnified.get_cost).
+    estimator.with_exec = os.environ.get("FHE_RL_EXEC_COST", "tree") == "compiled"
+    _worker.update(rules=rules, estimator=estimator,
                    matcher=SimpleNamespace(max_positions=max_positions,
                                            _NON_REGULAR_RULE_TYPES=_non_regular()))
 
@@ -93,7 +96,10 @@ class Objectives:
             from pytrs import parse_sexpr
             from pytrs.cost import exec_cost_mo
             try:
-                self.c[expr] = float(exec_cost_mo(parse_sexpr(expr)))
+                if _worker["estimator"].with_exec:
+                    self.c[expr] = float(_worker["estimator"].details(expr)["exec"])
+                else:
+                    self.c[expr] = float(exec_cost_mo(parse_sexpr(expr)))
             except Exception:
                 self.c[expr] = None
         return self.c[expr]
