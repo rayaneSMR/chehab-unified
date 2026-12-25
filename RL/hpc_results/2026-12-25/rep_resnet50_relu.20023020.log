@@ -1,0 +1,6 @@
+RESULT resnet50_relu lazy run1 dn025 compute_ms":919137.989
+RESULT resnet50_relu joint run1 dn025 compute_ms":689135.327
+RESULT resnet50_relu joint run2 dn025 compute_ms":684747.650
+RESULT resnet50_relu lazy run2 dn025 compute_ms":901687.224
+RESULT resnet50_relu lazy run3 dn025 compute_ms":909507.697
+RESULT resnet50_relu joint run3 dn025 compute_ms":692934.200

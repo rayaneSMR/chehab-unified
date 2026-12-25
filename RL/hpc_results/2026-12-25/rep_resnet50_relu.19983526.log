@@ -1,0 +1,13 @@
+/var/spool/slurmd/job19983526/slurm_script: line 8: 3463254 Killed                  ./prog > ../rep_$i.log 2>&1
+RESULT resnet50_relu lazy run1 dn142 
+/var/spool/slurmd/job19983526/slurm_script: line 8: 3463877 Killed                  ./prog > ../rep_$i.log 2>&1
+RESULT resnet50_relu joint run1 dn142 
+/var/spool/slurmd/job19983526/slurm_script: line 8: 3464337 Killed                  ./prog > ../rep_$i.log 2>&1
+RESULT resnet50_relu joint run2 dn142 
+/var/spool/slurmd/job19983526/slurm_script: line 8: 3464798 Killed                  ./prog > ../rep_$i.log 2>&1
+RESULT resnet50_relu lazy run2 dn142 
+/var/spool/slurmd/job19983526/slurm_script: line 8: 3465260 Killed                  ./prog > ../rep_$i.log 2>&1
+RESULT resnet50_relu lazy run3 dn142 
+/var/spool/slurmd/job19983526/slurm_script: line 8: 3465870 Killed                  ./prog > ../rep_$i.log 2>&1
+RESULT resnet50_relu joint run3 dn142 
+slurmstepd: error: Detected 6 oom-kill event(s) in StepId=19983526.batch cgroup. Some of your processes may have been killed by the cgroup out-of-memory handler.

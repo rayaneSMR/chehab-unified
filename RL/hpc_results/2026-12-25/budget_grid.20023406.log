@@ -1,0 +1,307 @@
+budget grid: A=model_19975856_none_film_a_gnn.zip B=model_19975857_none_film_a_gnn.zip C=model_19975858_none_film_a_gnn.zip D=model_19975921_feasibility_first_film_a_gnn.zip | commit 34c61734 | Fri Dec 25 02:01:52 +04 2026
+Using DDP with world size: 1
+Assigned device: cpu
+Device: cpu
+[FHE Embedding] Loading model from /scratch/mo3135/chehab-unified/RL/fhe_rl/trained_models/embeddings_gnn_model_epoch_100.pth...
+[FHE Embedding] Model loaded and frozen successfully.
+Loaded 69 named expressions from ./fhe_rl/datasets/benchmarks.txt
+[Worker 0] Embedder: FHEFeatureExtractor | Dim: 256 | Threads: 1
+[A] expr_0 done
+[A] expr_1 done
+[A] expr_2 done
+[A] expr_3 done
+[A] expr_4 done
+[A] expr_5 done
+[A] expr_6 done
+[A] expr_7 done
+[A] expr_8 done
+[A] expr_9 done
+[A] expr_10 done
+[A] expr_11 done
+[A] expr_12 done
+[A] expr_13 done
+[A] expr_14 done
+[A] expr_15 done
+[A] expr_16 done
+[A] expr_17 done
+[A] expr_18 done
+[A] expr_19 done
+[A] expr_20 done
+[A] expr_21 done
+[A] expr_22 done
+[A] expr_23 done
+[A] expr_24 done
+[A] expr_25 done
+[A] expr_26 done
+[A] expr_27 done
+[A] expr_28 done
+[A] expr_29 done
+[A] expr_30 done
+[A] expr_31 done
+[A] expr_32 done
+[A] expr_33 done
+[A] expr_34 done
+[A] expr_35 done
+[A] expr_36 done
+[A] expr_37 done
+[A] expr_38 done
+[A] expr_39 done
+[A] expr_40 done
+[A] expr_41 done
+[A] expr_42 done
+[A] expr_43 done
+[A] expr_44 done
+[A] expr_45 done
+[A] expr_46 done
+[A] expr_47 done
+[A] expr_48 done
+[A] expr_49 done
+[A] expr_50 done
+[A] expr_51 done
+[A] expr_52 done
+[A] expr_53 done
+[A] expr_54 done
+[A] expr_55 done
+[A] expr_56 done
+[A] expr_57 done
+[A] expr_58 done
+[A] expr_59 done
+[A] expr_60 done
+[A] expr_61 done
+[A] expr_62 done
+[A] expr_63 done
+[A] expr_64 done
+[A] expr_65 done
+[A] expr_66 done
+[A] expr_67 done
+[A] expr_68 done
+[B] expr_0 done
+[B] expr_1 done
+[B] expr_2 done
+[B] expr_3 done
+[B] expr_4 done
+[B] expr_5 done
+[B] expr_6 done
+[B] expr_7 done
+[B] expr_8 done
+[B] expr_9 done
+[B] expr_10 done
+[B] expr_11 done
+[B] expr_12 done
+[B] expr_13 done
+[B] expr_14 done
+[B] expr_15 done
+[B] expr_16 done
+[B] expr_17 done
+[B] expr_18 done
+[B] expr_19 done
+[B] expr_20 done
+[B] expr_21 done
+[B] expr_22 done
+[B] expr_23 done
+[B] expr_24 done
+[B] expr_25 done
+[B] expr_26 done
+[B] expr_27 done
+[B] expr_28 done
+[B] expr_29 done
+[B] expr_30 done
+[B] expr_31 done
+[B] expr_32 done
+[B] expr_33 done
+[B] expr_34 done
+[B] expr_35 done
+[B] expr_36 done
+[B] expr_37 done
+[B] expr_38 done
+[B] expr_39 done
+[B] expr_40 done
+[B] expr_41 done
+[B] expr_42 done
+[B] expr_43 done
+[B] expr_44 done
+[B] expr_45 done
+[B] expr_46 done
+[B] expr_47 done
+[B] expr_48 done
+[B] expr_49 done
+[B] expr_50 done
+[B] expr_51 done
+[B] expr_52 done
+[B] expr_53 done
+[B] expr_54 done
+[B] expr_55 done
+[B] expr_56 done
+[B] expr_57 done
+[B] expr_58 done
+[B] expr_59 done
+[B] expr_60 done
+[B] expr_61 done
+[B] expr_62 done
+[B] expr_63 done
+[B] expr_64 done
+[B] expr_65 done
+[B] expr_66 done
+[B] expr_67 done
+[B] expr_68 done
+[C] expr_0 done
+[C] expr_1 done
+[C] expr_2 done
+[C] expr_3 done
+[C] expr_4 done
+[C] expr_5 done
+[C] expr_6 done
+[C] expr_7 done
+[C] expr_8 done
+[C] expr_9 done
+[C] expr_10 done
+[C] expr_11 done
+[C] expr_12 done
+[C] expr_13 done
+[C] expr_14 done
+[C] expr_15 done
+[C] expr_16 done
+[C] expr_17 done
+[C] expr_18 done
+[C] expr_19 done
+[C] expr_20 done
+[C] expr_21 done
+[C] expr_22 done
+[C] expr_23 done
+[C] expr_24 done
+[C] expr_25 done
+[C] expr_26 done
+[C] expr_27 done
+[C] expr_28 done
+[C] expr_29 done
+[C] expr_30 done
+[C] expr_31 done
+[C] expr_32 done
+[C] expr_33 done
+[C] expr_34 done
+[C] expr_35 done
+[C] expr_36 done
+[C] expr_37 done
+[C] expr_38 done
+[C] expr_39 done
+[C] expr_40 done
+[C] expr_41 done
+[C] expr_42 done
+[C] expr_43 done
+[C] expr_44 done
+[C] expr_45 done
+[C] expr_46 done
+[C] expr_47 done
+[C] expr_48 done
+[C] expr_49 done
+[C] expr_50 done
+[C] expr_51 done
+[C] expr_52 done
+[C] expr_53 done
+[C] expr_54 done
+[C] expr_55 done
+[C] expr_56 done
+[C] expr_57 done
+[C] expr_58 done
+[C] expr_59 done
+[C] expr_60 done
+[C] expr_61 done
+[C] expr_62 done
+[C] expr_63 done
+[C] expr_64 done
+[C] expr_65 done
+[C] expr_66 done
+[C] expr_67 done
+[C] expr_68 done
+[D] expr_0 done
+[D] expr_1 done
+[D] expr_2 done
+[D] expr_3 done
+[D] expr_4 done
+[D] expr_5 done
+[D] expr_6 done
+[D] expr_7 done
+[D] expr_8 done
+[D] expr_9 done
+[D] expr_10 done
+[D] expr_11 done
+[D] expr_12 done
+[D] expr_13 done
+[D] expr_14 done
+[D] expr_15 done
+[D] expr_16 done
+[D] expr_17 done
+[D] expr_18 done
+[D] expr_19 done
+[D] expr_20 done
+[D] expr_21 done
+[D] expr_22 done
+[D] expr_23 done
+[D] expr_24 done
+[D] expr_25 done
+[D] expr_26 done
+[D] expr_27 done
+[D] expr_28 done
+[D] expr_29 done
+[D] expr_30 done
+[D] expr_31 done
+[D] expr_32 done
+[D] expr_33 done
+[D] expr_34 done
+[D] expr_35 done
+[D] expr_36 done
+[D] expr_37 done
+[D] expr_38 done
+[D] expr_39 done
+[D] expr_40 done
+[D] expr_41 done
+[D] expr_42 done
+[D] expr_43 done
+[D] expr_44 done
+[D] expr_45 done
+[D] expr_46 done
+[D] expr_47 done
+[D] expr_48 done
+[D] expr_49 done
+[D] expr_50 done
+[D] expr_51 done
+[D] expr_52 done
+[D] expr_53 done
+[D] expr_54 done
+[D] expr_55 done
+[D] expr_56 done
+[D] expr_57 done
+[D] expr_58 done
+[D] expr_59 done
+[D] expr_60 done
+[D] expr_61 done
+[D] expr_62 done
+[D] expr_63 done
+[D] expr_64 done
+[D] expr_65 done
+[D] expr_66 done
+[D] expr_67 done
+[D] expr_68 done
+
+model  r      reachable   within violation   speed
+A      0.75          31    74.2%     32.4%   1.029
+A      0.85          35    74.3%     19.9%   1.024
+A      0.95          41    65.9%      7.7%   1.021
+A      1.05          69    95.7%     10.5%   1.014
+A      1.15          69   100.0%      0.0%   1.007
+B      0.75          31     9.7%     38.2%   1.022
+B      0.85          35    11.4%     22.8%   1.030
+B      0.95          41    17.1%     10.1%   1.052
+B      1.05          69    71.0%     10.0%   1.074
+B      1.15          69    88.4%     10.1%   1.111
+C      0.75          31     0.0%     33.3%   1.076
+C      0.85          35     2.9%     17.7%   1.064
+C      0.95          41    12.2%      5.3%   1.029
+C      1.05          69    98.6%      1.4%   1.018
+C      1.15          69   100.0%      0.0%   1.027
+D      0.75          31    83.9%     33.0%   1.126
+D      0.85          35    88.6%     18.9%   1.031
+D      0.95          41    80.5%      7.9%   0.982
+D      1.05          69    94.2%      4.5%   0.983
+D      1.15          69   100.0%      0.0%   0.979
+rows: eval/budget_grid_19975856_19975857_19975858_19975921.csv

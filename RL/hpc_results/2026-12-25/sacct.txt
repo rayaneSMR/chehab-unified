@@ -1,0 +1,27 @@
+       JobID                        JobName      State    Elapsed     MaxRSS 
+------------ ------------------------------ ---------- ---------- ---------- 
+19999817                        orbit-joint     FAILED   00:00:04            
+19999817.ba+                          batch     FAILED   00:00:04       728K 
+19999817.ex+                         extern  COMPLETED   00:00:04          0 
+20000514                        orbit-joint     FAILED   00:00:04            
+20000514.ba+                          batch     FAILED   00:00:04       196K 
+20000514.ex+                         extern  COMPLETED   00:00:04          0 
+20005010                        budget-grid  COMPLETED   01:58:04            
+20005010.ba+                          batch  COMPLETED   01:58:04   1005032K 
+20005010.ex+                         extern  COMPLETED   01:58:04          0 
+20005011                        budget-grid  COMPLETED   02:35:10            
+20005011.ba+                          batch  COMPLETED   02:35:10   1236256K 
+20005011.ex+                         extern  COMPLETED   02:35:10          0 
+20005702                        orbit-joint CANCELLED+   00:00:00            
+20006304                        orbit-joint     FAILED   00:01:37            
+20006304.ba+                          batch     FAILED   00:01:37       144K 
+20006304.ex+                         extern  COMPLETED   00:01:37          0 
+20007215                        orbit-joint  COMPLETED   00:22:58            
+20007215.ba+                          batch  COMPLETED   00:22:58    615204K 
+20007215.ex+                         extern  COMPLETED   00:22:58          0 
+20023020                  rep-resnet50_relu  COMPLETED   03:05:18            
+20023020.ba+                          batch  COMPLETED   03:05:18 170402352K 
+20023020.ex+                         extern  COMPLETED   03:05:18          0 
+20023406                        budget-grid  COMPLETED   01:01:59            
+20023406.ba+                          batch  COMPLETED   01:01:59    920484K 
+20023406.ex+                         extern  COMPLETED   01:01:59          0 
