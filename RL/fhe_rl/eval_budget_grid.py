@@ -65,9 +65,11 @@ def episode(model, env, expression: str, ratio, preference) -> dict:
             memory.append(f"{float(fhe.curr_constraint):.1f}")
     info = infos[0]
     # The rules chosen, in order, and the memory after each (MB): what the policy did, not only where it ended.
+    # final: the final program (the step's info is built before the vectorized environment resets).
     return {"m0": m0, "c0": c0, "m": float(info.get("constraint_value", fhe.curr_constraint)),
             "c": float(info.get("cost", fhe.current_cost)), "budget": float(info.get("budget")),
-            "actions": " ".join(actions), "memory_path": " ".join(memory)}
+            "actions": " ".join(actions), "memory_path": " ".join(memory),
+            "final": info.get("expression", "")}
 
 
 def main():

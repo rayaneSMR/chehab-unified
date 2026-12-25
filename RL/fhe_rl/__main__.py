@@ -249,6 +249,12 @@ def parse_arguments(args=None):
         help="Path to specific checkpoint .zip to resume from",
     )
     train_parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed of the training run (default 42, as before)",
+    )
+    train_parser.add_argument(
         "--fresh_start",
         action="store_true",
         default=False,
@@ -603,6 +609,7 @@ def main(args=None):
                 curriculum=parsed_args.curriculum,
                 eval_freq=parsed_args.eval_freq,
                 checkpoint_path=parsed_args.checkpoint,
+                seed=parsed_args.seed,
                 fresh_start=parsed_args.fresh_start,
                 n_pref=parsed_args.n_pref,
                 n_steps=parsed_args.n_steps,

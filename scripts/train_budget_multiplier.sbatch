@@ -44,8 +44,9 @@ METHOD=${METHOD:-none}
 TIMESTEPS=${TIMESTEPS:-1500000}
 NUM_ENVS=${NUM_ENVS:-8}
 EVAL_FREQ=${EVAL_FREQ:-300000}
+SEED=${SEED:-42}
 
-echo "budget multiplier: $ALGO | $TIMESTEPS steps | $NUM_ENVS envs | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | $(date)"
+echo "budget multiplier: $ALGO | seed $SEED | $TIMESTEPS steps | $NUM_ENVS envs | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | $(date)"
 
 # Memory sampler: every 30 s, the job's largest processes (RSS in KB, age, command), to find what
 # grows if the job is killed for memory.
@@ -72,6 +73,7 @@ stdbuf -oL -eL python -u -m fhe_rl \
     --policy_variant film_a \
     --embedder gnn \
     --fresh_start \
+    --seed "$SEED" \
     "$@" \
     > "$PROJ_ROOT/logs/train_budget_multiplier_${ALGO}_${SLURM_JOB_ID:-local}.log" 2>&1
 echo "done $(date): RL/model_${SLURM_JOB_ID:-jobid}_${METHOD}_film_a_gnn.zip"
