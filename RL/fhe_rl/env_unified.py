@@ -40,7 +40,8 @@ UNCONSTRAINED_BUDGET_THRESHOLD = 100_000
 # the smallest and the fastest program found from each.
 DEFAULT_MEM_BUDGET_RATIOS = (0.751, 1.116)
 DEFAULT_UNCONSTRAINED_SHARE = 0.25
-UNCONSTRAINED_MEM_BUDGET = 1_000_000   # MB; this or more means unconstrained, as in the previous budget lists
+UNCONSTRAINED_MEM_BUDGET = 1_000_000   # MB; internal stand-in for self.budget in unconstrained episodes
+                                       # (read by the reward wrappers); never an input: no limit is budget None
 BUDGET_LOG2_CLIP = 4.0                 # the policy sees log2(r) in [-4, 4]: budgets from M0/16 to 16 M0
 
 # ── Watchdog around RewriteRule.apply_rule ──────────────────────────────────
@@ -877,19 +878,22 @@ class fheEnvUnified(gym.Env):
         if self.budget is None:
             return True
         if self.relative_budget:
-            return self.budget >= UNCONSTRAINED_MEM_BUDGET
+            return getattr(self, "budget_ratio", None) is None
         return self.budget > UNCONSTRAINED_BUDGET_THRESHOLD
 
     def _set_relative_budget(self, options: dict):
         """Memory budget of the episode, relative to the starting peak M0 = initial_constraint.
 
-        options["budget"] (MB, e.g. a device's RAM) or options["budget_ratio"] (r) set it; otherwise it
-        is sampled: unconstrained with probability unconstrained_share, else r log-uniform in budget_ratios.
+        options["budget"] (MB, e.g. a device's RAM) or options["budget_ratio"] (r) set it, None in either
+        meaning no limit: every number is a real budget, however large. Otherwise it is sampled:
+        unconstrained with probability unconstrained_share, else r log-uniform in budget_ratios.
         """
         m0 = max(float(self.initial_constraint), 1e-9)
-        if options.get("budget") is not None:
-            budget = float(options["budget"])
-            ratio = None if budget >= UNCONSTRAINED_MEM_BUDGET else budget / m0
+        if "budget" in options:
+            budget = options["budget"]
+            if budget is not None and not float(budget) > 0:
+                raise ValueError(f"memory budget must be positive MB or None (no limit), not {budget!r}")
+            ratio = None if budget is None else float(budget) / m0
         elif "budget_ratio" in options:
             ratio = options["budget_ratio"]
             ratio = None if ratio is None else float(ratio)
