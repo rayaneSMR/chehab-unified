@@ -12,7 +12,7 @@
 # cheaper, less precise bootstrap saves enough time to be chosen per placement.
 #
 #   sbatch scripts/btp_precision.sbatch
-#   SAMPLES=9 VARIANTS="default deg16 meta2" sbatch scripts/btp_precision.sbatch
+#   SAMPLES=9 VARIANTS="default angle2 meta2" sbatch scripts/btp_precision.sbatch
 #
 # EXPORT: the program whose parameters are used (default: ResNet20 ReLU, lazy, generated if missing).
 # Results: RL/fhe_rl/datasets/bootstrap_placement/btp_precision_<job>.tsv

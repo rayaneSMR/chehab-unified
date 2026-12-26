@@ -45,7 +45,8 @@ type export struct {
 const hammingWeight = 192 // the generated program's secret
 
 // variant: the settings that differ from Lattigo's defaults (Mod1Degree 30, DoubleAngle 3, K 16,
-// LogMessageRatio 8, EvalModLogScale 60, one iteration).
+// LogMessageRatio 8, EvalModLogScale 60, one iteration). No degree below 30: Lattigo's discrete cosine
+// needs at least 2(K - 1) = 30 with K 16, and a smaller K raises the bootstrap's failure probability.
 type variant struct {
 	name       string
 	degree     int       // Mod1Degree
@@ -57,7 +58,6 @@ type variant struct {
 
 var variants = []variant{
 	{name: "default", degree: 30, double: 3, ratio: 8, evalScale: 60},
-	{name: "deg16", degree: 16, double: 3, ratio: 8, evalScale: 60},
 	{name: "deg62", degree: 62, double: 3, ratio: 8, evalScale: 60},
 	{name: "angle2", degree: 30, double: 2, ratio: 8, evalScale: 60},
 	{name: "angle4", degree: 30, double: 4, ratio: 8, evalScale: 60},
@@ -146,7 +146,12 @@ func main() {
 		keys, _, err := btp.GenEvaluationKeys(sk)
 		check(err)
 		bootstrapper, err := bootstrapping.NewEvaluator(btp, keys)
-		check(err)
+		if err != nil { // a setting Lattigo refuses: reported, the other variants still run
+			fmt.Fprintf(os.Stderr, "%s: %v\n", v.name, err)
+			keys = nil
+			runtime.GC()
+			continue
+		}
 
 		pt := hefloat.NewPlaintext(params, 1)
 		check(encoder.Encode(values, pt))
