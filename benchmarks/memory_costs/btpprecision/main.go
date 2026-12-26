@@ -1,6 +1,8 @@
 // btpprecision: the time and the precision of Lattigo's bootstrap under several settings of its modular
-// reduction (EvalMod) and of its refinement, for the parameters of a chehab-program/1 export. It tells
-// whether a cheaper, less precise bootstrap saves enough time to be worth choosing per placement.
+// reduction (EvalMod), of its refinement and of the number of slots it bootstraps, for the parameters of
+// a chehab-program/1 export. It tells whether a cheaper bootstrap (less precise, or of a ciphertext that
+// holds fewer values) saves enough time to be worth choosing per placement. The slots variants take the
+// layout a program has (the values, then zeros) and bootstrap it with Evaluate, which keeps the count.
 //
 //	cd benchmarks/memory_costs && go build -o btpprecision ./btpprecision
 //	./btpprecision <export.json> [samples] [variant ...] > btp_precision.tsv
@@ -54,6 +56,7 @@ type variant struct {
 	ratio      int       // LogMessageRatio
 	evalScale  int       // EvalModLogScale
 	iterations []float64 // IterationsParameters.BootstrappingPrecision; nil: one iteration
+	logSlots   int       // slots bootstrapped (the input's own); 0: the program's
 }
 
 var variants = []variant{
@@ -65,6 +68,13 @@ var variants = []variant{
 	{name: "ratio10", degree: 30, double: 3, ratio: 10, evalScale: 60},
 	{name: "scale50", degree: 30, double: 3, ratio: 8, evalScale: 50},
 	{name: "meta2", degree: 30, double: 3, ratio: 8, evalScale: 60, iterations: []float64{25, 25}},
+	// Fewer slots: the input holds 2^s values followed by zeros; Lattigo's bootstrap first folds the slots
+	// (a trace), which turns that layout into the sparse one, so only the slot count changes.
+	{name: "slots14", degree: 30, double: 3, ratio: 8, evalScale: 60, logSlots: 14},
+	{name: "slots13", degree: 30, double: 3, ratio: 8, evalScale: 60, logSlots: 13},
+	{name: "slots12", degree: 30, double: 3, ratio: 8, evalScale: 60, logSlots: 12},
+	{name: "slots11", degree: 30, double: 3, ratio: 8, evalScale: 60, logSlots: 11},
+	{name: "slots9", degree: 30, double: 3, ratio: 8, evalScale: 60, logSlots: 9},
 }
 
 func check(err error) {
@@ -119,19 +129,27 @@ func main() {
 		logSlots = p.LogSlots
 	}
 	rng := rand.New(rand.NewSource(1))
-	values := make([]float64, 1<<logSlots)
-	for i := range values {
-		values[i] = 2*rng.Float64() - 1
+	all := make([]float64, 1<<logSlots)
+	for i := range all {
+		all[i] = 2*rng.Float64() - 1
 	}
 
-	fmt.Println("variant\tmod1_degree\tdouble_angle\tlog_message_ratio\teval_mod_log_scale\titerations" +
+	fmt.Println("variant\tlog_slots\tmod1_degree\tdouble_angle\tlog_message_ratio\teval_mod_log_scale\titerations" +
 		"\tdepth_cts\tdepth_evalmod\tdepth_stc\tboot_levels\tlog_qp\tms\tmin_ms\tmax_ms\tsamples" +
 		"\tmin_prec\tmean_prec\tmedian_prec")
 	for _, v := range chosen {
+		slots := logSlots
+		if v.logSlots > 0 {
+			slots = v.logSlots
+		}
+		values := all[:1<<slots]
+		// The fold multiplies the message by the number of blocks it sums, so the ratio q0 / |m| grows by
+		// as many bits, up to 8 (the rule of Lattigo's own tests, evaluator_test.go).
+		ratio := v.ratio + min(max(logSlots-slots, 0), 8)
 		lit := bootstrapping.ParametersLiteral{LogN: utils.Pointy(params.LogN()), LogP: p.LogPBoot,
-			Xs: ring.Ternary{H: hammingWeight}, LogSlots: utils.Pointy(logSlots),
+			Xs: ring.Ternary{H: hammingWeight}, LogSlots: utils.Pointy(slots),
 			Mod1Degree: utils.Pointy(v.degree), DoubleAngle: utils.Pointy(v.double),
-			LogMessageRatio: utils.Pointy(v.ratio), EvalModLogScale: utils.Pointy(v.evalScale)}
+			LogMessageRatio: utils.Pointy(ratio), EvalModLogScale: utils.Pointy(v.evalScale)}
 		iterations := 1
 		if v.iterations != nil {
 			lit.IterationsParameters = &bootstrapping.IterationsParameters{BootstrappingPrecision: v.iterations,
@@ -153,18 +171,29 @@ func main() {
 			continue
 		}
 
+		// Encoded on all the slots, zeros after the values, then marked as holding 2^slots: the layout
+		// the program has, read as the sparse one by the bootstrap's trace.
+		padded := make([]float64, 1<<logSlots)
+		copy(padded, values)
 		pt := hefloat.NewPlaintext(params, 1)
-		check(encoder.Encode(values, pt))
+		pt.LogDimensions.Cols = logSlots
+		check(encoder.Encode(padded, pt))
 		in, err := enc.EncryptNew(pt)
 		check(err)
+		in.LogDimensions.Cols = slots
+		gap := rlwe.NewScale(float64(int(1) << (logSlots - slots)))
 		var times []float64
 		var out *rlwe.Ciphertext
 		for s := 0; s < samples; s++ {
 			start := time.Now()
-			out, err = bootstrapper.Bootstrap(in.CopyNew())
+			out, err = bootstrapper.Evaluate(in.CopyNew()) // not Bootstrap: it packs a sparse input as a full one
 			times = append(times, float64(time.Since(start).Nanoseconds())/1e6)
 			check(err)
 		}
+		// The trace sums the 2^(logSlots-slots) blocks and Lattigo divides by their number, made for a sparse
+		// input that repeats in every block; ours is in one block, so the result is the values / gap:
+		// its scale is divided by gap (metadata only).
+		out.Scale = out.Scale.Div(gap)
 		if out.Level() != params.MaxLevel() {
 			panic(fmt.Sprintf("%s: bootstrap returned level %d, not %d", v.name, out.Level(), params.MaxLevel()))
 		}
@@ -174,8 +203,8 @@ func main() {
 		minPrec, _ := stats.MinPrecision.Real.Float64()
 		meanPrec, _ := stats.MeanPrecision.Real.Float64()
 		medianPrec, _ := stats.MedianPrecision.Real.Float64()
-		fmt.Printf("%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.1f\t%.1f\t%.1f\t%.1f\t%d\t%.2f\t%.2f\t%.2f\n",
-			v.name, v.degree, v.double, v.ratio, v.evalScale, iterations,
+		fmt.Printf("%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.1f\t%.1f\t%.1f\t%.1f\t%d\t%.2f\t%.2f\t%.2f\n",
+			v.name, slots, v.degree, v.double, ratio, v.evalScale, iterations,
 			btp.DepthCoeffsToSlots(), btp.DepthEvalMod(), btp.DepthSlotsToCoeffs(),
 			btp.BootstrappingParameters.MaxLevel()-params.MaxLevel(), btp.BootstrappingParameters.LogQP(),
 			times[n/2], times[0], times[n-1], n, minPrec, meanPrec, medianPrec)
