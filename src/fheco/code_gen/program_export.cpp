@@ -134,7 +134,39 @@ void ProgramExport::write(
     }
 
     if (flow.is_const(term))
-      os << ", \"scalar\": " << (flow.constants_info().at(term).is_scalar_ ? "true" : "false");
+    {
+      const auto &info = flow.constants_info().at(term);
+      os << ", \"scalar\": " << (info.is_scalar_ ? "true" : "false");
+      // The slots where the constant is not zero, as [start, end) runs (a scalar fills every slot).
+      os << ", \"support\": [";
+      const size_t count = info.float_val_.empty() ? info.val_.size() : info.float_val_.size();
+      auto nonzero = [&](size_t i) {
+        return info.float_val_.empty() ? info.val_[i] != 0 : info.float_val_[i] != 0.0;
+      };
+      const size_t slots = func->slot_count();
+      bool first_run = true;
+      if (info.is_scalar_)
+      {
+        if (count && nonzero(0))
+          os << "[0," << slots << "]";
+      }
+      else
+        for (size_t i = 0; i < count;)
+        {
+          if (!nonzero(i))
+          {
+            ++i;
+            continue;
+          }
+          size_t j = i;
+          while (j < count && nonzero(j))
+            ++j;
+          os << (first_run ? "" : ",") << "[" << i << "," << j << "]";
+          first_run = false;
+          i = j;
+        }
+      os << "]";
+    }
 
     auto input_it = flow.inputs_info().find(term);
     if (input_it != flow.inputs_info().end())
