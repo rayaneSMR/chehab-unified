@@ -22,7 +22,11 @@ key_mask, interval_mask (OFFLOAD, KEEP) and places (REORDER: first and last lega
 Reward ($FHE_RL_AGENT_REWARD or ``reward``):
     lagrangian   (default) the reward of the current agent, on the time of the plan: the relative gain at
                  each step and 100 x the total gain at the end. The memory comes from the multiplier of
-                 algos/lagrangian_pid.py, which reads constraint_value and budget in the infos.
+                 algos/lagrangian_pid.py, or of lagrangian_violation.py, which read constraint_value and budget
+                 in the infos. ``judge``: the program that the end of the episode judges, for the gain and the memory.
+                     delivered  (default) the fastest state met that fits, the one delivered: moving away from a good
+                                program loses nothing. The last state only if none fits
+                     last       the last state, as in the current agent
     best_so_far  100 x the improvement of the best score seen in the episode: exp(relative gain) if the
                  plan fits, minus the relative excess of memory if not. No multiplier.
 An action that is illegal, or whose program does not compile, changes nothing and costs 1.
@@ -73,6 +77,7 @@ from .env_unified import _APPLY_RULE_TIMEOUT_S, EstimateError, _apply_rule_with_
 ACTIONS = ("REWRITE", "DECOMPOSE_KEY", "OFFLOAD", "KEEP", "REORDER", "END")
 REWRITE, DECOMPOSE_KEY, OFFLOAD, KEEP, REORDER, END = range(6)
 REWARDS = ("lagrangian", "best_so_far")
+JUDGES = ("delivered", "last")
 PHASES = ("interleaved", "two_phase", "plan_only", "rewrite_only")
 DATA = ("key", "in", "pt", "res")
 
@@ -140,6 +145,7 @@ class AgentEstimator(CompiledMemoryEstimator):
         self.repeated = repeated
 
     def program(self, expr):
+        self.compilations = getattr(self, "compilations", 0) + 1        # the effort of a method
         self._last = super().program(expr)
         return self._last
 
@@ -163,7 +169,7 @@ class fheEnvAgent(fheEnvUnified):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
                  max_intervals=512, max_keys=32, memory_backend=None, record_states=False,
                  useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, short_only=True, hide_failed=True, max_embedded=4_000,
-                 max_cached=300, phases="interleaved", low_share=None, **kwargs):
+                 max_cached=300, phases="interleaved", low_share=None, judge="delivered", **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
@@ -171,7 +177,9 @@ class fheEnvAgent(fheEnvUnified):
             raise ValueError(f"the reward must be one of {REWARDS}, not {self.reward!r}")
         if phases not in PHASES:
             raise ValueError(f"phases must be one of {PHASES}, not {phases!r}")
-        self.phases, self.planned, self.low_share = phases, False, low_share
+        if judge not in JUDGES:
+            raise ValueError(f"judge must be one of {JUDGES}, not {judge!r}")
+        self.phases, self.planned, self.low_share, self.judge = phases, False, low_share, judge
         if kwargs.setdefault("constraint_metric", "mem") != "mem":
             raise ValueError("this environment plans the memory: constraint_metric must be 'mem'")
         kwargs.setdefault("pref_list", [[1.0, 0.0]])        # time only: the keys count through the memory
@@ -211,6 +219,12 @@ class fheEnvAgent(fheEnvUnified):
         })
 
     # ------------------------------------------------------------------------------------------- episode
+
+    def forget(self):
+        """Empty what is kept from the programs already met, to measure the effort of a method alone."""
+        self.estimator._cache.clear()
+        self._mask_cache.clear()
+        self._emb_cache.clear()
 
     def _compile(self, expr: str) -> CompiledProgram:
         """Raises EstimateError if the program does not compile, has no time model, or is too large."""
@@ -579,8 +593,12 @@ class fheEnvAgent(fheEnvUnified):
             info.update(state=self.state(), **({"start_state": before} if before else {}))
         return self._get_obs(), float(reward), terminated, False, info
 
+    def judged(self) -> Plan:
+        """The plan that the end of an episode judges with reward A."""
+        return self.best[1] if self.judge == "delivered" and self.best is not None else self.plan
+
     def calculate_final_reward(self) -> float:
-        self._last_r_vec = np.array([(self.initial_ops - self.curr_ops) / self.initial_ops, 0.0], np.float32)
+        self._last_r_vec = np.array([(self.initial_ops - self.judged().time_ms) / self.initial_ops, 0.0], np.float32)
         return 100.0 * float(self._last_r_vec[0])
 
     def _step_info(self, reward, terminated=False, truncated=False):
@@ -588,6 +606,7 @@ class fheEnvAgent(fheEnvUnified):
         info.update(moved_mb=self.plan.moved / MB, best_time_ms=self.best[1].time_ms if self.best else None,
                     start_time_ms=self.initial_ops, reward_mode=self.reward)
         if terminated:                      # what the compiler would receive
+            info["judged_mb"] = self.judged().peak / MB
             info["best"] = None if self.best is None else dict(
                 expression=self.best[0], order=self.best[1].order, time_ms=self.best[1].time_ms,
                 peak_mb=self.best[1].peak / MB,
