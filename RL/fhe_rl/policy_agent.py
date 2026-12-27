@@ -33,6 +33,9 @@ from .env_agent import ACTIONS, DATA, DECOMPOSE_KEY, END, KEEP, OFFLOAD, REORDER
 from .agent_plan import KINDS
 
 
+TABLES = ("ops", "intervals", "keys")
+
+
 def net(inputs: int, width: int, outputs: int) -> nn.Sequential:
     return nn.Sequential(nn.Linear(inputs, width), nn.ReLU(), nn.Linear(width, outputs))
 
@@ -95,7 +98,7 @@ class AgentPolicy(nn.Module):
         n_rules, n_matches = size["rewrite_mask"]
         self.expression = nn.Sequential(nn.LayerNorm(size["observation"][0]), nn.Linear(size["observation"][0], d))
         self.state = net(size["globals"][0] + d, d, d)
-        self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+        self.tables = nn.ModuleList(nn.Linear(size[k][-1], d) for k in TABLES)     # a ModuleDict refuses "keys"
         self.layers = nn.ModuleList(Layer(d) for _ in range(layers))
         self.type_head = net(d, d, len(ACTIONS))
         self.rule_head, self.rules, self.match_head = net(d, d, n_rules), nn.Embedding(n_rules, d), net(2 * d, d, n_matches)
@@ -120,7 +123,7 @@ class AgentPolicy(nn.Module):
         n = {k: max(1, int(v.sum(1).max())) for k, v in valid.items()}
         o, i, k = n["ops"], n["intervals"], n["keys"]
         e = {f"valid_{x}": v[:, :n[x]] for x, v in valid.items()}
-        for x, layer in self.tables.items():
+        for x, layer in zip(TABLES, self.tables):
             e[x] = layer(obs[x][:, :n[x]].float()) * e[f"valid_{x}"].unsqueeze(-1)
         e.update(operands=obs["op_operands"][:, :o].long(), starts=obs["interval_ops"][:, :i, 0].long(),
                  ends=obs["interval_ops"][:, :i, 1].long(), interval_key=obs["interval_key"][:, :i].long(),
@@ -159,9 +162,9 @@ class AgentPolicy(nn.Module):
             ops, places = e["ops"], e["places"]
             a, log_a, ent_a = pick(self.op_head(beside(ops, state)).squeeze(-1), places[..., 0] >= 0, first)
             at = torch.arange(ops.shape[1], device=a.device).expand(len(a), -1)
-            away = at - a.unsqueeze(1)
+            away = (at - a.unsqueeze(1)).float()
             legal = (at >= places[each, a, :1]) & (at <= places[each, a, 1:]) & (away != 0)
-            where = torch.stack([away.sign(), away / ops.shape[1]], -1).float()
+            where = torch.stack([away.sign(), away / ops.shape[1]], -1)
             b, log_b, ent_b = pick(self.place_head(torch.cat([beside(ops, ops[each, a], state), where], -1)).squeeze(-1), legal, second)
         else:
             logits = self.interval_heads[ACTIONS[kind]](beside(e["intervals"], state)).squeeze(-1)
