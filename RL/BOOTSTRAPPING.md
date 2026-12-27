@@ -1,8 +1,8 @@
 # CKKS parameters and bootstrap placement in the CHEHAB compiler
 
-State as of 2026-12-18 (branch `unified-ram-film`). How the compiler chooses the CKKS parameters, where it places bootstraps (three placements: lazy, Orion's, and the optimum for a fixed operation order), the audit of the generated programs, and the fixes. The memory estimator reads whichever program the compiler generates (`RL/PEAK_MEMORY_ESTIMATOR.md`), so none of this changes how memory is estimated; it changes the programs.
+State as of 2026-12-27 (branch `unified-ram-film`). How the compiler chooses the CKKS parameters, where it places bootstraps (three placements: lazy, Orion's, and the optimum for a fixed operation order, plus the joint placement of bootstraps and rescales), bootstraps on fewer slots, the trained networks of Orion's benchmarks, the audit of the generated programs, and the fixes. The memory estimator reads whichever program the compiler generates (`RL/PEAK_MEMORY_ESTIMATOR.md`), so none of this changes how memory is estimated; it changes the programs.
 
-Contents: 1 parameters · 2 placements · 3 comparison · 4 audit · 5 issues and fixes · 6 open
+Contents: 1 parameters · 2 placements (2.5 bootstraps on fewer slots) · 3 comparison · 4 audit · 5 issues and fixes · 6 open · 7 trained networks
 
 ## 1. Parameter selection
 
@@ -199,6 +199,40 @@ Measured ratio 0.732, modelled 0.729. The whole run (key generation and setup in
 
 The second job matches the model's ratio (measured 0.751, modelled 0.742). The first does not, and the gap is in its lazy run: the joint program took 622.0 s and 600.8 s in the two jobs, the lazy one 582.6 s and 799.7 s. The garbage collector takes 0% of the time in both programs, and the joint program uses slightly less memory, so neither memory nor collection explains the first job. One run per program is not enough on these nodes: the paper's numbers need repeated runs.
 
+### 2.5 Bootstraps on fewer slots
+
+**What it is.** A ciphertext holds n = 2^15 slots; a layer of a network often fills only the first few. Lattigo can bootstrap on 2^s slots (`LogSlots` of the bootstrapping parameters): it first folds the ciphertext, slot i of the result being the sum of slots i + j·2^s, and returns the folded values repeated in every block of 2^s slots. The result is exact when no two slots that can be non-zero are congruent modulo 2^s.
+
+**Measured (job 20066102, ResNet20 parameters, `benchmarks/memory_costs/btpprecision`, 5 runs each).** The input is encoded on all slots, zero-padded, as the programs leave it, and bootstrapped with `Evaluate` (`Bootstrap` packs a sparse ciphertext and relabels it to all slots, which gave wrong values); Lattigo's own rule raises the message ratio by one bit per halving of the slots.
+
+| slots | time | precision, worst / mean |
+|---|---|---|
+| 2^15 (all) | 30.9 s | 24.9 / 27.4 bits |
+| 2^14 | 23.5 s | 23.5 / 25.8 |
+| 2^13 | 23.1 s | 22.5 / 24.9 |
+| 2^12 | 21.4 s | 21.8 / 23.9 |
+| 2^11 | 21.5 s | 20.8 / 22.9 |
+| 2^9 | 21.2 s | 19.1 / 21.0 |
+
+The time saved stops near 31%: the part of a bootstrap that does not depend on the slot count remains. Each halving costs about one bit, because the fold multiplies the value by the number of blocks and Lattigo shrinks the message by that factor beforehand. Other settings of the bootstrap (job 20065774) give no gain: `angle2` 4.4 bits, `scale50` 17.5 bits, `deg62` and `angle4` slower for the same precision, `ratio6`/`ratio10` 1–2 bits less; `meta2` failed.
+
+**Slot analysis (`RL/fhe_rl/slot_support.py`).** The export records each constant's non-zero slots (`support`, `src/fheco/code_gen/program_export.cpp`). The slots that can be non-zero are propagated over the program: an input fills every slot, add/sub take the union, mul the intersection, a rotation shifts them, other operations keep them. The slot need of a term is the least s at which its slots do not collide. The fold's copies are propagated too (`ghosts`): through a product a copy survives only where the other operand can be non-zero. `sparse_needs` recomputes, in program order, each bootstrap's need once the earlier ones are folded, and the output check verifies that no copy reaches the slots an output is read from (up to its last slot that can be non-zero).
+
+**Placement on prices by slot need (`RL/fhe_rl/joint_dp.py --sparse <tsv> [--floor bits]`).** Each term's bootstrap is priced at the fastest measured slot count that covers its need and whose worst measured precision is at least the floor (all slots are always allowed). After a plan is found, any bootstrap whose need with the copies costs more than its price is repriced and the search repeated, with the previous plan (or lazy, if cheaper) as the bound; prices only rise, so the loop ends. The row `joint-then-sparse` places at the all-slot price and folds afterwards; `checked` is a plan's cost with every bootstrap at the slots it then needs, `bits` its least bootstrap precision.
+
+**Results (modelled, the latency table of 2.4; ms).**
+
+| Program | lazy folded (checked) | fewest folded (checked) | place, then fold (checked) | placed on slot prices |
+|---|---|---|---|---|
+| reduced ResNet20, no floor | 268,993 | 274,281 (285,333) | – | 207,113 (19.1 bits) |
+| reduced ResNet20, floor 20.83 | 269,449 | 274,509 (285,561) | – | 207,341 (21.8 bits) |
+| reduced ResNet20, floor 23.50 | 281,680 | 284,294 (292,899) | 213,978 (222,583) | running |
+| trained ResNet20 (7.2), no floor | 4,261,400 (4,623,820) | 2,596,310 | 1,360,130 | 1,360,130, proved |
+
+On the reduced networks (16×16 images, 8–32 channels) each slot need equals the layer's size (2^11, 2^10, 2^9). On ResNet20 at the CIFAR-10 shapes (placeholder weights, export 409 s and 36 GB) the five lazy bootstraps need 2^14, 2^13, 2^13, 2^12, 2^12, again the layer sizes, and folding them all changes no need. On the trained ResNet20 (140 lazy bootstraps) about one bootstrap in three goes back to all slots once the earlier ones are folded: lazy bootstraps inside the activations, where the copies are multiplied by other ciphertexts that carry copies too; no output is changed.
+
+**Conclusion.** Orion already bootstraps every layer output on the next power of two of its size (`orion/core/auto_bootstrap.py`, `get_bootstrap_slots`) after placing at one price for all bootstraps. On the trained ResNet20 placing on prices by slot need gives exactly the plan placed at one price and folded afterwards (38 bootstraps, 591 rescales, 1,360 s, against 1,722 s on all slots): the saving is the fold's, which Orion has. Pricing by slot need is not a contribution; the fold with the copy check stays as a feature (a slot count from the analysis, checked against the copies, where a layer-size rule would fold a bootstrap inside an activation wrongly).
+
 ## 3. Comparison
 
 `scripts/compare_bootstrap_placement.sbatch` (job 19928690) generates each network once per placement, counts the bootstraps of the Lattigo program, and with `RUN=1` builds and runs it (`RL/fhe_rl/datasets/bootstrap_placement/summary.tsv`); `python -m fhe_rl.bootstrap_dp` gave the optimum below on the lazy exports, and the compiler's `optimal` placement (job 19935329) generates programs with the same counts. Orion's column is job 19937971: 51, 87 and 120 layers, modelled latency 167.433, 302.546 and 475.482.
@@ -240,10 +274,82 @@ Items 1–32 concern the memory estimator (`RL/PEAK_MEMORY_ESTIMATOR.md` section
 | 43 | Orion then stopped on every ResNet ("layer 17 is read through two ciphertexts"; layer 2 in ResNet50): the IR merges equal terms, so a downsampling block's convolution and its shortcut share the rotations of their common input, tagged to the first | job 19935236 | a rotation or negation of a ciphertext from another layer is a view of it (it keeps its level and scale, the rule lazy uses for a rotation's source): its readers read the source's layer, and it is no layer output | `3ac37edd` |
 | 44 | Orion then stopped on ResNet50 ("layer 2 is read through two ciphertexts", a product and a sum): a convolution and its shortcut also share a plaintext product where their diagonals are equal, which fix 43 does not cover | job 19935744 | the rule of 2.2 for shared terms, which replaces fix 43's view | `0559e12f` |
 | 45 | Lattigo's bootstrap returns garbage without an error when its input's scale is slightly above Δ, which holds for every bootstrap of the six ResNet programs checked (ResNet20 with the three placements, ResNet34 lazy and Orion, ResNet50 Orion): rescaling leaves an input scale up to 5e-4 above Δ, and Lattigo cuts the ratio of its target scale to it down to an integer. With an input scale 1e-7 above Δ the error is 5e3, against 1e-7 when it is 1e-7 below | running joint plans on real ciphertexts; the ResNets' scales were simulated with their primes | the generated `bootstrap` helper declares the input at Δ, which costs a relative error equal to the deviation, and stops if the scale is not Δ to the nearest power of two | `3863ff81` |
+| 46 | with common-subexpression elimination, two constants were one term when their packed integer values were equal, whatever their real values: every CKKS weight vector rounding alike (weights in (−0.5, 0.5) pack to ±1) was replaced by the first one; the reduced networks hid it (every convolution weight 0.05) | a trained convolution compiled and evaluated in plain arithmetic (7.3) differed by 0.78 on values up to 3.2 | equal constants must also have equal real values (`Expr::insert_const`, an `unordered_multimap`) | `6ddf276f` |
+| 47 | the trained MLP and LoLa were built for 4,096 slots and run on ciphertexts of 8,192: a rotation by 4,080, meant as −16, moved values elsewhere. Evaluated on 8,192 slots the MLP gives class 8 instead of 7 (error 10.0) and LoLa an error of 6.8 | the plain check simulated the program's own slot count, so it passed; found before the first encrypted run | a program read from a network file has exactly the slots of its ciphertexts (`get_default_slots`). The reduced `mlp` and `lola` still have 4,096 | `e78d2079` |
+| 48 | the trained ResNet20 could not run: 82,174 weight plaintexts of 5.8 MB, 474 GB; four stride-2 layers held 71,788 of them, because row-major packing moves each pixel of a halved image by a different distance | counting the distinct diagonals of each layer | multiplexed packing (7.2): 15,012 plaintexts, 87 GB | `e78d2079` |
+| 49 | a network file written on Windows gave another program (71 rotations instead of 79 on the MLP): the carriage return after the output's name hid which layer is the last | the same network compiled from two files | the reader ignores it, the exporter writes the same file on every system, and a line that cannot be read stops the compiler | `e78d2079` |
 
 ## 6. Open
 
 1. Run the programs of the three placements (section 3): only their bootstrap counts are known so far.
 2. Lattigo's 28 wasted levels: letting a product reach level 0 before a bootstrap is possible, since bootstrapping an input at level 0 works (2.4). In lazy it costs more than it saves (`lazy0`, 2.4: one more bootstrap on ResNet20 and ResNet34); Orion and optimal do not use it yet.
 3. The joint placement (2.4): ported into the compiler's solver; the code generator must still follow its plan (rescales it did not place itself, levels fixed per term) instead of `joint_program.py`; repeated runs of the three networks (one run each so far; ResNet50's lazy program took 583 s and 800 s in two jobs); check the output error with trained weights; a tighter bound on ResNet50.
-4. The ResNets compute invalid values until trained weights are supplied; placement and memory are not affected, output error is.
+4. The reduced ResNets compute invalid values (placeholder weights); the trained MNIST networks run on ciphertexts (7.5); the trained ResNet20 is compiled and checked in plain arithmetic, its encrypted run is `scripts/run_real_networks.sbatch`.
+5. The other trained networks of Orion's benchmarks (section 7.6), and on HEonGPU: its generated program still encrypts a synthetic input instead of the test image, and its reduced `mlp` and `lola` have the slot mismatch of item 47.
+6. Prior work found on the parameter side: a parameter sizer that ranks candidate parameter sets and places bootstraps for each (ePrint 2026/3190, Section 7.3); a configuration agent that tunes the parameter set, scales, bootstrap plan and packing together (FHE-Agent, arXiv 2511.18653). Choosing parameters together with the placement is therefore not open.
+
+## 7. Trained networks (Orion's benchmarks)
+
+### 7.1 Source
+
+The FHE-DNN-Bench repository gives the 13 networks of Orion's Table 2 with trained weights (`data/weights/*.pt`, and `data/models/<id>-<hash>.npz` with one test input and its outputs), Orion's ReLU coefficients (`utils/models/orion_sign_coeffs.json`: three Chebyshev series of degrees 15, 15, 27 on [−1, 1], minimax) and a translator per compiler; there is none for CHEHAB. The networks are full size (ResNet20: 0.27 M weights, none zero), not the reduced ones of `build_resnet`. Orion's published figures for ResNet20 ReLU: 37 bootstraps, 618.2 s, output precision 4.84 bits, accuracy 93.21% clear and 93.4% encrypted; SiLU: 19 bootstraps, 301.4 s.
+
+### 7.2 From weights to a compiled program
+
+1. `benchmarks/dnn_tensor/real_nets/orion_export.py <model.npz> <out.txt> [--sign <orion_sign_coeffs.json>] [--silu]` recognises the network from its weight names (ResNet20, MLP, LeNet-5, LoLa) and:
+   - folds each BatchNorm into the convolution or linear layer before it: w·s and β + s·(b − μ), s = g/√(v+ε), b the layer's own bias, ε = 1e-5;
+   - runs the network on the stored input with the exact activation and checks the stored outputs (largest difference: ResNet20 ReLU 3.7e-6, ResNet20 SiLU 3.4e-6, MLP 3.0e-6, LoLa 1.1e-6, LeNet-5 6.9e-7);
+   - fits each activation on the range seen in that run, as Orion does. ReLU: the scale P = ⌈2·max|x|⌉ (`ReLU.fit`, margin 2 of `configs/resnet.yml`; P from 3 to 14). SiLU: one Chebyshev series of degree 127 interpolating SiLU at the 128 Chebyshev nodes of the range widened by the margin 2 (`Chebyshev.fit`), after x·prescale + constant maps it onto [−1, 1]. x² needs no fit;
+   - writes the network as text: one line per tensor (`input`, `conv`, `linear`, `relu`, `chebyshev`, `quad`, `add`, `avgpool`) with its numbers, the input, and the outputs expected with the fitted activations (0.026 from the exact ones for ResNet20 ReLU, 0.0062 for SiLU, the same class).
+2. `dnn_tensor_benchmarks_runner_bin --benchmark <mlp|lola|lenet|resnet20>_orion --network <file>` builds it with the DSL, on the parameters of `<name>`. DSL functions (`src/fheco/dsl/matmul.hpp`), whose constants are non-zero only on the tensor's slots:
+   - `add_bias`: one bias per channel or per value;
+   - `scale`: a plaintext product and a rescale (one level);
+   - `chebyshev`: p = q·T_n + r on the largest power of two n ≤ degree (2T_nT_m = T_{n+m} + T_{|n−m|}), down to linear combinations of T_i below a baby-step bound (Paterson and Stockmeyer, 1973). The bound is the power of two with the fewest levels, then the fewest ciphertext products, then the fewest plaintext products; splitting down to degree 1 always reaches ⌈log2(degree+1)⌉ levels. Orion's polynomials take 4, 4, 5 levels (5, 5, 5 with the bound 2^⌈log2(d+1)/2⌉ used first);
+   - `orion_relu`: x·step(x/P), step the three series in turn, the product by the integer P an addition chain (no level). With the 1/P product and x·step, 15 levels (Orion: 14).
+3. Packing. Convolutions and pooling use **multiplexed packing** (Lee et al., ICML 2022, which Orion uses): with gap g, neighbouring pixels of a channel are g slots apart and g² channels fill the slots between them; a layer of stride s multiplies the gap by s (`multiplexed_slot`, `from_conv2d_multiplexed`, `from_pool_multiplexed`). A layer's cost is its number of distinct diagonals (one plaintext product each), and a strided layer then has few:
+
+| products | row-major | multiplexed |
+|---|---|---|
+| LoLa | at least 1,168 | 252 |
+| LeNet-5 | at least 11,307 | 2,973 |
+| ResNet20, weight plaintexts only | 82,174 (474 GB) | 15,012 (87 GB) |
+
+   The row-major counts of LoLa and LeNet-5 were taken before item 49's fix, with the last layer folded, which lowers them; ResNet20's are computed from the layer shapes. In networks that do not bootstrap, every layer but the last is folded onto the power of two above its output size (Orion's hybrid embedding). Networks that bootstrap are not folded, so that empty slots stay zero (2.5).
+4. The generated Lattigo program reads its weights from `he/<function>_constants.bin` (the format of the HEonGPU programs), and the test image and expected outputs from the network file. It encrypts the image and prints, on the decrypted outputs, the largest error, its precision −log2(error) and the class (`NETWORK_CHECK`).
+
+### 7.3 Check in plain arithmetic
+
+`--export-values` writes the constants' non-zero values (float32) to `<export>.values`. `python -m fhe_rl.program_eval <export.json> --network <file>` evaluates the exported program slot by slot (rotation dest[i] = arg[i+k]; rescale, relin, mod-switch and bootstrap keep the values; a bootstrap may be folded on 2^s slots) and compares the outputs with the network file's. A tiny ReLU network (2×8×8, two convolutions, a stride-2 block with a 1×1 shortcut, two ReLUs, pooling, a linear layer) matches to 4.4e-8, a tiny SiLU one (two convolutions, one of stride 2, two series of degree 127) to 5.5e-8, and each stage alone (convolution, each series, the ReLU) to 1e-7; the evaluator is also the simulator for a precision search (errors added at the bootstraps).
+
+### 7.4 ResNet20 (ReLU), trained
+
+**These figures are those of the row-major program, which cannot run (item 48). They are to be computed again on the multiplexed one**, whose layers have about 5 times fewer products: the bootstraps should weigh more in the total.
+
+Compiled on the cluster (export 212 s, 66.7 GB), outputs checked: 2.9e-6 (deeper ReLU) and 1.2e-6 (the current one), class 3 as the network.
+
+Placements on the program with the current ReLU, all slots, modelled with the latency table of 2.4 (job 20095789):
+
+| | bootstraps | rescales | modelled time |
+|---|---|---|---|
+| lazy | 111 | 1,353 | 4,571 s |
+| fewest bootstraps (2.3) | 38 | 1,353 | 1,984 s |
+| Orion (2.2), as compiled | 38 | 1,353 | 1,974 s |
+| joint (2.4) | **37** | **705** | **1,621 s**, proved optimal |
+
+With the deeper ReLU (5, 5, 5 levels; job 20091888): lazy 140 bootstraps, 5,599 s; fewest 56, 3,129 s; joint 38, 1,722 s, proved. The joint plan is 18% below Orion's placement on the same program, almost all of it from the rescales (705 against 1,353), which is what Orbit (2.4) also places; its 37 bootstraps equal Orion's published count. Orion's 618 s is measured on its own machine and cannot be compared with these modelled times (a bootstrap there takes under 17 s, here 31–36 s).
+
+### 7.5 MLP, LeNet-5 and LoLa (MNIST), trained, on ciphertexts
+
+One encrypted run each on the stored test image, on a laptop (WSL, 8 cores, Lattigo, `scripts/run_real_networks.sbatch`). All three give the network's class (7).
+
+| | levels used | rotations (Orion) | largest output error | precision | circuit | peak RAM |
+|---|---|---|---|---|---|---|
+| MLP | 5 | 79 (70) | 0.0156 (outputs up to 13.9) | 6.0 bits | 1.25 s | 582 MB |
+| LoLa | 5 | 59 (73) | 0.0118 (up to 9.6) | 6.4 bits | 0.89 s | 472 MB |
+| LeNet-5 | 7 | 279 (282) | 0.00013 (up to 8.7) | 12.9 bits | 7.29 s | 5,102 MB |
+
+The levels equal the depths Orion publishes (5, 5, 7). The precision here is that of the largest error on one image; Orion publishes mean precisions (4.6, 4.81 and 10.4 bits) with other parameters (26-bit scales for MLP and LoLa, 30 here), so the two do not compare directly. Its latencies (0.29, 0.23 and 2.93 s) are on another machine. Accuracy on the whole test set is not measured.
+
+### 7.6 Remaining networks
+
+ResNet20 with ReLU and SiLU: encrypted runs with the Orion and joint placements (`scripts/run_real_networks.sbatch`). AlexNet, VGG-16, MobileNet and the ImageNet ResNets have layers larger than one ciphertext (e.g. 3×224×224), which the DSL's one-ciphertext tensors do not hold; MobileNet also needs grouped convolutions.
