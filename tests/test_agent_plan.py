@@ -12,11 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "RL"))
 from fhe_rl.agent_plan import CompiledProgram, Plan, UnsupportedProgram  # noqa: E402
 
-FILES = sorted((ROOT / "RL/fhe_rl/datasets/memory_validation/unified").glob("*/probe/*/program.json"))
+FILES = sorted((ROOT / "RL/fhe_rl/datasets/memory_validation/unified").glob("*/probe/*/program.json")) \
+    + sorted(Path(__file__).with_name("memory_planner_programs").glob("*.json"))      # two Lattigo networks
 
 
 def label(f):
-    return f"{f.parents[2].name}-{f.parent.name}"
+    return f"{f.parents[2].name}-{f.parent.name}" if f.name == "program.json" else f.stem
 
 
 @pytest.fixture(scope="module", params=[(f, r) for f in FILES for r in (True, False)],
@@ -81,7 +82,7 @@ def replay(plan, runs):
 
 
 def test_programs_of_both_libraries():
-    assert {label(f).split("-")[0] for f in FILES} == {"heongpu", "lattigo"}
+    assert {json.loads(f.read_text())["backend"] for f in FILES} == {"heongpu", "lattigo"}
 
 
 def test_memory_and_transfers_are_those_of_a_run(case):
@@ -143,7 +144,8 @@ def test_plan_carried_to_the_same_program(case):
     renamed = copy.deepcopy(export)
     for t in renamed["terms"]:
         t["id"] += 100_000
-        t["object"] += 100_000
+        if "object" in t:
+            t["object"] += 100_000
         if "operands" in t:
             t["operands"] = [o + 100_000 for o in t["operands"]]
     again = CompiledProgram(renamed, program.repeated)
