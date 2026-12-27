@@ -46,6 +46,7 @@ class Program:
     outputs: set[int]
     readers: dict[int, list[int]] = field(default_factory=dict)
     placed: int = 0  # bootstraps of the exported program
+    compiled: list = field(default_factory=list)  # the terms the exported program bootstraps, in order
 
 
 def load(path: str) -> Program:
@@ -80,6 +81,8 @@ def from_export(data: dict) -> Program:
     for i in prog.order:
         for o in prog.cipher_operands[i]:
             prog.readers.setdefault(o, []).append(i)
+    bootstrapped = {source(b) for b in boot.values()}
+    prog.compiled = [i for i in prog.order if i in bootstrapped]
     return prog
 
 

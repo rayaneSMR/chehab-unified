@@ -611,6 +611,11 @@ def main(argv=None):
         ok = feasible(prog, replay)
         plans = [("lazy", replay)] if ok else []
         plans.append(("optimal", optimal(prog, len(replay) if ok else None).bootstraps))
+        if prog.compiled:  # the placement the program was compiled with
+            if feasible(prog, prog.compiled):
+                plans.append(("compiled", prog.compiled))
+            else:
+                print(f"{path}\tcompiled\tits {len(prog.compiled)} bootstraps break the placement rules", flush=True)
         for name, boots in plans:
             total, rescales = as_compiled(prog, boots, cost, costs)
             bound = min(bound, total)
