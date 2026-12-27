@@ -30,6 +30,16 @@ struct CtxtObjectInfo
 using TermsCtxtObjectsInfo = std::unordered_map<std::size_t, CtxtObjectInfo>;
 
 /**
+ * @brief The files the generated programs of a network read when they run ("" for both: none, the default)
+ * @param constants_file The non-scalar constants' values go to this file (constants_file.hpp) instead of
+ * the program's source.
+ * @param network_file A network file (benchmarks/dnn_tensor/real_nets/orion_export.py): its "image" line
+ * is the encrypted input, zeros after it, and its "expected" line the outputs that the decrypted ones are
+ * checked against, instead of a plain reference of the circuit in the program.
+ */
+void set_network_files(const std::string &constants_file, const std::string &network_file);
+
+/**
  * @brief Generate Lattigo (Go) code for CKKS from the optimized IR
  * 
  * @param func The compiled function

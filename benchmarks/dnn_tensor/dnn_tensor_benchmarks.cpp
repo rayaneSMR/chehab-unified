@@ -2,6 +2,7 @@
 #include "fheco/ckks/ckks_params.hpp"
 #include "fheco/code_gen/program_export.hpp"
 #include "fheco/code_gen/gen_func_heongpu.hpp"
+#include "fheco/code_gen/gen_func_lattigo.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -312,13 +313,22 @@ vector<double> read_numbers(istream &in)
   return values;
 }
 
-void build_from_file(int slots)
+void build_from_file(int slots, bool bootstraps)
 {
   ifstream in(network_path);
   if (!in) throw runtime_error("cannot open --network " + network_path);
   vector<vector<double>> sign;
   map<string, Tensor> tensors;
-  string line;
+  string line, output;
+  while (getline(in, line))
+    if (line.rfind("output ", 0) == 0) istringstream(line.substr(7)) >> output;
+  if (output.empty()) throw runtime_error("network file: no output line");
+  in.clear();
+  in.seekg(0);
+  // As Orion's hybrid embedding: every layer but the last is folded onto the power of two at or above
+  // its output size, which leaves copies of the output in the other slots. A network that bootstraps
+  // keeps them zero instead, so that a bootstrap can run on fewer slots.
+  const auto unfolded = [&](const string &name) { return bootstraps || name == output; };
   while (getline(in, line))
   {
     if (line.empty() || line[0] == '#') continue;
@@ -345,7 +355,7 @@ void build_from_file(int slots)
     {
       size_t c, h, w;
       ss >> c >> h >> w;
-      tensors.emplace(name, Tensor("image", TensorShape{c, h, w}));
+      tensors.emplace(name, Tensor("image", TensorShape{c, h, w}, PackingLayout::MULTIPLEXED));
     }
     else if (op == "conv")
     {
@@ -365,7 +375,8 @@ void build_from_file(int slots)
             for (auto &v : r) v = w[i++];
       PlaintextMatrix::Conv2dParams params{static_cast<int>(x.shape().height), static_cast<int>(x.shape().width),
                                            k, stride, pad, ci, co};
-      tensors.emplace(name, add_bias(matmul(x, PlaintextMatrix::from_conv2d(kernel, params, slots)), b));
+      tensors.emplace(name, add_bias(matmul(x, PlaintextMatrix::from_conv2d_multiplexed(
+                                                   kernel, params, static_cast<int>(x.gap()), slots, unfolded(name))), b));
     }
     else if (op == "relu")
     {
@@ -373,6 +384,24 @@ void build_from_file(int slots)
       int bound;
       ss >> src >> bound;
       tensors.emplace(name, orion_relu(tensors.at(src), bound, sign));
+    }
+    else if (op == "quad")
+    {
+      string src;
+      ss >> src;
+      tensors.emplace(name, poly_activate(tensors.at(src), {0, 0, 1}));
+    }
+    else if (op == "chebyshev")
+    {
+      // sum_i c_i T_i(x * prescale + constant), the coefficients on the next line (Orion's Chebyshev).
+      string src;
+      double prescale, constant;
+      ss >> src >> prescale >> constant;
+      const vector<double> c = read_numbers(in);
+      Tensor x = tensors.at(src);
+      if (prescale != 1.0) x = scale(x, prescale);
+      if (constant != 0.0) x = add_bias(x, vector<double>(x.shape().channels, constant));
+      tensors.emplace(name, chebyshev(x, c));
     }
     else if (op == "add")
     {
@@ -387,7 +416,8 @@ void build_from_file(int slots)
       const Tensor &x = tensors.at(src);
       const int h = static_cast<int>(x.shape().height), w = static_cast<int>(x.shape().width);
       PlaintextMatrix::PoolParams params{h, w, h, w, static_cast<int>(x.shape().channels)};
-      tensors.emplace(name, matmul(x, PlaintextMatrix::from_pool(params, slots)));
+      tensors.emplace(name, matmul(x, PlaintextMatrix::from_pool_multiplexed(
+                                       params, static_cast<int>(x.gap()), slots, unfolded(name))));
     }
     else if (op == "linear")
     {
@@ -400,12 +430,32 @@ void build_from_file(int slots)
       vector<vector<double>> weights(out, vector<double>(inputs));
       for (int o = 0; o < out; ++o)
         for (int c = 0; c < inputs; ++c) weights[o][c] = w[o * inputs + c];
-      tensors.emplace(name, add_bias(matmul(tensors.at(src), PlaintextMatrix::from_dense(weights, slots)), b));
+      const Tensor &x = tensors.at(src);
+      const PlaintextMatrix::MultiplexParams packing(static_cast<int>(x.shape().channels), static_cast<int>(x.shape().height),
+                                                     static_cast<int>(x.shape().width), static_cast<int>(x.gap()));
+      tensors.emplace(name, add_bias(matmul(x, PlaintextMatrix::from_dense(weights, slots, PackingLayout::MULTIPLEXED,
+                                                                           unfolded(name), packing)), b));
     }
     else
       throw runtime_error("network file: unknown operation " + op);
+    if (!ss) throw runtime_error("network file: cannot read the line of " + name);
   }
 }
+
+// A trained network read from --network: <name>_orion, its parameters and slots those of <name>.
+bool is_from_file(const string &benchmark)
+{
+  const string suffix = "_orion";
+  return benchmark.size() > suffix.size() &&
+         benchmark.compare(benchmark.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+string parameters_of(const string &benchmark)
+{
+  return is_from_file(benchmark) ? benchmark.substr(0, benchmark.size() - 6) : benchmark;
+}
+
+ckks::CKKSParams get_orion_ckks_params(const string &name);
 
 void build(const string &benchmark, int slots)
 {
@@ -431,15 +481,20 @@ void build(const string &benchmark, int slots)
     build_resnet50(slots, ResNetActivation::relu);
   else if (benchmark == "resnet50_silu")
     build_resnet50(slots, ResNetActivation::silu);
-  else if (benchmark == "resnet20_orion") build_from_file(slots);
+  else if (is_from_file(benchmark))
+    build_from_file(slots, get_orion_ckks_params(benchmark).enable_bootstrap);
   else if (benchmark == "alexnet") build_alexnet(slots);
   else throw invalid_argument("--benchmark must be conv2d, full_dnn, cryptonets, lola, mlp, lenet, "
                               "resnet20_relu, resnet20_silu, resnet20_cifar_relu, resnet20_cifar_silu, resnet34_relu, resnet34_silu, "
-                              "resnet50_relu, resnet50_silu, resnet20_orion (with --network), or alexnet");
+                              "resnet50_relu, resnet50_silu, alexnet, or <name>_orion (mlp, lenet, lola, resnet20, "
+                              "with --network)");
 }
 
-int get_default_slots(const string &benchmark)
+int get_default_slots(const string &name)
 {
+  // A program's rotations are modulo its slots, a ciphertext's modulo its own: the two must be equal.
+  if (is_from_file(name)) return static_cast<int>(get_orion_ckks_params(name).slot_count());
+  const string &benchmark = name;
   if (benchmark == "lola" || benchmark == "mlp") return 4096;
   if (benchmark == "lenet") return 8192;
   if (benchmark == "resnet" || benchmark.rfind("resnet", 0) == 0) return 32768;
@@ -447,8 +502,9 @@ int get_default_slots(const string &benchmark)
   return kDefaultSlots;
 }
 
-bool has_orion_ckks_params(const string &benchmark)
+bool has_orion_ckks_params(const string &name)
 {
+  const string benchmark = parameters_of(name);
   return benchmark == "lola" || benchmark == "mlp" || benchmark == "lenet" ||
          benchmark == "resnet" || benchmark.rfind("resnet", 0) == 0 || benchmark == "alexnet" ||
          benchmark == "conv2d" || benchmark == "full_dnn" || benchmark == "cryptonets";
@@ -459,8 +515,9 @@ bool has_orion_ckks_params(const string &benchmark)
 // of |P| consecutive Q primes, and Q+P within its 128-bit security bound (2^13: 218 bits,
 // 2^14: 438 bits). Orion's 26-bit scales rise to 30 bits, keeping its 3-bit headroom in the first
 // prime; P primes are 50 bits, the minimum the HEonGPU generator writes.
-ckks::CKKSParams get_orion_ckks_params(const string &benchmark)
+ckks::CKKSParams get_orion_ckks_params(const string &name)
 {
+  const string benchmark = parameters_of(name);
   ckks::CKKSParams params;
   if (benchmark == "lola" || benchmark == "mlp")
   {
@@ -684,6 +741,8 @@ int main(int argc, char **argv)
     output = "he/" + function_name + "_auto.go";
     ofstream generated(output);
     if (!generated) throw runtime_error("cannot create " + output);
+    if (is_from_file(benchmark))
+      code_gen::lattigo::set_network_files("he/" + function_name + "_constants.bin", network_path);
 
     if (has_orion_ckks_params(benchmark))
     {

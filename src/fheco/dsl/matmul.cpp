@@ -110,7 +110,7 @@ Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix)
       accumulator = accumulator + (accumulator << step);
   }
   accumulator = rescale(accumulator);
-  return Tensor(accumulator, matrix.output_shape(), matrix.layout());
+  return Tensor(accumulator, matrix.output_shape(), matrix.layout(), static_cast<size_t>(matrix.output_gap()));
 }
 
 Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
@@ -120,7 +120,7 @@ Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
   if (coefficients.size() == 3 && coefficients[0] == 0.0 && coefficients[1] == 0.0 && coefficients[2] == 1.0)
   {
     const Ciphertext x = input.ciphertext();
-    return Tensor(x * x, input.shape(), input.layout());
+    return Tensor(x * x, input.shape(), input.layout(), input.gap());
   }
   // x^2 + x (the SiLU approximation of the ResNets) with ciphertext operations only, as the
   // ResNets with x^2 run. Built by the generic path below (x * 1 + 1, then * x, with plaintext
@@ -129,19 +129,19 @@ Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
   if (coefficients.size() == 3 && coefficients[0] == 0.0 && coefficients[1] == 1.0 && coefficients[2] == 1.0)
   {
     const Ciphertext x = input.ciphertext();
-    return Tensor(x * x + x, input.shape(), input.layout());
+    return Tensor(x * x + x, input.shape(), input.layout(), input.gap());
   }
   const auto scalar = [](double value) { return Plaintext(static_cast<integer>(round(value))); };
   const Ciphertext x = input.ciphertext();
   if (coefficients.size() == 1)
-    return Tensor(x * scalar(0.0) + scalar(coefficients[0]), input.shape(), input.layout());
+    return Tensor(x * scalar(0.0) + scalar(coefficients[0]), input.shape(), input.layout(), input.gap());
   Ciphertext result = x * scalar(coefficients.back());
   for (int degree = static_cast<int>(coefficients.size()) - 2; degree >= 0; --degree)
   {
     if (coefficients[degree] != 0.0) result = result + scalar(coefficients[degree]);
     if (degree > 0) result = result * x;
   }
-  return Tensor(result, input.shape(), input.layout());
+  return Tensor(result, input.shape(), input.layout(), input.gap());
 }
 
 namespace
@@ -328,13 +328,13 @@ Tensor add_bias(const Tensor &input, const vector<double> &bias)
   const bool by_channel = bias.size() == s.channels;
   return Tensor(input.ciphertext() +
                   on_slots(input, [&](size_t k) { return by_channel ? bias[k / per_channel] : bias[k]; }),
-                input.shape(), input.layout());
+                input.shape(), input.layout(), input.gap());
 }
 
 Tensor scale(const Tensor &input, double factor)
 {
   LayerScope layer(ir::Func::LayerKind::activation);
-  return Tensor(rescale(input.ciphertext() * constant_on(input, factor)), input.shape(), input.layout());
+  return Tensor(rescale(input.ciphertext() * constant_on(input, factor)), input.shape(), input.layout(), input.gap());
 }
 
 Tensor chebyshev(const Tensor &input, const vector<double> &coefficients)
@@ -344,7 +344,7 @@ Tensor chebyshev(const Tensor &input, const vector<double> &coefficients)
   ChebyshevEvaluator evaluator(input, coefficients);
   const Value v = evaluator.eval(coefficients);
   if (v.constant) throw invalid_argument("chebyshev: constant polynomial");
-  return Tensor(*v.ct, input.shape(), input.layout());
+  return Tensor(*v.ct, input.shape(), input.layout(), input.gap());
 }
 
 Tensor orion_relu(const Tensor &input, int scale_bound, const vector<vector<double>> &sign)
@@ -367,6 +367,6 @@ Tensor orion_relu(const Tensor &input, int scale_bound, const vector<vector<doub
     }
     if (k > 1) power = power + power;
   }
-  return Tensor(result, input.shape(), input.layout());
+  return Tensor(result, input.shape(), input.layout(), input.gap());
 }
 } // namespace fheco

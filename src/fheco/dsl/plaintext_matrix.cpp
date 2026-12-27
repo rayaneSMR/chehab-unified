@@ -140,7 +140,7 @@ PlaintextMatrix PlaintextMatrix::from_conv2d(
     return PlaintextMatrix(move(diagonals), total_slots,
                            TensorShape{static_cast<size_t>(params.channels_out),
                                        static_cast<size_t>(h_out), static_cast<size_t>(w_out)},
-                           params.layout, fold_count);
+                           params.layout, fold_count, 0);
   }
 
   const int output_size = params.channels_out * h_out * w_out;
@@ -254,7 +254,103 @@ PlaintextMatrix PlaintextMatrix::from_pool(PoolParams params, int total_slots)
   return PlaintextMatrix(move(diagonals), total_slots,
                          TensorShape{static_cast<size_t>(params.channels),
                                      static_cast<size_t>(h_out), static_cast<size_t>(w_out)},
-                         params.layout);
+                         params.layout, 0, params.layout == PackingLayout::MULTIPLEXED ? 0 : 1);
+}
+
+namespace
+{
+// The diagonals of a matrix given entry by entry (entries of the same place add up): diagonal d holds the
+// entries whose input slot is d after their output slot. Unless it is the last layer, a matrix with fewer
+// rows than half the slots is folded (Orion's hybrid embedding): its rows, padded to a power of two, are
+// repeated over the slots, so that it has at most that many diagonals and matmul adds the blocks up.
+struct Diagonals
+{
+  Diagonals(int slots, int rows, bool is_last_layer) : slots(slots), block(slots)
+  {
+    if (rows > slots) throw invalid_argument("the layer's output does not fit the slots");
+    if (is_last_layer) return;
+    for (block = 1; block < rows;) block <<= 1;
+    for (int copies = slots / block; copies > 1; copies >>= 1) ++fold_count;
+  }
+
+  void add(int input, int output, double weight)
+  {
+    if (weight == 0.0) return;
+    const int shift = ((input - output) % slots + slots) % slots;
+    auto &values = diagonals[shift % block];
+    if (values.empty()) values.assign(slots, 0.0);
+    values[output + shift / block * block] += weight;
+  }
+
+  int slots, block, fold_count = 0;
+  unordered_map<int, vector<double>> diagonals;
+};
+
+int multiplexed_extent(int channels, int height, int width, int gap)
+{
+  return (channels + gap * gap - 1) / (gap * gap) * height * gap * width * gap;
+}
+} // namespace
+
+PlaintextMatrix PlaintextMatrix::from_conv2d_multiplexed(
+  const vector<vector<vector<vector<double>>>> &kernel, const Conv2dParams &params, int gap_in, int total_slots,
+  bool is_last_layer)
+{
+  validate_common(params.image_height, params.image_width, params.kernel_size, params.stride,
+                  params.channels_in, total_slots);
+  const int h_out = (params.image_height + 2 * params.padding - params.kernel_size) / params.stride + 1;
+  const int w_out = (params.image_width + 2 * params.padding - params.kernel_size) / params.stride + 1;
+  if (h_out <= 0 || w_out <= 0 || gap_in <= 0 || params.padding < 0 ||
+      kernel.size() != static_cast<size_t>(params.channels_out))
+    throw invalid_argument("invalid multiplexed convolution");
+  const int gap_out = gap_in * params.stride;
+  if (multiplexed_extent(params.channels_in, params.image_height, params.image_width, gap_in) > total_slots)
+    throw invalid_argument("the convolution's input does not fit the slots");
+  Diagonals matrix(total_slots, multiplexed_extent(params.channels_out, h_out, w_out, gap_out), is_last_layer);
+  for (int co = 0; co < params.channels_out; ++co)
+    for (int ci = 0; ci < params.channels_in; ++ci)
+      for (int kh = 0; kh < params.kernel_size; ++kh)
+        for (int kw = 0; kw < params.kernel_size; ++kw)
+          for (int row = 0; row < h_out; ++row)
+            for (int col = 0; col < w_out; ++col)
+            {
+              const int row_in = row * params.stride + kh - params.padding;
+              const int col_in = col * params.stride + kw - params.padding;
+              if (row_in < 0 || row_in >= params.image_height || col_in < 0 || col_in >= params.image_width)
+                continue;
+              matrix.add(static_cast<int>(multiplexed_slot(params.image_height, params.image_width, gap_in, ci, row_in, col_in)),
+                         static_cast<int>(multiplexed_slot(h_out, w_out, gap_out, co, row, col)),
+                         kernel.at(co).at(ci).at(kh).at(kw));
+            }
+  return PlaintextMatrix(move(matrix.diagonals), total_slots,
+                         TensorShape{static_cast<size_t>(params.channels_out), static_cast<size_t>(h_out),
+                                     static_cast<size_t>(w_out)},
+                         PackingLayout::MULTIPLEXED, matrix.fold_count, gap_out);
+}
+
+PlaintextMatrix PlaintextMatrix::from_pool_multiplexed(
+  const PoolParams &params, int gap_in, int total_slots, bool is_last_layer)
+{
+  const int stride = params.stride == 0 ? params.kernel_size : params.stride;
+  validate_common(params.input_height, params.input_width, params.kernel_size, stride, params.channels, total_slots);
+  const int h_out = (params.input_height - params.kernel_size) / stride + 1;
+  const int w_out = (params.input_width - params.kernel_size) / stride + 1;
+  if (h_out <= 0 || w_out <= 0 || gap_in <= 0) throw invalid_argument("pooling kernel does not fit input");
+  const int gap_out = gap_in * stride;
+  Diagonals matrix(total_slots, multiplexed_extent(params.channels, h_out, w_out, gap_out), is_last_layer);
+  const double weight = 1.0 / (params.kernel_size * params.kernel_size);
+  for (int c = 0; c < params.channels; ++c)
+    for (int row = 0; row < h_out; ++row)
+      for (int col = 0; col < w_out; ++col)
+        for (int kh = 0; kh < params.kernel_size; ++kh)
+          for (int kw = 0; kw < params.kernel_size; ++kw)
+            matrix.add(static_cast<int>(multiplexed_slot(params.input_height, params.input_width, gap_in, c,
+                                                         row * stride + kh, col * stride + kw)),
+                       static_cast<int>(multiplexed_slot(h_out, w_out, gap_out, c, row, col)), weight);
+  return PlaintextMatrix(move(matrix.diagonals), total_slots,
+                         TensorShape{static_cast<size_t>(params.channels), static_cast<size_t>(h_out),
+                                     static_cast<size_t>(w_out)},
+                         PackingLayout::MULTIPLEXED, matrix.fold_count, gap_out);
 }
 
 PlaintextMatrix PlaintextMatrix::from_dense(

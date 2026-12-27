@@ -1,4 +1,5 @@
 #include "fheco/code_gen/gen_func_lattigo.hpp"
+#include "fheco/code_gen/constants_file.hpp"
 #include "fheco/code_gen/constants_lattigo.hpp"
 #include "fheco/code_gen/program_export.hpp"
 #include "fheco/ckks/ckks_params.hpp"
@@ -6,7 +7,9 @@
 #include "fheco/ir/func.hpp"
 #include "fheco/passes/prepare_code_gen.hpp"
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <set>
@@ -24,6 +27,102 @@ namespace fheco::code_gen::lattigo
 
 namespace
 {
+// set_network_files
+string constants_file, network_file;
+
+string quoted(const string &text)
+{
+  ostringstream os;
+  os << std::quoted(text);
+  return os.str();
+}
+
+// The program's readers of the files of set_network_files, by their absolute paths.
+void gen_file_readers_go(ostream &os)
+{
+  if (!constants_file.empty())
+  {
+    os << "const constantsPath = " << quoted(filesystem::absolute(constants_file).string()) << "\n";
+    os << R"(
+// constant k encoded at the highest level. Its values were written by CHEHAB to constantsPath: the count K, K + 1
+// offsets (uint64) into the nonzero slots, the slots (uint32), the values (float64).
+func encodeConstant(params hefloat.Parameters, encoder *hefloat.Encoder, k int) *rlwe.Plaintext {
+	if constants == nil {
+		f, err := os.Open(constantsPath)
+		if err != nil { panic(err) }
+		constants = f
+		constantsCount = int64(binary.LittleEndian.Uint64(readConstants(0, 8)))
+		constantsTotal = int64(binary.LittleEndian.Uint64(readConstants(8+8*constantsCount, 8)))
+		constantValues = make([]float64, params.MaxSlots())
+	}
+	bounds := readConstants(8+8*int64(k), 16)
+	start, end := int64(binary.LittleEndian.Uint64(bounds)), int64(binary.LittleEndian.Uint64(bounds[8:]))
+	base := 8 + 8*(constantsCount+1)
+	slots := readConstants(base+4*start, 4*(end-start))
+	values := readConstants(base+4*constantsTotal+8*start, 8*(end-start))
+	clear(constantValues)
+	for i := 0; i < int(end-start); i++ {
+		constantValues[binary.LittleEndian.Uint32(slots[4*i:])] = math.Float64frombits(binary.LittleEndian.Uint64(values[8*i:]))
+	}
+	pt := hefloat.NewPlaintext(params, params.MaxLevel())
+	if err := encoder.Encode(constantValues, pt); err != nil { panic(err) }
+	return pt
+}
+
+var (
+	constants                      *os.File
+	constantsCount, constantsTotal int64
+	constantValues                 []float64
+)
+
+func readConstants(at, size int64) []byte {
+	data := make([]byte, size)
+	if _, err := constants.ReadAt(data, at); err != nil { panic(err) }
+	return data
+}
+
+)";
+  }
+  if (!network_file.empty())
+  {
+    os << "const networkPath = " << quoted(filesystem::absolute(network_file).string()) << "\n";
+    os << R"(
+// The numbers of the "image" and "expected" lines of networkPath.
+func readNetwork() (image, expected []float64) {
+	f, err := os.Open(networkPath)
+	if err != nil { panic(err) }
+	defer f.Close()
+	numbers := func(line string) (out []float64) {
+		for _, field := range strings.Fields(line)[1:] {
+			v, err := strconv.ParseFloat(field, 64)
+			if err != nil { panic(err) }
+			out = append(out, v)
+		}
+		return
+	}
+	for r := bufio.NewReader(f); ; {
+		line, err := r.ReadString('\n')
+		if strings.HasPrefix(line, "image ") { image = numbers(line) }
+		if strings.HasPrefix(line, "expected ") { expected = numbers(line) }
+		if err != nil { break }
+	}
+	if image == nil || expected == nil { panic("no image or expected line in " + networkPath) }
+	return
+}
+
+)";
+  }
+}
+
+// The file header, with the imports of these readers.
+string header_with_readers(string_view header)
+{
+  string text(header), imports;
+  if (!network_file.empty()) imports += "\t\"bufio\"\n";
+  if (!constants_file.empty()) imports += "\t\"encoding/binary\"\n";
+  const string open = "import (\n";
+  return text.insert(text.find(open) + open.size(), imports);
+}
 
 bool can_generate_primitive_reference(const shared_ptr<ir::Func> &func)
 {
@@ -247,6 +346,12 @@ void gen_primitive_reference_go(const shared_ptr<ir::Func> &func, ostream &os, o
 
 } // namespace
 
+void set_network_files(const string &constants, const string &network)
+{
+  constants_file = constants;
+  network_file = network;
+}
+
 void gen_func_lattigo(
   const shared_ptr<ir::Func> &func,
   const unordered_set<int> &rotation_steps,
@@ -259,20 +364,21 @@ void gen_func_lattigo(
   // Write Go file header with imports (include bootstrap imports if needed)
   if (ckks_params && ckks_params->enable_bootstrap)
   {
-    os << go_file_header_bootstrap;
+    os << header_with_readers(go_file_header_bootstrap);
   }
   else if (ckks_params && (ckks_params->ring_type == ckks::RingType::ConjugateInvariant || ckks_params->hamming_weight == 8192))
   {
-    os << go_file_header_ring;
+    os << header_with_readers(go_file_header_ring);
   }
   else
   {
-    os << go_file_header;
+    os << header_with_readers(go_file_header);
   }
   
   gen_rotation_steps_getter_go(func_name, rotation_steps, os);
   os << "\n";
   
+  gen_file_readers_go(os);
   gen_const_terms_go(func->data_flow().constants_info(), func->clear_data_evaluator().signedness(), os);
 
   gen_func_signature_go(func_name, os);
@@ -386,6 +492,9 @@ void gen_const_terms_go(
   // order by init_constants: the Go compiler's time grows much faster than linearly with the
   // size of a function, and one function for thousands of constants takes hours to compile.
   // The objects and their encoding order are unchanged.
+  unordered_map<size_t, size_t> entry;
+  if (!constants_file.empty())
+    entry = write_constants_file(const_terms_info, constants_file);
   constexpr size_t max_chunk_lines = 4000;
   size_t n_chunks = 0;
   size_t chunk_lines = 0;
@@ -409,6 +518,12 @@ void gen_const_terms_go(
     }
     os << "\t";
     gen_plain_var_id_go(object_id, os);
+    if (auto it = entry.find(object_id); it != entry.end())
+    {
+      os << " = encodeConstant(params, encoder, " << it->second << ")\n";
+      ++chunk_lines;
+      continue;
+    }
     os << " = hefloat.NewPlaintext(params, params.MaxLevel())\n";
     
     if (const_info.second.is_scalar_)
@@ -1172,7 +1287,10 @@ func (s *RamMemSampler) Stop() {
 
   // Generate encrypted inputs for each unique cipher input label
   os << "\tvalues := make([]float64, params.MaxSlots())\n";
-  os << "\tfor i := range values { values[i] = float64((i % 17) + 1) / 17.0 }\n";
+  if (network_file.empty())
+    os << "\tfor i := range values { values[i] = float64((i % 17) + 1) / 17.0 }\n";
+  else
+    os << "\timage, networkOutputs := readNetwork()\n\tcopy(values, image)\n";
   for (const auto &label : cipher_input_labels)
   {
     os << "\t{\n";
@@ -1239,7 +1357,15 @@ func (s *RamMemSampler) Stop() {
 	peakRAMBytes := sampler.peakUsed.Load()
 )";
   ostringstream reference_funcs;
-  if (can_generate_primitive_reference(func))
+  if (!network_file.empty())
+  {
+    os << "\texpectedOutputs := make(map[string][]float64)\n";
+    for (const auto &output : func->data_flow().outputs_info())
+      for (const auto &label : output.second.labels_)
+        os << "\texpectedOutputs[\"" << label << "\"] = networkOutputs\n";
+    os << "\tprecisionChecked = true\n";
+  }
+  else if (can_generate_primitive_reference(func))
   {
     gen_primitive_reference_go(func, os, reference_funcs);
     os << "\tprecisionChecked = true\n";
@@ -1260,7 +1386,18 @@ func (s *RamMemSampler) Stop() {
 			}
 		}
 		fmt.Printf("%s: [%.4f, %.4f, %.4f, ...]\n", name, values[0], values[1], values[2])
-	}
+)";
+  if (!network_file.empty())
+    os << R"(		class := func(v []float64) (at int) {
+			for i := range v { if v[i] > v[at] { at = i } }
+			return
+		}
+		out := values[:len(networkOutputs)]
+		fmt.Printf("program : %.4f\nexpected: %.4f\n", out, networkOutputs)
+		fmt.Printf("NETWORK_CHECK {\"max_abs_error\":%.6g,\"precision_bits\":%.2f,\"class\":%d,\"expected_class\":%d}\n",
+			maxAbsError, -math.Log2(maxAbsError), class(out), class(networkOutputs))
+)";
+  os << R"(	}
 	decryptReps := 0
 	decryptStart := time.Now()
 	for time.Since(decryptStart) < 2*time.Millisecond || decryptReps < *repetitions {

@@ -21,6 +21,17 @@ enum class PackingLayout
   MULTIPLEXED,
 };
 
+// The slot of value (ch, row, col) under multiplexed packing with gap g (Lee et al. 2022, "Low-complexity deep
+// convolutional neural networks on fully homomorphic encryption using multiplexed parallel convolutions"):
+// neighbouring pixels of a channel are g slots apart and g * g channels fill the slots between them. Gap 1 is
+// row-major. A layer of stride s multiplies the gap by s, so that it moves values by few distinct rotations.
+inline std::size_t multiplexed_slot(
+  std::size_t height, std::size_t width, std::size_t gap, std::size_t ch, std::size_t row, std::size_t col)
+{
+  const std::size_t in_block = ch % (gap * gap);
+  return (ch / (gap * gap) * height * gap + row * gap + in_block / gap) * width * gap + col * gap + in_block % gap;
+}
+
 struct TensorShape
 {
   std::size_t channels = 1;
@@ -58,8 +69,8 @@ public:
     ct_ = Ciphertext(label, std::vector<std::size_t>{Compiler::active_func()->slot_count()});
   }
 
-  Tensor(Ciphertext ct, TensorShape shape, PackingLayout layout = PackingLayout::ROW_MAJOR)
-    : ct_(std::move(ct)), shape_(shape), layout_(layout)
+  Tensor(Ciphertext ct, TensorShape shape, PackingLayout layout = PackingLayout::ROW_MAJOR, std::size_t gap = 1)
+    : ct_(std::move(ct)), shape_(shape), layout_(layout), gap_(gap)
   {
     validate_simd_capacity();
   }
@@ -68,6 +79,8 @@ public:
   const Ciphertext &ciphertext() const { return ct_; }
   const TensorShape &shape() const { return shape_; }
   PackingLayout layout() const { return layout_; }
+  // MULTIPLEXED: the gap; 0 when the layer that made the tensor does not say (from_conv2d and from_pool).
+  std::size_t gap() const { return gap_; }
   std::size_t id() const { return ct_.id(); }
   const Tensor &set_output(const std::string &label) const { ct_.set_output(label); return *this; }
 
@@ -77,6 +90,11 @@ public:
       throw std::out_of_range("Tensor slot index out of bounds");
     if (layout_ == PackingLayout::ROW_MAJOR)
       return (ch * shape_.height + row) * shape_.width + col;
+    if (layout_ == PackingLayout::MULTIPLEXED)
+    {
+      if (gap_ == 0) throw std::logic_error("Tensor slot index: unknown gap");
+      return multiplexed_slot(shape_.height, shape_.width, gap_, ch, row, col);
+    }
     return (row * shape_.width + col) * shape_.channels + ch;
   }
 
@@ -85,13 +103,17 @@ private:
   {
     shape_.validate();
     const std::size_t slots = Compiler::active_func()->slot_count();
-    if (shape_.numel() > slots)
+    const std::size_t block = gap_ * gap_;
+    const std::size_t extent = gap_ <= 1 ? shape_.numel()
+      : (shape_.channels + block - 1) / block * block * shape_.height * shape_.width;
+    if (extent > slots)
       throw std::invalid_argument("Tensor numel exceeds available FHE SIMD slot capacity");
   }
 
   Ciphertext ct_;
   TensorShape shape_;
   PackingLayout layout_;
+  std::size_t gap_ = 1;
 };
 
 // Opens a layer of the active function for as long as it lives: the terms a layer function inserts
@@ -115,15 +137,17 @@ inline Tensor operator+(const Tensor &lhs, const Tensor &rhs)
 {
   if (lhs.shape().numel() != rhs.shape().numel())
     throw std::invalid_argument("Tensor dimensions must match for addition");
+  if (lhs.gap() != rhs.gap()) throw std::invalid_argument("Tensor gaps must match for addition");
   LayerScope layer(ir::Func::LayerKind::add);
-  return Tensor(lhs.ciphertext() + rhs.ciphertext(), lhs.shape(), lhs.layout());
+  return Tensor(lhs.ciphertext() + rhs.ciphertext(), lhs.shape(), lhs.layout(), lhs.gap());
 }
 
 inline Tensor operator-(const Tensor &lhs, const Tensor &rhs)
 {
   if (lhs.shape().numel() != rhs.shape().numel())
     throw std::invalid_argument("Tensor dimensions must match for subtraction");
+  if (lhs.gap() != rhs.gap()) throw std::invalid_argument("Tensor gaps must match for subtraction");
   LayerScope layer(ir::Func::LayerKind::add);
-  return Tensor(lhs.ciphertext() - rhs.ciphertext(), lhs.shape(), lhs.layout());
+  return Tensor(lhs.ciphertext() - rhs.ciphertext(), lhs.shape(), lhs.layout(), lhs.gap());
 }
 } // namespace fheco

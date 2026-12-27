@@ -1,3 +1,4 @@
+#include "fheco/code_gen/constants_file.hpp"
 #include "fheco/code_gen/gen_func_heongpu.hpp"
 #include "fheco/code_gen/constants_heongpu.hpp"
 #include "fheco/code_gen/program_export.hpp"
@@ -48,51 +49,6 @@ bool bootstrapping = false;
 // that file (its non-scalar CKKS constants).
 string constants_file;
 unordered_map<size_t, size_t> constant_entry;
-
-// A CKKS constant's values: its real values (float_val_), which the Lattigo generator uses too; val_
-// holds them rounded to integers (a weight of 0.01 becomes 1). A constant without real values has
-// only integer ones.
-vector<double> real_values(const ir::ConstInfo &info)
-{
-  if (!info.float_val_.empty())
-    return info.float_val_;
-  return vector<double>(info.val_.begin(), info.val_.end());
-}
-
-// Writes the constants' values to constants_file: the count K, then K + 1 offsets (uint64) into the
-// (slot uint32, value double) pairs of their nonzero slots, then the slots, then the values. Sets
-// constant_entry. The program fills a slot vector from it with constant_values (emitted below).
-void write_constants_file(const ir::ConstTermsValues &constants)
-{
-  constant_entry.clear();
-  vector<uint64_t> start{0};
-  vector<uint32_t> slots;
-  vector<double> values;
-  for (const auto &[term, info] : constants)
-  {
-    if (info.is_scalar_)
-      continue;
-    constant_entry.emplace(term->id(), start.size() - 1);
-    const auto vals = real_values(info);
-    for (size_t i = 0; i < vals.size(); ++i)
-      if (vals[i] != 0.0)
-      {
-        slots.push_back(static_cast<uint32_t>(i));
-        values.push_back(vals[i]);
-      }
-    start.push_back(slots.size());
-  }
-  ofstream f(constants_file, ios::binary);
-  if (!f)
-    throw runtime_error("cannot create " + constants_file);
-  uint64_t count = start.size() - 1;
-  f.write(reinterpret_cast<const char *>(&count), sizeof count);
-  f.write(reinterpret_cast<const char *>(start.data()), start.size() * sizeof(uint64_t));
-  f.write(reinterpret_cast<const char *>(slots.data()), slots.size() * sizeof(uint32_t));
-  f.write(reinterpret_cast<const char *>(values.data()), values.size() * sizeof(double));
-  if (!f)
-    throw runtime_error("cannot write " + constants_file);
-}
 
 // The program's reader of that file, by its absolute path.
 void gen_constant_values(ostream &os)
@@ -446,7 +402,7 @@ void gen_func_heongpu(
   constant_entry.clear();
   if (scheme == 1 && !constants_file.empty())
   {
-    write_constants_file(func->data_flow().constants_info());
+    constant_entry = write_constants_file(func->data_flow().constants_info(), constants_file);
     os << "#include <fstream>\n#include <stdexcept>\n\n";
     gen_constant_values(os);
   }
