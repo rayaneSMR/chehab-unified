@@ -10,7 +10,9 @@ the starting plan, random legal actions, the network before and after training, 
 (agent_baselines.py): the simple rule that keeps in memory what saves the most while it fits, without rewriting,
 and the same rule after a search over the rewrites. The agent is useful only if it beats both."""
 import argparse
+import contextlib
 import csv
+import multiprocessing
 import os
 from pathlib import Path
 import sys
@@ -71,34 +73,70 @@ def make_env(rank, reward, backend, max_steps, seed, exprs):
     return init
 
 
-def evaluate(env, act, shares, episodes, log) -> dict:
-    """(program, share) -> per episode, time of the delivered program / of the starting plan; None: nothing fits."""
-    found = {}
-    for p, expr in enumerate(env.expressions):
-        for share in shares:
-            times = found[p, share] = []
-            for _ in range(episodes):
-                obs, _ = env.reset(options=dict(expression=expr, budget_share=share))
-                finished = False
-                while not finished:
-                    obs, reward, finished, _, info = env.step(act(obs))
-                    log.step(0, info, reward, finished)
-                times.append(info["best"] and info["best"]["time_ms"] / info["start_time_ms"])
-    log.close()
-    return found
+# ---------------------------------------------------------------- evaluation, in as many processes as environments
+
+METHODS = {"random actions": "random", "network, not trained": "untrained", "simple rule, no rewriting": "",
+           "rewrites, then simple rule": "", "network, trained": "trained", "network, trained, best choice": "trained_best_choice"}
+_own = {}                           # what a process of the evaluation keeps between two tasks
 
 
-def baseline(env, deliver, shares, episodes) -> dict:
-    """As ``evaluate``, for deliver(expression, budget in MB) -> plan."""
+def start_process(reward, backend, max_steps, seed, exprs, rewrites):
+    from multiprocessing.util import Finalize
+    from fhe_rl.policy_agent import AgentPolicy
+    env = make_env(1000, reward, backend, max_steps, seed, exprs)().unwrapped
+    _own.update(env=env, seed=seed, exprs=exprs, rewrites=rewrites, weights=None,
+                policy=AgentPolicy(env.observation_space, env.action_space, lambda _: 3e-4))
+    Finalize(None, env.close, exitpriority=10)      # the compiler's process and its files
+
+
+def own_spaces() -> tuple:
+    return _own["env"].observation_space, _own["env"].action_space
+
+
+def one_episode(task) -> tuple:
+    """(program, share, time of the delivered program / of the starting plan or None, steps for the log)."""
+    import torch
+    from fhe_rl.agent_baselines import keep_rule, rewrite_then_keep
     from fhe_rl.agent_plan import Plan
     from fhe_rl.compiled_memory import MB
-    found = {}
-    for p, expr in enumerate(env.expressions):
+    method, weights, p, share, episode = task
+    env, policy, expr = _own["env"], _own["policy"], _own["exprs"][p]
+    numbers = [_own["seed"], list(METHODS).index(method), p, round(100 * share), episode]     # the same whatever the process
+    rng = np.random.default_rng(numbers)
+    torch.manual_seed(int(rng.integers(2**31)))
+    if not METHODS[method]:
         program = env._compile(expr)
-        for share in shares:
-            budget = env.useful_budget(program, share)
-            start = Plan.start(program, budget * MB).time_ms
-            found[p, share] = [deliver(expr, budget).time_ms / start for _ in range(episodes)]
+        mb = env.useful_budget(program, share)
+        start = Plan.start(program, mb * MB)
+        plan = keep_rule(start, mb * MB) if "no rewriting" in method else rewrite_then_keep(env, expr, mb, _own["rewrites"], rng)[1]
+        return p, share, plan.time_ms / start.time_ms, []
+    if weights and weights != _own["weights"]:
+        policy.load_state_dict(torch.load(weights, map_location="cpu"))
+        _own["weights"] = weights
+    act = (lambda obs: env.random_action(rng, end=0)) if method == "random actions" else \
+        (lambda obs: policy.predict(obs, deterministic="best choice" in method)[0])
+    obs, _ = env.reset(options=dict(expression=expr, budget_share=share))
+    steps, finished = [], False
+    while not finished:
+        obs, reward, finished, _, info = env.step(act(obs))
+        steps.append((info, reward, finished))
+    return p, share, info["best"] and info["best"]["time_ms"] / info["start_time_ms"], steps
+
+
+def evaluate(pool, method, programs, shares, episodes, log=None, weights=None) -> dict:
+    """(program, share) -> per episode, time of the delivered program / of the starting plan; None: nothing fits."""
+    start, found = time.time(), {(p, share): [] for p in range(programs) for share in shares}
+    # The last programs, the longest, first: no process waits for one of them at the end.
+    tasks = [(method, weights, p, share, i) for p in reversed(range(programs)) for share in shares for i in range(episodes)]
+    for p, share, value, steps in pool.imap(one_episode, tasks):
+        found[p, share].append(value)
+        for info, reward, finished in steps:
+            log.step(0, info, reward, finished)
+        if steps:
+            log.flush()
+    if log:
+        log.close()
+    print(f"evaluated: {method}, {len(tasks)} episodes in {time.time() - start:.0f} s", flush=True)
     return found
 
 
@@ -124,19 +162,34 @@ def main():
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.logger import configure
     from stable_baselines3.common.vec_env import SubprocVecEnv
-    from fhe_rl.agent_baselines import keep_rule, rewrite_then_keep
     from fhe_rl.agent_log import EpisodeCallback, EpisodeLog
-    from fhe_rl.agent_plan import Plan
     from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
-    from fhe_rl.compiled_memory import MB
     from fhe_rl.policy_agent import AgentPolicy
     named = programs(a.programs)
     named = [named[int(i)] for i in a.only.split(",")] if a.only else named
     exprs, shares, name = [e for _, e in named], (0.2, 0.5, 0.8), f"{a.reward}_seed{a.seed}"
     print("programs: " + ", ".join(f"{i} {n}" for i, (n, _) in enumerate(named)), flush=True)
-    test = make_env(1000, a.reward, a.backend, a.max_steps, a.seed, exprs)().unwrapped
-    test.expressions = exprs
-    rng = np.random.default_rng(a.seed)
+    pool = lambda: multiprocessing.get_context("spawn").Pool(
+        a.envs, start_process, (a.reward, a.backend, a.max_steps, a.seed, exprs, a.rewrites))
+    saved = lambda method: METHODS[method] and EpisodeLog(a.out, f"{name}_eval_{METHODS[method]}", exprs)
+
+    def test(names, weights: Path, policy=None):
+        """Each method with its number of episodes per case. The processes of the evaluation and those of the training
+        never exist together: they would need twice the memory. Without ``policy``, a new network is made."""
+        with contextlib.closing(pool()) as p:
+            if policy is None:
+                torch.manual_seed(a.seed)
+                policy = AgentPolicy(*p.apply(own_spaces), lambda _: 3e-4)
+            torch.save(policy.state_dict(), weights)
+            found = {m: evaluate(p, m, len(exprs), shares, n, saved(m), str(weights)) for m, n in names.items()}
+        p.join()
+        return found
+
+    start, untrained = time.time(), a.out / f"{name}_untrained.pt"
+    results = test({"random actions": a.episodes, "network, not trained": a.episodes, "simple rule, no rewriting": 1,
+                    "rewrites, then simple rule": min(2, a.episodes)}, untrained)
+    print(f"evaluated before training in {time.time() - start:.0f} s", flush=True)
+
     venv = SubprocVecEnv([make_env(i, a.reward, a.backend, a.max_steps, a.seed, exprs) for i in range(a.envs)], start_method="spawn")
     if a.reward == "lagrangian":            # reward A: the multiplier of the current agent
         venv = PIDLagrangianWrapper(venv)
@@ -144,18 +197,9 @@ def main():
     # whose return is then exactly the improvement of the delivered program.
     model = PPO(AgentPolicy, venv, learning_rate=3e-4, n_steps=1536 // a.envs, batch_size=256, n_epochs=8, clip_range=0.1,
                 gamma=1.0 if a.reward == "best_so_far" else 0.99, gae_lambda=0.98, ent_coef=0.01, seed=a.seed, device="cpu", verbose=1)
+    model.policy.load_state_dict(torch.load(untrained))        # the network evaluated before
     print(f"{name}: {sum(p.numel() for p in model.policy.parameters()):,} weights, {len(exprs)} programs", flush=True)
-    network = lambda deterministic: lambda obs: model.policy.predict(obs, deterministic=deterministic)[0]
     model.set_logger(configure(str(a.out / f"{name}_ppo"), ["stdout", "csv"]))       # losses, entropy... of each update
-    saved = lambda method: EpisodeLog(a.out, f"{name}_eval_{method}", exprs)
-    results, start = {}, time.time()
-    results["random actions"] = evaluate(test, lambda obs: test.random_action(rng, end=0), shares, a.episodes, saved("random"))
-    results["network, not trained"] = evaluate(test, network(False), shares, a.episodes, saved("untrained"))
-    results["simple rule, no rewriting"] = baseline(
-        test, lambda expr, mb: keep_rule(Plan.start(test._compile(expr), mb * MB), mb * MB), shares, 1)
-    results["rewrites, then simple rule"] = baseline(
-        test, lambda expr, mb: rewrite_then_keep(test, expr, mb, a.rewrites, rng)[1], shares, min(2, a.episodes))
-    print(f"evaluated before training in {time.time() - start:.0f} s", flush=True)
     start = time.time()
     torch.set_num_threads(max(1, int(os.environ.get("SLURM_CPUS_PER_TASK") or os.cpu_count()) - 1))
     log = EpisodeLog(a.out, name, exprs)    # every episode and step: scripts/show_agent_episodes.py
@@ -165,9 +209,7 @@ def main():
     print(f"trained {model.num_timesteps:,} steps, {log.episodes:,} episodes in {time.time() - start:.0f} s", flush=True)
     model.save(a.out / f"{name}.zip")
     venv.close()
-    results["network, trained"] = evaluate(test, network(False), shares, a.episodes, saved("trained"))
-    results["network, trained, best choice"] = evaluate(test, network(True), shares, 1, saved("trained_best_choice"))
-    test.close()
+    results |= test({"network, trained": a.episodes, "network, trained, best choice": 1}, a.out / f"{name}_trained.pt", model.policy)
 
     with open(a.out / f"{name}.csv", "w", newline="") as f:
         w = csv.writer(f)

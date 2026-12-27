@@ -268,7 +268,8 @@ def test_fast_search_of_the_rules(env):
     from fhe_rl.env_unified import fheEnvUnified
     rules, rng = create_rules(str(ROOT / "RL/rules.txt"), str(ROOT / "RL/rotations_rules.txt")), np.random.default_rng(6)
     found = 0
-    for expr in PROGRAMS:
+    network = (ROOT / "RL/fhe_rl/datasets/agent_networks.txt").read_text().splitlines()[0].rpartition(":")[0]
+    for expr in (*PROGRAMS, network):
         env.reset(options=dict(expression=expr, budget_ratio=None))
         for _ in range(4):
             tree = parse_sexpr(env.expression)
@@ -279,3 +280,26 @@ def test_fast_search_of_the_rules(env):
                     found += len(fast)
             env.step(env.random_action(rng, end=0))
     assert found > 100
+
+
+def test_fast_rotation_rules(env):
+    """Rules on rotations: applied in one pass, they give the expression of the original search, step by step."""
+    from fhe_rl.env_agent import derotate
+    from fhe_rl.env_unified import fheEnvUnified
+    rules = {k: r for k, r in create_rules(str(ROOT / "RL/rules.txt"), str(ROOT / "RL/rotations_rules.txt")).items()
+             if getattr(r, "rule_type", "") == "de-rotate"}
+    assert len(rules) >= 7
+    network = (ROOT / "RL/fhe_rl/datasets/agent_networks.txt").read_text().splitlines()[0].rpartition(":")[0]
+    nested = "(VecAdd (<< (VecMul (<< (Vec a b c d) 3) (<< (Vec a b c d) 2)) 3) (<< (<< (Vec a b c d) 2) 2))"
+    malformed = "(VecAdd (<< (VecAdd (Vec a b c d) (Vec a b)) 2) (<< (Vec a b c d) 3))"
+    small = f"(VecAdd (VecMul {V} (<< {V} 4)) (VecAdd (<< {V} 8) (<< (VecMul (<< {V} 9) {V}) 16)))"
+    applied = 0
+    for expr in (ROTATIONS, nested, malformed, small, *PROGRAMS[1:3], network):
+        for name, rule in rules.items():
+            tree = parse_sexpr(expr)
+            fast, slow = env._find_matches(rule, tree), fheEnvUnified._find_matches(env, rule, tree)
+            assert [list(p) for p, _ in fast] == [list(p) for p, _ in slow], (name, expr[:80])
+            if fast and env._derotate_steps(tree) is not None:
+                assert derotate(tree, rule) == rule.apply_rule(tree, path=[]), name
+                applied += 1
+    assert applied > 10

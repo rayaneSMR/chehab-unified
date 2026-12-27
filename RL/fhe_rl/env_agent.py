@@ -51,6 +51,7 @@ from gymnasium import spaces
 
 from pytrs import Const, Op, expr_to_str, parse_sexpr
 from pytrs.cost import keys_cost
+from pytrs.rewrite_rule import ROTATION_RULE_TYPES, vector_lengths_consistent
 
 from .agent_plan import EPS, KINDS, CompiledProgram, Plan, UnsupportedProgram
 from .compiled_memory import MB, CompiledMemoryEstimator
@@ -104,6 +105,15 @@ def split_rotations(tree, step: int, part: int):
             return Op("<<", [inner, tree.args[1]])
         return Op("<<", [Op("<<", [inner, Const(part)]), Const(step - part)])
     return Op(tree.op, [split_rotations(a, step, part) for a in tree.args])
+
+
+def derotate(tree, rule):
+    """What a de-rotate rule (<< x k -> smaller steps) makes of the whole expression, in one pass. The rule itself
+    changes one rotation, searches the whole expression again, and so on until none is left: seconds for a network."""
+    if not isinstance(tree, Op):
+        return tree
+    new = Op(tree.op, [derotate(a, rule) for a in tree.args])
+    return (rule.apply(new) or new) if tree.op == "<<" else new
 
 
 # ------------------------------------------------------------------------------------------ the environment
@@ -272,9 +282,30 @@ class fheEnvAgent(fheEnvUnified):
     def _find_matches(self, rule, tree):
         """The matches of env_unified, in the same order. For the ordinary rules, the program is walked once for
         all of them, and only the nodes with the operator of the rule are compared with it."""
+        if rule.rule_type == "de-rotate":
+            steps = self._derotate_steps(tree)
+            if steps is None:
+                return super()._find_matches(rule, tree)
+            return [([], tree)] if rule.lhs.expr.args[1].value in steps else []
+        if rule.rule_type.startswith("vectorize"):      # in the original order: the paths, sorted
+            found = [(list(path), node) for path, node in sorted(self._by_operator(rule, tree).get("Vec", ()), key=lambda x: x[0])
+                     if rule.apply(node) is not None]
+            if rule.rule_type in ROTATION_RULE_TYPES:
+                found = [(path, node) for path, node in found if vector_lengths_consistent(rule._apply_via_path(tree, path))]
+            return found
         pattern = rule.lhs.expr if rule.rule_type not in self._NON_REGULAR_RULE_TYPES else None
         if not isinstance(pattern, Op):
             return super()._find_matches(rule, tree)
+        found = []
+        for path, node in self._by_operator(rule, tree).get(pattern.op, ()):
+            if rule.lhs.match(node) is not None:
+                found.append((list(path), node))
+                if len(found) >= self.max_positions:
+                    break
+        return found
+
+    def _by_operator(self, rule, tree) -> dict:
+        """{operator: [(path, node)]}, walked once per expression, whatever the rule."""
         if getattr(self, "_nodes", (None,))[0] is not tree:
             by_op, queue = {}, deque([((), tree)])
             while queue:
@@ -287,13 +318,30 @@ class fheEnvAgent(fheEnvUnified):
                     else:
                         queue.extend((path + (i,), child) for i, child in enumerate(node.args))
             self._nodes = tree, by_op
-        found = []
-        for path, node in self._nodes[1].get(pattern.op, ()):
-            if rule.lhs.match(node) is not None:
-                found.append((list(path), node))
-                if len(found) >= self.max_positions:
+        return self._nodes[1]
+
+    def _derotate_steps(self, tree):
+        """The steps of the rotations: a de-rotate rule applies, once and to the whole expression, if its step is one
+        of them. None for an expression where this could be wrong, left to the original search: malformed, or with an
+        operation of more than two vectors."""
+        if getattr(self, "_steps", (None,))[0] is not tree:
+            steps, stack = set(), [(tree, False)]
+            while stack and steps is not None:
+                e, inside = stack.pop()
+                if not isinstance(e, Op):
+                    continue
+                if e.op == "<<":
+                    if not isinstance(e.args[0], Op) or not (inside or e.validate_expression()):
+                        steps = None
+                        break
+                    steps.add(e.args[1].value)
+                    inside = True
+                elif e.op in ("VecAdd", "VecMul", "VecMinus") and len(e.args) != 2:
+                    steps = None
                     break
-        return found
+                stack.extend((a, inside) for a in e.args)
+            self._steps = tree, steps
+        return self._steps[1]
 
     def _embed_expression(self, expr: str) -> np.ndarray:
         """Zeros for a very long expression: the embedding takes seconds, and the tables describe the program."""
@@ -429,7 +477,10 @@ class fheEnvAgent(fheEnvUnified):
             rule = self.rules[self.rule_names[a]]
             tree = parse_sexpr(self.expression)     # its own copy: a rule could modify it
             path, _ = self._find_matches(rule, tree)[b]
-            tree = _apply_rule_with_timeout(rule, tree, path, _APPLY_RULE_TIMEOUT_S)
+            if rule.rule_type == "de-rotate" and self._derotate_steps(tree) is not None:
+                tree = derotate(tree, rule)
+            else:
+                tree = _apply_rule_with_timeout(rule, tree, path, _APPLY_RULE_TIMEOUT_S)
         else:
             steps = self.key_steps()
             tree = split_rotations(self._tree(), steps[a], steps[b])
