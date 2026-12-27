@@ -183,13 +183,12 @@ Tensor resnet_block(const Tensor &input, int height, int width, int input_channe
   return poly_activate(out + shortcut, coefficients);
 }
 
+// image_size, initial_channels and channels default to the reduced networks; the CIFAR-10 ResNet-20
+// (He et al. 2016, Sec. 4.2) takes 32x32 images and 16, 32, 64 channels.
 void build_resnet(int slots, const vector<int> &blocks, bool bottleneck,
-                  ResNetActivation activation)
+                  ResNetActivation activation, int image_size = 16, int initial_channels = 8,
+                  const vector<int> &channels = {8, 16, 32, 64})
 {
-  constexpr int image_size = 16;
-  constexpr int initial_channels = 8;
-  const vector<int> channels = bottleneck ? vector<int>{8, 16, 32, 64}
-                                          : vector<int>{8, 16, 32, 64};
   Tensor out("image", TensorShape{3, image_size, image_size});
   out = resnet_conv(out, image_size, image_size, 3, 1, 3, initial_channels, slots);
   out = poly_activate(out, resnet_activation(activation));
@@ -222,6 +221,12 @@ void build_resnet(int slots, const vector<int> &blocks, bool bottleneck,
 void build_resnet20(int slots, ResNetActivation activation)
 {
   build_resnet(slots, {3, 3, 3}, false, activation);
+}
+
+// ResNet-20 at the shapes of the CIFAR-10 network (the weights stay placeholders).
+void build_resnet20_cifar(int slots, ResNetActivation activation)
+{
+  build_resnet(slots, {3, 3, 3}, false, activation, 32, 16, {16, 32, 64});
 }
 
 void build_resnet34(int slots, ResNetActivation activation)
@@ -300,6 +305,10 @@ void build(const string &benchmark, int slots)
     build_resnet20(slots, ResNetActivation::relu);
   else if (benchmark == "resnet20_silu")
     build_resnet20(slots, ResNetActivation::silu);
+  else if (benchmark == "resnet20_cifar_relu")
+    build_resnet20_cifar(slots, ResNetActivation::relu);
+  else if (benchmark == "resnet20_cifar_silu")
+    build_resnet20_cifar(slots, ResNetActivation::silu);
   else if (benchmark == "resnet34_relu")
     build_resnet34(slots, ResNetActivation::relu);
   else if (benchmark == "resnet34_silu")
@@ -310,7 +319,7 @@ void build(const string &benchmark, int slots)
     build_resnet50(slots, ResNetActivation::silu);
   else if (benchmark == "alexnet") build_alexnet(slots);
   else throw invalid_argument("--benchmark must be conv2d, full_dnn, cryptonets, lola, mlp, lenet, "
-                              "resnet20_relu, resnet20_silu, resnet34_relu, resnet34_silu, "
+                              "resnet20_relu, resnet20_silu, resnet20_cifar_relu, resnet20_cifar_silu, resnet34_relu, resnet34_silu, "
                               "resnet50_relu, resnet50_silu, or alexnet");
 }
 
