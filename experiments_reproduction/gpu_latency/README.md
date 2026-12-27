@@ -9,6 +9,6 @@ Submit from this folder:
     sbatch --export=ALL,LIMIT=4 -t 00:30:00 gpu_latency.sbatch     # test on 4 programs
     sbatch gpu_latency.sbatch                                      # all
 
-Each program runs 3 times with 1 repetition and 3 times with 50. Results: `results/times_<gpu>_<job>.csv`.
+Each program runs in 3 processes, 20 times in each. Every repetition starts from fresh copies of the inputs, made outside the timed part: the generated function changes its inputs in place, so repeating it directly fails. The CSV has the first run, then the median and the fastest of the later runs. Results: `results/times_<gpu>_<job>.csv`.
 
 `collect_old_times.py ROOT OUT.csv` reads the times in the logs of earlier memory measurements (`scripts/measure_unified_heongpu.sbatch`).

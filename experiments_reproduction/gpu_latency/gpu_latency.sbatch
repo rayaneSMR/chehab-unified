@@ -22,6 +22,7 @@
 # Result: results/times_<gpu>_<job>.csv. The programs are already generated: the compiler is not built here.
 
 set -o pipefail
+ulimit -c 0   # no core files
 type module >/dev/null 2>&1 || source /etc/profile
 DIR="${SLURM_SUBMIT_DIR:-$PWD}"
 [ -d "$DIR/src" ] || { echo "submit this job from its own folder" >&2; exit 1; }
@@ -39,7 +40,7 @@ WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "${WORK:?}"' EXIT
 mkdir -p "$DIR/results"
 OUT="$DIR/results/times_${GPU}_${SLURM_JOB_ID:-local}.csv"
-echo "file,repetitions,run,circuit_ms,keys_ms,exit" > "$OUT"
+echo "file,process,first_ms,median_later_ms,fastest_later_ms,mean_ms,keys_ms,exit" > "$OUT"
 
 # configure <folder> <nvcc> <g++> <gcc>: a new build folder, which holds the first program.
 configure() {
@@ -53,6 +54,7 @@ compile() {
   cp "$DIR/src/$2" "$1/generated_fhe.cu"
   cmake --build "$1/build" -j 2 > "$1/log" 2>&1 && [ -x "$1/build/generated_fhe" ]
 }
+value() { sed -n "s/^$1_(ms): //p" "$WORK/run" | tail -1; }
 cached() { sed -n "s/^$2:[A-Z]*=//p" "$1" | head -1; }
 
 FILES=($(ls "$DIR/src"))
@@ -107,26 +109,23 @@ for ((i = 0; i < ${#FILES[@]}; i += SLOTS)); do
     f=${FILES[$((i + s))]}
     [ -n "$f" ] || continue
     if [ ! -f "$WORK/slot$s/ok" ]; then
-      echo "$f,,,,,build failed" >> "$OUT"
+      echo "$f,,,,,,,build failed" >> "$OUT"
       failed=$((failed + 1))
       echo "--- $f: build failed" >&2
       tail -5 "$WORK/slot$s/log" >&2
       continue
     fi
-    for rep in 1 50; do
-      for run in 1 2 3; do
-        timeout 300 "$WORK/slot$s/build/generated_fhe" --repetitions "$rep" > "$WORK/run" 2>&1 < /dev/null
-        e=$?
-        ms=$(sed -n 's/^circuit_execution_time_(ms): //p' "$WORK/run" | tail -1)
-        keys=$(sed -n 's/^galois_keys_generation_time_(ms): //p' "$WORK/run" | tail -1)
-        echo "$f,$rep,$run,$ms,$keys,$e" >> "$OUT"
-        if [ "$e" -ne 0 ]; then
-          failed=$((failed + 1))
-          echo "--- $f, $rep repetitions: exit $e" >&2
-          tail -3 "$WORK/run" >&2
-          break
-        fi
-      done
+    # Three processes; in each one the program runs 20 times, always from fresh copies of its inputs.
+    for run in 1 2 3; do
+      timeout 300 "$WORK/slot$s/build/generated_fhe" --repetitions 20 > "$WORK/run" 2>&1 < /dev/null
+      e=$?
+      echo "$f,$run,$(value first_run),$(value median_later_run),$(value fastest_later_run),$(value circuit_execution_time),$(value galois_keys_generation_time),$e" >> "$OUT"
+      if [ "$e" -ne 0 ]; then
+        failed=$((failed + 1))
+        echo "--- $f: exit $e" >&2
+        tail -3 "$WORK/run" >&2
+        break
+      fi
     done
   done
   n=$((i + SLOTS)); [ "$n" -gt "${#FILES[@]}" ] && n=${#FILES[@]}

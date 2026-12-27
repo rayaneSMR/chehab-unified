@@ -353,15 +353,28 @@ int main(int argc, char **argv) {
     expectedOutputs["c18"] = ref[22];
     bool precision_checked = true;
 
-    cudaDeviceSynchronize();
-    auto t_start = std::chrono::high_resolution_clock::now();
+    std::vector<double> rep_ms;
     for (int rep = 0; rep < repetitions; ++rep) {
-        fhe(encryptedInputs, encodedInputs, encryptedOutputs, encodedOutputs, context, encoder, encryptor, ops, relin_key, galois_keys, scale);
+        std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> rep_ciphers;
+        for (auto& [name, ct] : encryptedInputs) rep_ciphers[name] = ct;
+        std::unordered_map<std::string, heongpu::Plaintext<SCHEME>> rep_plains;
+        for (auto& [name, pt] : encodedInputs) rep_plains[name] = pt;
+        cudaDeviceSynchronize();
+        auto t_start = std::chrono::high_resolution_clock::now();
+        fhe(rep_ciphers, rep_plains, encryptedOutputs, encodedOutputs, context, encoder, encryptor, ops, relin_key, galois_keys, scale);
+        cudaDeviceSynchronize();
+        auto t_end = std::chrono::high_resolution_clock::now();
+        rep_ms.push_back(std::chrono::duration<double, std::milli>(t_end - t_start).count());
     }
-    cudaDeviceSynchronize();
-    auto t_end = std::chrono::high_resolution_clock::now();
-    double elapsed = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(t_end - t_start).count();
-    double compute_ms = elapsed / repetitions;
+    double compute_ms = 0;
+    for (double x : rep_ms) compute_ms += x / repetitions;
+    {
+        std::vector<double> later(rep_ms.begin() + (rep_ms.size() > 1 ? 1 : 0), rep_ms.end());
+        std::sort(later.begin(), later.end());
+        std::cout << "first_run_(ms): " << rep_ms[0] << "\n"
+                  << "median_later_run_(ms): " << later[later.size() / 2] << "\n"
+                  << "fastest_later_run_(ms): " << later[0] << "\n";
+    }
 
     cudaDeviceSynchronize();
     auto t_dec_start = std::chrono::high_resolution_clock::now();
