@@ -83,13 +83,14 @@ class CompiledProgram:
     @staticmethod
     def _names(terms) -> dict:
         """Term id -> a name that does not depend on the ids: what the term computes, from its inputs. It
-        recognizes the operations that a rewrite did not change. The compiler numbers the packed inputs
-        (c0, c1...), and a rewrite can shift the numbers: decisions can then be lost, or given to another
-        data. The plan stays valid: only the starting decisions of the new program differ."""
+        recognizes the operations that a rewrite did not change. Two limits of the compiler's export: the
+        packed inputs are numbered (c0, c1...), and a constant has no name, only the slots where it is not
+        zero, so equal ones are told apart by their order. A rewrite can shift both: decisions can then be
+        lost, or given to another data. The plan stays valid: only its starting decisions differ."""
         names, seen = {}, Counter()
         for t in terms:
             what = (t["op"], t.get("steps"), [names[o] for o in t["operands"]]) if t["role"] == "op" \
-                else (t["role"], t["type"], t.get("label", t["id"]))
+                else (t["role"], t["type"], t.get("label"), t.get("scalar"), t.get("support"))
             name = hashlib.blake2b(repr(what).encode(), digest_size=12).hexdigest()
             names[t["id"]] = f"{name}.{seen[name]}"
             seen[name] += 1
