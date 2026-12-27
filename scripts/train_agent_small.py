@@ -1,11 +1,14 @@
 """Does the single agent (env_agent.py, policy_agent.py) learn anything? A small training on a few
 programs, evaluated on THE SAME programs: a check of the learning, not of the generalization.
 
-    python scripts/train_agent_small.py --reward best_so_far --steps 200000 --seed 0 --out DIR
+    python scripts/train_agent_small.py --reward lagrangian --steps 200000 --seed 0 --out DIR
 
 The memory limits are drawn from the smallest memory of the first program to twice what it takes with everything
 kept, three quarters of them in the lower half of this range, where rewriting and planning interact (--limits tight;
 balanced: half below the memory with everything kept). Evaluated at --shares of the whole range.
+Reward A (lagrangian) by default: the relative gain of each step, 100 x the total gain at the end, minus the multiplier x
+the memory over the limit in percent. The end judges the delivered program (--judge last: the last one, as in the current
+agent). --penalty original: the multiplier of the current agent, which goes to 0 here; it judges the last program.
 The delivered program is the fastest state of the episode that fits. Compared, with the same number of steps:
 the starting plan, random legal actions, the network before and after training, and two methods without learning
 (agent_baselines.py): the simple rule that keeps in memory what saves the most while it fits, without rewriting,
@@ -55,7 +58,7 @@ def use_unified():
     set_framework("unified")
 
 
-def make_env(rank, reward, backend, max_steps, seed, exprs, phases="interleaved", low_share=None):
+def make_env(rank, reward, backend, max_steps, seed, exprs, phases="interleaved", low_share=None, judge="delivered"):
     def init():
         import torch
         torch.set_num_threads(1)
@@ -68,7 +71,7 @@ def make_env(rank, reward, backend, max_steps, seed, exprs, phases="interleaved"
         embedder, _ = load_embeddings_from_config(embedder_type="gnn")
         shift = rank % len(exprs)           # the environments do not all start with the same program
         env = fheEnvAgent(rules, exprs[shift:] + exprs[:shift], embeddings_model=embedder, memory_backend=backend, reward=reward,
-                          max_steps=max_steps, verbose=False, record_states=True, useful_budgets=True, unconstrained_share=0.0, phases=phases, low_share=low_share)
+                          max_steps=max_steps, verbose=False, record_states=True, useful_budgets=True, unconstrained_share=0.0, phases=phases, low_share=low_share, judge=judge)
         env.reset(seed=seed + rank)
         return Monitor(env)
     return init
@@ -81,10 +84,10 @@ METHODS = {"random actions": "random", "network, not trained": "untrained", "sim
 _own = {}                           # what a process of the evaluation keeps between two tasks
 
 
-def start_process(reward, backend, max_steps, seed, exprs, rewrites, phases):
+def start_process(reward, backend, max_steps, seed, exprs, rewrites, phases, judge):
     from multiprocessing.util import Finalize
     from fhe_rl.policy_agent import AgentPolicy
-    env = make_env(1000, reward, backend, max_steps, seed, exprs, phases)().unwrapped
+    env = make_env(1000, reward, backend, max_steps, seed, exprs, phases, judge=judge)().unwrapped
     _own.update(env=env, seed=seed, exprs=exprs, rewrites=rewrites, weights=None,
                 policy=AgentPolicy(env.observation_space, env.action_space, lambda _: 3e-4))
     Finalize(None, env.close, exitpriority=10)      # the compiler's process and its files
@@ -95,7 +98,8 @@ def own_spaces() -> tuple:
 
 
 def one_episode(task) -> tuple:
-    """(program, share, time of the delivered program / of the starting plan or None, steps for the log)."""
+    """(program, share, time of the delivered program / of the starting plan or None, steps for the log, effort: programs
+    compiled and seconds). Nothing is kept from the episodes before, so that the effort of each method is its own."""
     import torch
     from fhe_rl.agent_baselines import best_first, keep_rule, rewrite_then_keep
     from fhe_rl.agent_plan import Plan
@@ -105,6 +109,9 @@ def one_episode(task) -> tuple:
     numbers = [_own["seed"], list(METHODS).index(method), p, round(100 * share), episode]     # the same whatever the process
     rng = np.random.default_rng(numbers)
     torch.manual_seed(int(rng.integers(2**31)))
+    env.forget()
+    env.estimator.compilations, began = 0, time.time()
+    effort = lambda: (env.estimator.compilations, time.time() - began)
     if not METHODS[method]:
         program = env._compile(expr)
         mb = env.useful_budget(program, share)
@@ -113,7 +120,7 @@ def one_episode(task) -> tuple:
         plan = keep_rule(start, mb * MB) if "no rewriting" in method else \
             (best_first if "guided" in method else rewrite_then_keep)(env, expr, mb, _own["rewrites"], rng)[1]
         env.phases = phases
-        return p, share, plan.time_ms / start.time_ms, []
+        return p, share, plan.time_ms / start.time_ms, [], effort()
     if weights and weights != _own["weights"]:
         policy.load_state_dict(torch.load(weights, map_location="cpu"))
         _own["weights"] = weights
@@ -124,16 +131,19 @@ def one_episode(task) -> tuple:
     while not finished:
         obs, reward, finished, _, info = env.step(act(obs))
         steps.append((info, reward, finished))
-    return p, share, info["best"] and info["best"]["time_ms"] / info["start_time_ms"], steps
+    return p, share, info["best"] and info["best"]["time_ms"] / info["start_time_ms"], steps, effort()
 
 
-def evaluate(pool, method, programs, shares, episodes, log=None, weights=None) -> dict:
-    """(program, share) -> per episode, time of the delivered program / of the starting plan; None: nothing fits."""
+def evaluate(pool, method, programs, shares, episodes, log=None, weights=None) -> tuple:
+    """(program, share) -> per episode, time of the delivered program / of the starting plan (None: nothing fits), and
+    the same for the effort."""
     start, found = time.time(), {(p, share): [] for p in range(programs) for share in shares}
+    efforts = {case: [] for case in found}
     # The last programs, the longest, first: no process waits for one of them at the end.
     tasks = [(method, weights, p, share, i) for p in reversed(range(programs)) for share in shares for i in range(episodes)]
-    for p, share, value, steps in pool.imap(one_episode, tasks):
+    for p, share, value, steps, effort in pool.imap(one_episode, tasks):
         found[p, share].append(value)
+        efforts[p, share].append(effort)
         for info, reward, finished in steps:
             log.step(0, info, reward, finished)
         if steps:
@@ -141,29 +151,31 @@ def evaluate(pool, method, programs, shares, episodes, log=None, weights=None) -
     if log:
         log.close()
     print(f"evaluated: {method}, {len(tasks)} episodes in {time.time() - start:.0f} s", flush=True)
-    return found
+    return found, efforts
 
 
-def save(results: dict, a, name: str):
+def save(results: dict, efforts: dict, a, name: str):
     with open(a.out / f"{name}.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["reward", "seed", "method", "program", "budget_share", "episode", "time_over_start"])
+        w.writerow(["reward", "seed", "method", "program", "budget_share", "episode", "time_over_start", "compilations", "seconds"])
         for method, found in results.items():
             for (p, share), times in found.items():
-                w.writerows([a.reward, a.seed, method, p, share, i, "" if t is None else round(t, 5)] for i, t in enumerate(times))
+                w.writerows([a.reward, a.seed, method, p, share, i, "" if t is None else round(t, 5), n, round(s, 3)]
+                            for i, (t, (n, s)) in enumerate(zip(times, efforts[method][p, share])))
 
 
-def report(title: str, results: dict, a, named: list):
+def report(title: str, results: dict, efforts: dict, named: list):
     """The two tables: the mean of each method, then each program and limit."""
     # Compared only where every method always delivers something that fits.
     common = [c for c in results["random actions"] if all(None not in found[c] for found in results.values())]
     print(f"\n{title} | time of the delivered program / of the starting plan (below 1: faster), mean over "
           f"{len(common)} cases (program x budget) where all the methods always fit")
-    print(f"{'method':32s} {'time':>6s} {'worst case':>10s}   episodes that deliver nothing, all {len(results['random actions'])} cases")
+    print(f"{'method':32s} {'time':>6s} {'worst case':>10s} {'compiled':>8s} {'seconds':>7s}   episodes that deliver nothing, all {len(results['random actions'])} cases")
     for method, found in [("starting plan", None), *results.items()]:
         case = [np.mean(found[c]) for c in common] if found else [1.0]
         nothing = f"{np.mean([t is None for x in found.values() for t in x]):.0%}" if found else ""
-        print(f"{method:32s} {np.mean(case) if case else float('nan'):6.3f} {max(case, default=float('nan')):10.3f}   {nothing}")
+        n, s = np.mean([x for e in efforts[method].values() for x in e], 0) if found else (0, 0)       # per episode
+        print(f"{method:32s} {np.mean(case) if case else float('nan'):6.3f} {max(case, default=float('nan')):10.3f} {n:8.1f} {s:7.1f}   {nothing}")
     short = {"random": "random actions", "untrained": "network, not trained", "trained": "network, trained",
              "best choice": "network, trained, best choice", "simple rule": "simple rule, no rewriting",
              "rewr.+rule": "rewrites, then simple rule", "guided+rule": "guided rewrites, then rule"}
@@ -177,7 +189,10 @@ def report(title: str, results: dict, a, named: list):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("--reward", default="best_so_far", choices=("lagrangian", "best_so_far"))
+    a.add_argument("--reward", default="lagrangian", choices=("lagrangian", "best_so_far"))
+    a.add_argument("--penalty", default="violation", choices=("violation", "original"), help="multiplier of reward A")
+    a.add_argument("--judge", default="delivered", choices=("delivered", "last"), help="what the end of an episode judges, reward A")
+    a.add_argument("--gamma", type=float, default=1.0, help="0.99 for the discount of the current agent")
     a.add_argument("--phases", default="interleaved", choices=("interleaved", "two_phase", "plan_only"),
                    help="two_phase: the same agent, but no rewriting after its first planning action")
     a.add_argument("--limits", default="tight", choices=("tight", "balanced"), help="memory limits of the training")
@@ -193,6 +208,8 @@ def main():
     a.add_argument("--rewrites", type=int, default=50, help="of the baseline that rewrites, then plans")
     a.add_argument("--out", type=Path, required=True)
     a = a.parse_args()
+    if a.penalty == "original":
+        a.judge = "last"
     a.out.mkdir(parents=True, exist_ok=True)
 
     use_unified()
@@ -203,13 +220,16 @@ def main():
     from stable_baselines3.common.vec_env import SubprocVecEnv
     from fhe_rl.agent_log import EpisodeCallback, EpisodeLog
     from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
+    from fhe_rl.algos.lagrangian_violation import ViolationLagrangianWrapper
     from fhe_rl.policy_agent import AgentPolicy
     named = programs(a.programs)
     named = [named[int(i)] for i in a.only.split(",")] if a.only else named
-    exprs, shares, name = [e for _, e in named], tuple(float(x) for x in a.shares.split(",")), f"{a.reward}_seed{a.seed}" + ("" if a.phases == "interleaved" else f"_{a.phases}")
+    exprs, shares, name = [e for _, e in named], tuple(float(x) for x in a.shares.split(",")), f"{a.reward}_seed{a.seed}" + ("" if a.phases == "interleaved" else f"_{a.phases}") \
+        + ("" if a.gamma == 1 else f"_gamma{a.gamma:g}") + ("_original" if a.reward == "lagrangian" and a.penalty == "original" else
+           "_last" if a.reward == "lagrangian" and a.judge == "last" else "")
     print("programs: " + ", ".join(f"{i} {n}" for i, (n, _) in enumerate(named)), flush=True)
     pool = lambda: multiprocessing.get_context("spawn").Pool(
-        a.envs, start_process, (a.reward, a.backend, a.max_steps, a.seed, exprs, a.rewrites, a.phases))
+        a.envs, start_process, (a.reward, a.backend, a.max_steps, a.seed, exprs, a.rewrites, a.phases, a.judge))
     saved = lambda method: METHODS[method] and EpisodeLog(a.out, f"{name}_eval_{METHODS[method]}", exprs)
 
     def test(names, weights: Path, policy=None):
@@ -221,24 +241,24 @@ def main():
                 policy = AgentPolicy(*p.apply(own_spaces), lambda _: 3e-4)
             torch.save(policy.state_dict(), weights)
             for m, n in names.items():
-                results[m] = evaluate(p, m, len(exprs), shares, n, saved(m), str(weights))
-                save(results, a, name)          # now: a job can be stopped before its end
+                results[m], efforts[m] = evaluate(p, m, len(exprs), shares, n, saved(m), str(weights))
+                save(results, efforts, a, name)          # now: a job can be stopped before its end
         p.join()
 
-    results = {}
+    results, efforts = {}, {}
     start, untrained = time.time(), a.out / f"{name}_untrained.pt"
     test({"random actions": a.episodes, "network, not trained": a.episodes, "simple rule, no rewriting": 1,
           "rewrites, then simple rule": min(2, a.episodes), "guided rewrites, then rule": min(2, a.episodes)}, untrained)
     print(f"evaluated before training in {time.time() - start:.0f} s", flush=True)
-    report("BEFORE THE TRAINING", results, a, named)
+    report("BEFORE THE TRAINING", results, efforts, named)
 
-    venv = SubprocVecEnv([make_env(i, a.reward, a.backend, a.max_steps, a.seed, exprs, a.phases, 0.75 if a.limits == "tight" else None) for i in range(a.envs)], start_method="spawn")
-    if a.reward == "lagrangian":            # reward A: the multiplier of the current agent
-        venv = PIDLagrangianWrapper(venv)
-    # The PPO settings of the current agent (train.py), with smaller rollouts; no discount for best_so_far,
-    # whose return is then exactly the improvement of the delivered program.
+    venv = SubprocVecEnv([make_env(i, a.reward, a.backend, a.max_steps, a.seed, exprs, a.phases, 0.75 if a.limits == "tight" else None, a.judge) for i in range(a.envs)], start_method="spawn")
+    if a.reward == "lagrangian":
+        venv = (ViolationLagrangianWrapper if a.penalty == "violation" else PIDLagrangianWrapper)(venv)
+    # The PPO settings of the current agent (train.py), with smaller rollouts and no discount: an episode is
+    # judged by its result, and with 0.99 a gain 150 steps later would count for 22%.
     model = PPO(AgentPolicy, venv, learning_rate=3e-4, n_steps=1536 // a.envs, batch_size=256, n_epochs=8, clip_range=0.1,
-                gamma=1.0 if a.reward == "best_so_far" else 0.99, gae_lambda=0.98, ent_coef=0.01, seed=a.seed, device="cpu", verbose=1)
+                gamma=a.gamma, gae_lambda=0.98, ent_coef=0.01, seed=a.seed, device="cpu", verbose=1)
     model.policy.load_state_dict(torch.load(untrained))        # the network evaluated before
     print(f"{name}: {sum(p.numel() for p in model.policy.parameters()):,} weights, {len(exprs)} programs", flush=True)
     model.set_logger(configure(str(a.out / f"{name}_ppo"), ["stdout", "csv"]))       # losses, entropy... of each update
@@ -253,7 +273,7 @@ def main():
     venv.close()
     test({"network, trained": a.episodes, "network, trained, best choice": 1}, a.out / f"{name}_trained.pt", model.policy)
 
-    report(f"RESULT {name}", results, a, named)
+    report(f"RESULT {name}", results, efforts, named)
 
 
 if __name__ == "__main__":

@@ -179,8 +179,10 @@ def test_rewards(env, reward):
                     assert r == pytest.approx((old - env.plan.time_ms) / old, abs=1e-5)
             _, r, finished, _, info = env.step((END, 0, 0))
             assert finished and "best" in info
-            if reward == "lagrangian":
-                assert r == pytest.approx(100 * (start - env.plan.time_ms) / start, abs=1e-3)
+            if reward == "lagrangian":      # the delivered program is judged; the last one only if nothing fits
+                judged = env.best[1] if env.best else env.plan
+                assert r == pytest.approx(100 * (start - judged.time_ms) / start, abs=1e-3)
+                assert info["judged_mb"] == pytest.approx(judged.peak / MB)
             else:                       # the whole reward is the improvement of the best state (minus 1 per failure)
                 missing = 100 * (best - first) - (total + r)
                 assert missing == pytest.approx(round(missing), abs=1e-6) and missing > -1e-6
@@ -386,3 +388,47 @@ def test_limits_where_the_decisions_interact(env):
         assert 0.6 < np.mean(low) < 0.9
     finally:
         env.useful_budgets, env.low_share, env.unconstrained_share = False, None, share
+
+
+def test_effort_is_counted(env):
+    env.forget()
+    env.estimator.compilations = 0
+    env.reset(options=dict(expression=ROTATIONS, budget_share=0))
+    env.limit *= 1.3                                    # room for some data, whatever the library
+    env.budget *= 1.3
+    env._intervals_mask = None
+    assert env.estimator.compilations == 1
+    plan_action = next((k, i, 0) for k in (KEEP, OFFLOAD) for i in range(len(env.plan.out)) if env.is_legal((k, i, 0)))
+    env.step(plan_action)
+    assert env.estimator.compilations == 1              # a decision on the plan compiles nothing
+    env.step((DECOMPOSE_KEY, *map(int, np.argwhere(env.key_mask())[0])))
+    assert env.estimator.compilations == 2
+    env.forget()
+    env.reset(options=dict(expression=ROTATIONS, budget_share=0.3))
+    assert env.estimator.compilations == 3
+
+
+def test_reward_a_judges_the_delivered_program(env):
+    """Leaving a good program loses nothing at the end; with judge="last", it does."""
+    def episode(judge):
+        env.judge = judge
+        env.reset(options=dict(expression=ROTATIONS, budget_share=0))
+        env.limit *= 1.3
+        env.budget *= 1.3
+        env._intervals_mask = None
+        keep = next(i for i in range(len(env.plan.out)) if env.is_legal((KEEP, i, 0)))
+        name = env.plan.intervals[keep].name
+        env.step((KEEP, keep, 0))
+        good = env.plan.time_ms
+        assert good < env.initial_ops and env.best[1].time_ms == good
+        env._set_state(env.expression, env.plan.decide(keep, True))         # back to the slower plan
+        assert env.plan.intervals[keep].name == name and env.plan.time_ms > good
+        _, reward, finished, _, info = env.step((END, 0, 0))
+        assert finished and info["best"]["time_ms"] == good
+        return reward, 100 * (env.initial_ops - good) / env.initial_ops
+    try:
+        reward, gain = episode("delivered")
+        assert reward == pytest.approx(gain, abs=1e-3) and gain > 0
+        assert episode("last")[0] == pytest.approx(0, abs=1e-3)
+    finally:
+        env.judge = "delivered"

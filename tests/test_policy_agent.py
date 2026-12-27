@@ -123,8 +123,8 @@ def test_ppo_updates_saves_and_loads(env, tmp_path):
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv
     from fhe_rl.agent_log import EpisodeCallback, EpisodeLog, read_steps
-    from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
-    venv = PIDLagrangianWrapper(DummyVecEnv([lambda: make_env(record_states=True)] * 2))
+    from fhe_rl.algos.lagrangian_violation import ViolationLagrangianWrapper
+    venv = ViolationLagrangianWrapper(DummyVecEnv([lambda: make_env(record_states=True)] * 2))
     try:
         model = PPO(AgentPolicy, venv, n_steps=32, batch_size=16, n_epochs=2, device="cpu", policy_kwargs=dict(width=32))
         before = {k: v.clone() for k, v in model.policy.state_dict().items()}
@@ -162,3 +162,42 @@ def test_ppo_updates_saves_and_loads(env, tmp_path):
             assert (model.predict(obs, deterministic=True)[0] == other.predict(obs, deterministic=True)[0]).all()
     finally:
         venv.close()
+
+
+def test_multiplier_of_reward_a():
+    """The original multiplier goes to 0 when most episodes end below their budget; the other follows the violations."""
+    from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
+    from fhe_rl.algos.lagrangian_violation import ViolationLagrangianWrapper
+
+    def multiplier(cls, ends):
+        wrapper = cls.__new__(cls)              # only its controller: no environment
+        wrapper.Kp, wrapper.Ki, wrapper.Kd, wrapper.lambda_penalty, wrapper.lambda_max = 0.005, 0.001, 0.001, 0.1, 20.0
+        wrapper._integral = wrapper._prev_error = 0.0
+        wrapper.tolerance = 0.01
+        path = []
+        for memory in ends:
+            wrapper.update_lambda_penalty(memory, 100.0)
+            path.append(wrapper.lambda_penalty)
+        return path
+    often_over = [60.0, 120.0, 55.0, 70.0] * 100            # one episode in four, 20% over
+    assert multiplier(PIDLagrangianWrapper, often_over)[-1] == 0
+    path = multiplier(ViolationLagrangianWrapper, often_over)
+    assert path[-1] > 1 and path[-1] > path[100] > path[20]
+    assert multiplier(ViolationLagrangianWrapper, [60.0] * 400)[-1] < 0.1       # nothing over: it comes down
+    assert max(multiplier(ViolationLagrangianWrapper, [300.0] * 3000)) == 20
+
+
+def test_penalty_of_the_judged_program():
+    """No penalty when the delivered program fits, even if the last one does not; a penalty when nothing fits."""
+    from fhe_rl.algos.lagrangian_violation import ViolationLagrangianWrapper
+    wrapper = ViolationLagrangianWrapper.__new__(ViolationLagrangianWrapper)
+    wrapper.Kp = wrapper.Ki = wrapper.Kd = 0.0
+    wrapper.lambda_penalty, wrapper.lambda_max, wrapper._integral, wrapper._prev_error, wrapper.tolerance = 0.5, 20.0, 0.0, 0.0, 0.01
+
+    class Fake:
+        def step_wait(self):
+            infos = [dict(constraint_value=130.0, judged_mb=90.0, budget=100.0), dict(constraint_value=120.0, judged_mb=120.0, budget=100.0),
+                     dict(constraint_value=150.0, budget=100.0)]
+            return None, np.array([10.0, 10.0, 1.0]), np.array([True, True, False]), infos
+    wrapper.venv = Fake()
+    assert list(wrapper.step_wait()[1]) == [10.0, 10.0 - 0.5 * 20.0, 1.0]

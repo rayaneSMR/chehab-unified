@@ -11,7 +11,8 @@
 # (scripts/train_agent_small.py). CPU only.
 #
 #   sbatch scripts/train_agent_small.sbatch
-#   REWARD=lagrangian SEED=1 STEPS=300000 PROGRAMS=networks sbatch scripts/train_agent_small.sbatch
+#   REWARD=best_so_far SEED=1 STEPS=300000 PROGRAMS=networks sbatch scripts/train_agent_small.sbatch
+#   GAMMA=0.99 PENALTY=original sbatch scripts/train_agent_small.sbatch  reward A exactly as in the current agent
 #   PHASES=two_phase sbatch scripts/train_agent_small.sbatch          the same agent, but rewriting only before planning
 #   ENVS=6 sbatch --mem=12G --cpus-per-task=8 scripts/train_agent_small.sbatch
 #
@@ -29,7 +30,7 @@ python3 -m pytest -p no:cacheprovider -q -rs tests/test_env_agent.py tests/test_
 echo "TESTS PASSED"
 
 echo "=================== small training"
-python3 -u scripts/train_agent_small.py --reward "${REWARD:-best_so_far}" --seed "${SEED:-0}" --steps "${STEPS:-200000}" --envs "${ENVS:-3}" \
+python3 -u scripts/train_agent_small.py --reward "${REWARD:-lagrangian}" --gamma "${GAMMA:-1}" --penalty "${PENALTY:-violation}" --judge "${JUDGE:-delivered}" --seed "${SEED:-0}" --steps "${STEPS:-200000}" --envs "${ENVS:-3}" \
     --phases "${PHASES:-interleaved}" --max-steps "${MAX_STEPS:-150}" --programs "${PROGRAMS:-all}" \
     --out "$PROJ_ROOT/logs/small_agent.${SLURM_JOB_ID:-local}"
 echo "done $(date)"
