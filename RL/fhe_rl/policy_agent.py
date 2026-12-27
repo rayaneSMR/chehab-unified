@@ -40,6 +40,11 @@ def net(inputs: int, width: int, outputs: int) -> nn.Sequential:
     return nn.Sequential(nn.Linear(inputs, width), nn.ReLU(), nn.Linear(width, outputs))
 
 
+def scorer(inputs: int, width: int) -> nn.Sequential:
+    """A score per candidate. No constant at the end: it would not change the probabilities."""
+    return nn.Sequential(nn.Linear(inputs, width), nn.ReLU(), nn.Linear(width, 1, bias=False))
+
+
 def rows(h: torch.Tensor, index: torch.Tensor) -> torch.Tensor:
     """h[batch, index[batch, i]] for each i; zeros where the index is -1."""
     found = h.gather(1, index.clamp(min=0).unsqueeze(-1).expand(-1, -1, h.shape[-1]))
@@ -102,9 +107,9 @@ class AgentPolicy(nn.Module):
         self.layers = nn.ModuleList(Layer(d) for _ in range(layers))
         self.type_head = net(d, d, len(ACTIONS))
         self.rule_head, self.rules, self.match_head = net(d, d, n_rules), nn.Embedding(n_rules, d), net(2 * d, d, n_matches)
-        self.key_head, self.part_head = net(2 * d, d, 1), net(3 * d, d, 1)
-        self.interval_heads = nn.ModuleDict({ACTIONS[k]: net(2 * d, d, 1) for k in (OFFLOAD, KEEP)})
-        self.op_head, self.place_head = net(2 * d, d, 1), net(3 * d + 2, d, 1)      # + side and distance
+        self.key_head, self.part_head = scorer(2 * d, d), scorer(3 * d, d)
+        self.interval_heads = nn.ModuleDict({ACTIONS[k]: scorer(2 * d, d) for k in (OFFLOAD, KEEP)})
+        self.op_head, self.place_head = scorer(2 * d, d), scorer(3 * d + 2, d)      # + side and distance
         self.value_head = net(d, d, 1)
         with torch.no_grad():
             last = self.type_head[-1]
@@ -145,7 +150,7 @@ class AgentPolicy(nn.Module):
         most = mask.sum(-1).clamp(min=2).float().log()
         return choice, dist.log_prob(choice), dist.entropy() / most
 
-    def _parameters(self, kind: int, e: dict, given, deterministic):
+    def _where(self, kind: int, e: dict, given, deterministic):
         """The two parameters of an action of this type, for states that all have one."""
         state, each = e["state"], torch.arange(len(e["state"]), device=e["state"].device)
         first, second = (given[:, 0], given[:, 1]) if given is not None else (None, None)
@@ -164,7 +169,8 @@ class AgentPolicy(nn.Module):
             at = torch.arange(ops.shape[1], device=a.device).expand(len(a), -1)
             away = (at - a.unsqueeze(1)).float()
             legal = (at >= places[each, a, :1]) & (at <= places[each, a, 1:]) & (away != 0)
-            where = torch.stack([away.sign(), away / ops.shape[1]], -1)
+            n = e["valid_ops"].sum(1, keepdim=True)       # of this program, not of the largest of the batch
+            where = torch.stack([away.sign(), away / n], -1)
             b, log_b, ent_b = pick(self.place_head(torch.cat([beside(ops, ops[each, a], state), where], -1)).squeeze(-1), legal, second)
         else:
             logits = self.interval_heads[ACTIONS[kind]](beside(e["intervals"], state)).squeeze(-1)
@@ -182,7 +188,7 @@ class AgentPolicy(nn.Module):
         for k in range(END):
             at = (kind == k).nonzero().squeeze(-1)
             if len(at):
-                a, b, log_k, entropy_k = self._parameters(k, {x: v[at] for x, v in e.items()},
+                a, b, log_k, entropy_k = self._where(k, {x: v[at] for x, v in e.items()},
                                                           None if given is None else given[at, 1:], deterministic)
                 actions[at, 1], actions[at, 2] = a, b
                 log_prob, entropy = log_prob.index_add(0, at, log_k), entropy.index_add(0, at, entropy_k)
