@@ -227,6 +227,7 @@ def main():
     exprs, shares, name = [e for _, e in named], tuple(float(x) for x in a.shares.split(",")), f"{a.reward}_seed{a.seed}" + ("" if a.phases == "interleaved" else f"_{a.phases}") \
         + ("" if a.gamma == 1 else f"_gamma{a.gamma:g}") + ("_original" if a.reward == "lagrangian" and a.penalty == "original" else
            "_last" if a.reward == "lagrangian" and a.judge == "last" else "")
+    (a.out / "programs.txt").write_text("\n".join(n for n, _ in named) + "\n")       # for explain_agent_episode.py
     print("programs: " + ", ".join(f"{i} {n}" for i, (n, _) in enumerate(named)), flush=True)
     pool = lambda: multiprocessing.get_context("spawn").Pool(
         a.envs, start_process, (a.reward, a.backend, a.max_steps, a.seed, exprs, a.rewrites, a.phases, a.judge))
