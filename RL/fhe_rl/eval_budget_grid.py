@@ -12,7 +12,8 @@ policy's own result, not the deployment safety net). Per r it reports:
     cd RL && python -m fhe_rl.eval_budget_grid --models A=ckpt_a.zip B=ckpt_b.zip C=ckpt_c.zip \\
         --payoff fhe_rl/datasets/payoff/bench.csv --out budget_grid.csv
 
-The comparison of RL/MEMORY_BUDGETS.md section 10 (scripts/compare_budget_multipliers.sbatch).
+fhe_rl/compare_budget_methods.py runs it on several models and puts their seeds together
+(scripts/compare_budget_multipliers.sbatch, RL/MEMORY_BUDGETS.md section 8.8).
 """
 
 from __future__ import annotations

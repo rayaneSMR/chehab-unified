@@ -346,8 +346,23 @@ On 12 random episodes the sum of the rewards equals 100 · (F(s_T) − F(s₀)) 
 
 ```bash
 sbatch --export=ALL,ALGO=ppo,METHOD=feasibility_first,FHE_RL_EXTRA_RULES=rules_depth.txt,FHE_RL_NO_REVISIT=1,FHE_RL_EXEC_COST=compiled scripts/train_budget_multiplier.sbatch
-sbatch --export=ALL,A=<A>,B=<B>,C=<C>,D=<D>,FHE_RL_EXTRA_RULES=rules_depth.txt,FHE_RL_NO_REVISIT=1,FHE_RL_EXEC_COST=compiled scripts/compare_budget_multipliers.sbatch
+sbatch --export=ALL,A=<A>,B=<B>,C=<C>,D=<D>,FHE_RL_NO_REVISIT=1 scripts/compare_budget_multipliers.sbatch   # section 8.8
 ```
+
+### 8.8 How two methods are compared
+
+**Models.** One training per seed and method. While trainings run, there is no `model_<job>_*.zip` (written when a training ends); the comparison then takes each run's checkpoint at the last training step all of them have reached, so that no method is judged after a longer training.
+
+**Budgets.** 8 values of r evenly spaced in log r, as training samples them, from 0.357 to 1.116: the lowest r_min and the highest r_max of the two ranges used (0.751–1.116 without `reduce-depth`, 0.357–1.000 with it), and unconstrained. M_min comes from `payoff_depth/bench.csv`, computed with the same rules and C_exec as the training.
+
+**Which method is better.** The order is that of the problem: the budget first, then the speed.
+1. Budgets met: the share of the reachable budgets each method meets. If the 95% interval of the difference excludes 0, the method that meets more is better.
+2. Otherwise the speed: the geometric mean of C_exec / C₀ over the cases where every run meets the budget, so that both are measured on the same cases (programs whose C_exec is 0 at the start, only additions, have no ratio and count for the budgets only). If the interval of the ratio excludes 1, the faster is better.
+3. Otherwise the runs do not separate them.
+
+The intervals are bootstraps over programs and seeds (Efron and Tibshirani 1993; over seeds as in Agarwal et al. 2021): 10,000 times, programs and seeds are drawn again with replacement and the difference is recomputed.
+
+**Whether a training still learns** (`scripts/training_progress.py`). For the last million steps, the share of episodes within budget and the C_exec reduction are taken as the median rollout of 10 equal parts and tested for a trend (Mann-Kendall), with the Theil-Sen slope as its size. Rewards are not compared: each method defines its own.
 
 ## 9. Files and commands
 
@@ -358,14 +373,17 @@ sbatch --export=ALL,A=<A>,B=<B>,C=<C>,D=<D>,FHE_RL_EXTRA_RULES=rules_depth.txt,F
 | `RL/fhe_rl/algos/budget_multiplier.py` | λ(s₀) |
 | `RL/fhe_rl/algos/lagrangian_conditioned.py`, `algos/ppo_lagrangian.py`, `algos/lagrangian_pid.py` | B, C, A |
 | `RL/fhe_rl/callbacks.py`, `train.py` | curriculum, λ logs |
-| `RL/fhe_rl/eval_budget_grid.py`, `payoff.py` | the budget-grid evaluation |
+| `RL/fhe_rl/eval_budget_grid.py`, `payoff.py` | the budget-grid evaluation of a model |
+| `RL/fhe_rl/compare_budget_methods.py` | the comparison of methods over several seeds (8.8) |
+| `scripts/training_progress.py` | learning curves and trend test from the training logs (8.8) |
 | `scripts/payoff_table.py` | M_min and M_fast per program |
 | `scripts/train_budget_multiplier.sbatch`, `scripts/compare_budget_multipliers.sbatch` | the comparison |
 
 ```bash
 python -m fhe_rl train --constraint mem --budget_ratios 0.751,1.116 --unconstrained_share 0.25 --algo ppo_lagrangian ...
 python -m fhe_rl test  --constraint mem --budgets 24576,40960,81920,96256,144384 ...   # absolute MB, converted per program
-sbatch --export=ALL,A=19902024,B=<job>,C=<job> scripts/compare_budget_multipliers.sbatch
+sbatch --export=ALL,A=<job>:<job>:<job>,D=<job>:<job>:<job> scripts/compare_budget_multipliers.sbatch   # one job per seed
+python scripts/training_progress.py A=<log>,<log>,<log> D=<log>,<log>,<log>                       # still learning?
 ```
 
 The noise constraint keeps its absolute budgets and one-hot, so trained noise models still load; trained memory models must be retrained.
