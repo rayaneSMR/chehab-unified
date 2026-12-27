@@ -1,0 +1,383 @@
+node cn055 | job 20086259 | commit 971b3b55 | Sun Dec 27 13:57:48 +04 2026
+conda environment fhe_rl | /home/rs10728/.conda/envs/fhe_rl/bin/python3 | Python 3.12.15
+Using DDP with world size: 1
+Assigned device: cpu
+imports ok
+[ 96%] Built target fheco
+[100%] Built target veclang_runner
+libstdc++ from /share/apps/NYUAD5/gcc/9.2.0/lib/gcc/x86_64-pc-linux-gnu/9.2.0/../../../../lib64
+the compiler starts
+=================== tests of the network
+FFFF.F                                                                   [100%]
+=================================== FAILURES ===================================
+____________ test_the_probabilities_of_the_legal_actions_sum_to_one ____________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15551fb21100>
+policy = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+
+    def test_the_probabilities_of_the_legal_actions_sum_to_one(env, policy):
+        for obs, legal in states(env, PROGRAMS[:5]):
+            total = 0.0
+            for i in range(0, len(legal), 256):
+                some = torch.as_tensor(np.array(legal[i:i + 256]))
+                with torch.no_grad():
+>                   log_prob = policy.evaluate_actions({k: v.expand(len(some), *v.shape[1:]) for k, v in batch([obs]).items()}, some)[1]
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:63: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:198: in evaluate_actions
+    _, values, log_prob, entropy = self._act(obs, actions.long().view(-1, 3))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+obs = {'observation': tensor([[0., 0., 0.,  ..., 0., 0., 0.],
+        [0., 0., 0.,  ..., 0., 0., 0.],
+        [0., 0., 0.,  ...],
+         [ 1, -1],
+         ...,
+         [-1, -1],
+         [-1, -1],
+         [-1, -1]]], dtype=torch.int32), ...}
+given = tensor([[ 0,  9,  0],
+        [ 0,  9,  1],
+        [ 0,  9,  2],
+        [ 0,  9,  3],
+        [ 0,  9,  4],
+        ... 3,  6],
+        [ 4,  4,  0],
+        [ 4,  4,  1],
+        [ 4,  4,  2],
+        [ 4,  4,  3],
+        [ 5,  0,  0]])
+deterministic = False
+
+    def _act(self, obs: dict, given=None, deterministic=False):
+        """(actions, values, log-probabilities, entropies); ``given``: the actions to evaluate."""
+        e = self._encode(obs)
+        kind, log_prob, entropy = self._pick(self.type_head(e["state"]), e["type_mask"],
+                                             None if given is None else given[:, 0], deterministic)
+        actions = torch.zeros(len(kind), 3, dtype=torch.long, device=kind.device)
+        actions[:, 0] = kind
+        for k in range(END):
+            at = (kind == k).nonzero().squeeze(-1)
+            if len(at):
+>               a, b, log_k, entropy_k = self._parameters(k, {x: v[at] for x, v in e.items()},
+                                                          None if given is None else given[at, 1:], deterministic)
+E               TypeError: 'dict' object is not callable
+
+RL/fhe_rl/policy_agent.py:185: TypeError
+________________________ test_chosen_actions_are_legal _________________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15551fb21100>
+policy = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+
+    def test_chosen_actions_are_legal(env, policy):
+        seen = set()
+        for obs, legal in states(env):
+            legal = {tuple(map(int, a)) for a in legal}
+            for _ in range(10):
+>               action = tuple(int(x) for x in policy.predict(obs)[0])
+                                               ^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:73: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:216: in predict
+    actions = self.forward(obs, deterministic)[0].cpu().numpy()
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RL/fhe_rl/policy_agent.py:194: in forward
+    actions, values, log_prob, _ = self._act(obs, None, deterministic)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+obs = {'observation': tensor([[0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0...],
+         [ 1, -1],
+         ...,
+         [-1, -1],
+         [-1, -1],
+         [-1, -1]]], dtype=torch.int32), ...}
+given = None, deterministic = False
+
+    def _act(self, obs: dict, given=None, deterministic=False):
+        """(actions, values, log-probabilities, entropies); ``given``: the actions to evaluate."""
+        e = self._encode(obs)
+        kind, log_prob, entropy = self._pick(self.type_head(e["state"]), e["type_mask"],
+                                             None if given is None else given[:, 0], deterministic)
+        actions = torch.zeros(len(kind), 3, dtype=torch.long, device=kind.device)
+        actions[:, 0] = kind
+        for k in range(END):
+            at = (kind == k).nonzero().squeeze(-1)
+            if len(at):
+>               a, b, log_k, entropy_k = self._parameters(k, {x: v[at] for x, v in e.items()},
+                                                          None if given is None else given[at, 1:], deterministic)
+E               TypeError: 'dict' object is not callable
+
+RL/fhe_rl/policy_agent.py:185: TypeError
+____________________ test_same_answer_alone_and_in_a_batch _____________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15551fb21100>
+policy = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+
+    def test_same_answer_alone_and_in_a_batch(env, policy):
+        """Programs of different sizes together: the empty rows have no effect."""
+        many = [obs for obs, _ in states(env)]
+        with torch.no_grad():
+>           actions, values, log_prob = policy(batch(many))
+                                        ^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:84: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:1736: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:1747: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RL/fhe_rl/policy_agent.py:194: in forward
+    actions, values, log_prob, _ = self._act(obs, None, deterministic)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+obs = {'observation': tensor([[0., 0., 0.,  ..., 0., 0., 0.],
+        [0., 0., 0.,  ..., 0., 0., 0.],
+        [0., 0., 0.,  ...],
+         [ 1, -1],
+         ...,
+         [-1, -1],
+         [-1, -1],
+         [-1, -1]]], dtype=torch.int32), ...}
+given = None, deterministic = False
+
+    def _act(self, obs: dict, given=None, deterministic=False):
+        """(actions, values, log-probabilities, entropies); ``given``: the actions to evaluate."""
+        e = self._encode(obs)
+        kind, log_prob, entropy = self._pick(self.type_head(e["state"]), e["type_mask"],
+                                             None if given is None else given[:, 0], deterministic)
+        actions = torch.zeros(len(kind), 3, dtype=torch.long, device=kind.device)
+        actions[:, 0] = kind
+        for k in range(END):
+            at = (kind == k).nonzero().squeeze(-1)
+            if len(at):
+>               a, b, log_k, entropy_k = self._parameters(k, {x: v[at] for x, v in e.items()},
+                                                          None if given is None else given[at, 1:], deterministic)
+E               TypeError: 'dict' object is not callable
+
+RL/fhe_rl/policy_agent.py:185: TypeError
+___________________________ test_every_weight_learns ___________________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15551fb21100>
+policy = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+
+    def test_every_weight_learns(env, policy):
+        many, actions, rng = [], [], np.random.default_rng(0)
+        for obs, legal in states(env, [FOUR, *PROGRAMS[:4]], steps=8):
+            obs = {**obs, "observation": rng.normal(size=obs["observation"].shape).astype(np.float32)}  # zeros without embedder
+            for kind in range(len(ACTIONS)):
+                some = [a for a in legal if a[0] == kind]
+                if some:                # the first parameter with the most second ones: a single choice teaches nothing
+                    first = [a[1] for a in some]
+                    many.append(obs)
+                    actions.append(some[first.index(max(first, key=first.count))])
+>       values, log_prob, entropy = policy.evaluate_actions(batch(many), torch.as_tensor(np.array(actions)))
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:105: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:198: in evaluate_actions
+    _, values, log_prob, entropy = self._act(obs, actions.long().view(-1, 3))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=64, out_features=64, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=64, out_features=1, bias=True)
+  )
+)
+obs = {'observation': tensor([[ 0.1257, -0.1321,  0.6404,  ..., -0.9216,  0.8047,  0.8527],
+        [ 0.1257, -0.1321,  0.64...],
+         [ 1, -1],
+         ...,
+         [-1, -1],
+         [-1, -1],
+         [-1, -1]]], dtype=torch.int32), ...}
+given = tensor([[ 0,  9,  0],
+        [ 1,  3,  0],
+        [ 3,  0,  0],
+        [ 4,  3,  0],
+        [ 5,  0,  0],
+        ... 9,  0],
+        [ 3,  0,  0],
+        [ 5,  0,  0],
+        [ 0,  9,  0],
+        [ 3,  0,  0],
+        [ 5,  0,  0]])
+deterministic = False
+
+    def _act(self, obs: dict, given=None, deterministic=False):
+        """(actions, values, log-probabilities, entropies); ``given``: the actions to evaluate."""
+        e = self._encode(obs)
+        kind, log_prob, entropy = self._pick(self.type_head(e["state"]), e["type_mask"],
+                                             None if given is None else given[:, 0], deterministic)
+        actions = torch.zeros(len(kind), 3, dtype=torch.long, device=kind.device)
+        actions[:, 0] = kind
+        for k in range(END):
+            at = (kind == k).nonzero().squeeze(-1)
+            if len(at):
+>               a, b, log_k, entropy_k = self._parameters(k, {x: v[at] for x, v in e.items()},
+                                                          None if given is None else given[at, 1:], deterministic)
+E               TypeError: 'dict' object is not callable
+
+RL/fhe_rl/policy_agent.py:185: TypeError
+_______________________ test_ppo_updates_saves_and_loads _______________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15551fb21100>
+tmp_path = PosixPath('/tmpdata/pytest-of-rs10728/pytest-0/test_ppo_updates_saves_and_loa0')
+
+    def test_ppo_updates_saves_and_loads(env, tmp_path):
+        from stable_baselines3 import PPO
+        from stable_baselines3.common.vec_env import DummyVecEnv
+        from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
+        venv = PIDLagrangianWrapper(DummyVecEnv([make_env, make_env]))
+        try:
+            model = PPO(AgentPolicy, venv, n_steps=32, batch_size=16, n_epochs=2, device="cpu", policy_kwargs=dict(width=32))
+            before = {k: v.clone() for k, v in model.policy.state_dict().items()}
+>           model.learn(64)
+
+tests/test_policy_agent.py:128: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/stable_baselines3/ppo/ppo.py:311: in learn
+    return super().learn(
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/stable_baselines3/common/on_policy_algorithm.py:324: in learn
+    continue_training = self.collect_rollouts(self.env, callback, self.rollout_buffer, n_rollout_steps=self.n_steps)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/stable_baselines3/common/on_policy_algorithm.py:202: in collect_rollouts
+    actions, values, log_probs = self.policy(obs_tensor)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:1736: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:1747: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RL/fhe_rl/policy_agent.py:194: in forward
+    actions, values, log_prob, _ = self._act(obs, None, deterministic)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = AgentPolicy(
+  (expression): Sequential(
+    (0): LayerNorm((256,), eps=1e-05, elementwise_affine=True)
+    (1): Linea...atures=32, out_features=32, bias=True)
+    (1): ReLU()
+    (2): Linear(in_features=32, out_features=1, bias=True)
+  )
+)
+obs = {'globals': tensor([[ 0.5948, -0.0444, -0.3379,  1.0000,  1.0000,  0.7332,  1.7541,  1.0000,
+          1.0000,  1.0000...],
+         [ 2,  5],
+         ...,
+         [-1, -1],
+         [-1, -1],
+         [-1, -1]]], dtype=torch.int32), ...}
+given = None, deterministic = False
+
+    def _act(self, obs: dict, given=None, deterministic=False):
+        """(actions, values, log-probabilities, entropies); ``given``: the actions to evaluate."""
+        e = self._encode(obs)
+        kind, log_prob, entropy = self._pick(self.type_head(e["state"]), e["type_mask"],
+                                             None if given is None else given[:, 0], deterministic)
+        actions = torch.zeros(len(kind), 3, dtype=torch.long, device=kind.device)
+        actions[:, 0] = kind
+        for k in range(END):
+            at = (kind == k).nonzero().squeeze(-1)
+            if len(at):
+>               a, b, log_k, entropy_k = self._parameters(k, {x: v[at] for x, v in e.items()},
+                                                          None if given is None else given[at, 1:], deterministic)
+E               TypeError: 'dict' object is not callable
+
+RL/fhe_rl/policy_agent.py:185: TypeError
+=============================== warnings summary ===============================
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_fontconfig_pattern.py:64: PyparsingDeprecationWarning: 'oneOf' deprecated - use 'one_of'
+    prop = Group((name + Suppress("=") + comma_separated(value)) | oneOf(_CONSTANTS))
+
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_fontconfig_pattern.py:85: PyparsingDeprecationWarning: 'parseString' deprecated - use 'parse_string'
+    parse = parser.parseString(pattern)
+
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_fontconfig_pattern.py:89: PyparsingDeprecationWarning: 'resetCache' deprecated - use 'reset_cache'
+    parser.resetCache()
+
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_mathtext.py:45: PyparsingDeprecationWarning: 'enablePackrat' deprecated - use 'enable_packrat'
+    ParserElement.enablePackrat()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 failed, 1 passed, 14 warnings in 8.67s
+THE NETWORK'S TESTS FAILED: no training

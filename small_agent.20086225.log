@@ -1,0 +1,11 @@
+node cn055 | job 20086225 | commit a64580cd | Sun Dec 27 13:55:33 +04 2026
+conda environment fhe_rl | /home/rs10728/.conda/envs/fhe_rl/bin/python3 | Python 3.12.15
+Using DDP with world size: 1
+Assigned device: cpu
+imports ok
+[ 96%] Built target fheco
+[100%] Built target veclang_runner
+libstdc++ from /share/apps/NYUAD5/gcc/9.2.0/lib/gcc/x86_64-pc-linux-gnu/9.2.0/../../../../lib64
+the compiler starts
+=================== tests of the network
+EEEEEslurmstepd: error: *** JOB 20086225 ON cn055 CANCELLED AT 2026-12-27T13:55:48 ***

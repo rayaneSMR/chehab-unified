@@ -1,0 +1,359 @@
+node cn055 | job 20086223 | commit a64580cd | Sun Dec 27 13:55:14 +04 2026
+conda environment fhe_rl | /home/rs10728/.conda/envs/fhe_rl/bin/python3 | Python 3.12.15
+Using DDP with world size: 1
+Assigned device: cpu
+imports ok
+[ 96%] Built target fheco
+[100%] Built target veclang_runner
+libstdc++ from /share/apps/NYUAD5/gcc/9.2.0/lib/gcc/x86_64-pc-linux-gnu/9.2.0/../../../../lib64
+the compiler starts
+=================== tests of the network
+EEEEEF                                                                   [100%]
+==================================== ERRORS ====================================
+___ ERROR at setup of test_the_probabilities_of_the_legal_actions_sum_to_one ___
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15552a58ed50>
+
+    @pytest.fixture()
+    def policy(env):
+        torch.manual_seed(0)
+>       return AgentPolicy(env.observation_space, env.action_space, lambda _: 1e-3)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:98: in __init__
+    self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:498: in __init__
+    self.update(modules)
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:570: in update
+    self[key] = module
+    ^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:505: in __setitem__
+    self.add_module(key, module)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModuleDict(
+  (ops): Linear(in_features=17, out_features=64, bias=True)
+  (intervals): Linear(in_features=10, out_features=64, bias=True)
+)
+name = 'keys', module = Linear(in_features=3, out_features=64, bias=True)
+
+    def add_module(self, name: str, module: Optional["Module"]) -> None:
+        r"""Add a child module to the current module.
+    
+        The module can be accessed as an attribute using the given name.
+    
+        Args:
+            name (str): name of the child module. The child module can be
+                accessed from this module using the given name
+            module (Module): child module to be added to the module.
+        """
+        if not isinstance(module, Module) and module is not None:
+            raise TypeError(f"{torch.typename(module)} is not a Module subclass")
+        elif not isinstance(name, str):
+            raise TypeError(
+                f"module name should be a string. Got {torch.typename(name)}"
+            )
+        elif hasattr(self, name) and name not in self._modules:
+>           raise KeyError(f"attribute '{name}' already exists")
+E           KeyError: "attribute 'keys' already exists"
+
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:648: KeyError
+_______________ ERROR at setup of test_chosen_actions_are_legal ________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15552a58ed50>
+
+    @pytest.fixture()
+    def policy(env):
+        torch.manual_seed(0)
+>       return AgentPolicy(env.observation_space, env.action_space, lambda _: 1e-3)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:98: in __init__
+    self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:498: in __init__
+    self.update(modules)
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:570: in update
+    self[key] = module
+    ^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:505: in __setitem__
+    self.add_module(key, module)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModuleDict(
+  (ops): Linear(in_features=17, out_features=64, bias=True)
+  (intervals): Linear(in_features=10, out_features=64, bias=True)
+)
+name = 'keys', module = Linear(in_features=3, out_features=64, bias=True)
+
+    def add_module(self, name: str, module: Optional["Module"]) -> None:
+        r"""Add a child module to the current module.
+    
+        The module can be accessed as an attribute using the given name.
+    
+        Args:
+            name (str): name of the child module. The child module can be
+                accessed from this module using the given name
+            module (Module): child module to be added to the module.
+        """
+        if not isinstance(module, Module) and module is not None:
+            raise TypeError(f"{torch.typename(module)} is not a Module subclass")
+        elif not isinstance(name, str):
+            raise TypeError(
+                f"module name should be a string. Got {torch.typename(name)}"
+            )
+        elif hasattr(self, name) and name not in self._modules:
+>           raise KeyError(f"attribute '{name}' already exists")
+E           KeyError: "attribute 'keys' already exists"
+
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:648: KeyError
+___________ ERROR at setup of test_same_answer_alone_and_in_a_batch ____________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15552a58ed50>
+
+    @pytest.fixture()
+    def policy(env):
+        torch.manual_seed(0)
+>       return AgentPolicy(env.observation_space, env.action_space, lambda _: 1e-3)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:98: in __init__
+    self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:498: in __init__
+    self.update(modules)
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:570: in update
+    self[key] = module
+    ^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:505: in __setitem__
+    self.add_module(key, module)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModuleDict(
+  (ops): Linear(in_features=17, out_features=64, bias=True)
+  (intervals): Linear(in_features=10, out_features=64, bias=True)
+)
+name = 'keys', module = Linear(in_features=3, out_features=64, bias=True)
+
+    def add_module(self, name: str, module: Optional["Module"]) -> None:
+        r"""Add a child module to the current module.
+    
+        The module can be accessed as an attribute using the given name.
+    
+        Args:
+            name (str): name of the child module. The child module can be
+                accessed from this module using the given name
+            module (Module): child module to be added to the module.
+        """
+        if not isinstance(module, Module) and module is not None:
+            raise TypeError(f"{torch.typename(module)} is not a Module subclass")
+        elif not isinstance(name, str):
+            raise TypeError(
+                f"module name should be a string. Got {torch.typename(name)}"
+            )
+        elif hasattr(self, name) and name not in self._modules:
+>           raise KeyError(f"attribute '{name}' already exists")
+E           KeyError: "attribute 'keys' already exists"
+
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:648: KeyError
+__________________ ERROR at setup of test_every_weight_learns __________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15552a58ed50>
+
+    @pytest.fixture()
+    def policy(env):
+        torch.manual_seed(0)
+>       return AgentPolicy(env.observation_space, env.action_space, lambda _: 1e-3)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:98: in __init__
+    self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:498: in __init__
+    self.update(modules)
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:570: in update
+    self[key] = module
+    ^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:505: in __setitem__
+    self.add_module(key, module)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModuleDict(
+  (ops): Linear(in_features=17, out_features=64, bias=True)
+  (intervals): Linear(in_features=10, out_features=64, bias=True)
+)
+name = 'keys', module = Linear(in_features=3, out_features=64, bias=True)
+
+    def add_module(self, name: str, module: Optional["Module"]) -> None:
+        r"""Add a child module to the current module.
+    
+        The module can be accessed as an attribute using the given name.
+    
+        Args:
+            name (str): name of the child module. The child module can be
+                accessed from this module using the given name
+            module (Module): child module to be added to the module.
+        """
+        if not isinstance(module, Module) and module is not None:
+            raise TypeError(f"{torch.typename(module)} is not a Module subclass")
+        elif not isinstance(name, str):
+            raise TypeError(
+                f"module name should be a string. Got {torch.typename(name)}"
+            )
+        elif hasattr(self, name) and name not in self._modules:
+>           raise KeyError(f"attribute '{name}' already exists")
+E           KeyError: "attribute 'keys' already exists"
+
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:648: KeyError
+_____________ ERROR at setup of test_untrained_agent_rarely_stops ______________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15552a58ed50>
+
+    @pytest.fixture()
+    def policy(env):
+        torch.manual_seed(0)
+>       return AgentPolicy(env.observation_space, env.action_space, lambda _: 1e-3)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+RL/fhe_rl/policy_agent.py:98: in __init__
+    self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:498: in __init__
+    self.update(modules)
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:570: in update
+    self[key] = module
+    ^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:505: in __setitem__
+    self.add_module(key, module)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModuleDict(
+  (ops): Linear(in_features=17, out_features=64, bias=True)
+  (intervals): Linear(in_features=10, out_features=64, bias=True)
+)
+name = 'keys', module = Linear(in_features=3, out_features=64, bias=True)
+
+    def add_module(self, name: str, module: Optional["Module"]) -> None:
+        r"""Add a child module to the current module.
+    
+        The module can be accessed as an attribute using the given name.
+    
+        Args:
+            name (str): name of the child module. The child module can be
+                accessed from this module using the given name
+            module (Module): child module to be added to the module.
+        """
+        if not isinstance(module, Module) and module is not None:
+            raise TypeError(f"{torch.typename(module)} is not a Module subclass")
+        elif not isinstance(name, str):
+            raise TypeError(
+                f"module name should be a string. Got {torch.typename(name)}"
+            )
+        elif hasattr(self, name) and name not in self._modules:
+>           raise KeyError(f"attribute '{name}' already exists")
+E           KeyError: "attribute 'keys' already exists"
+
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:648: KeyError
+=================================== FAILURES ===================================
+_______________________ test_ppo_updates_saves_and_loads _______________________
+
+env = <fhe_rl.env_agent.fheEnvAgent object at 0x15552a58ed50>
+tmp_path = PosixPath('/tmpdata/pytest-of-rs10728/pytest-0/test_ppo_updates_saves_and_loa0')
+
+    def test_ppo_updates_saves_and_loads(env, tmp_path):
+        from stable_baselines3 import PPO
+        from stable_baselines3.common.vec_env import DummyVecEnv
+        from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
+        venv = PIDLagrangianWrapper(DummyVecEnv([make_env, make_env]))
+        try:
+>           model = PPO(AgentPolicy, venv, n_steps=32, batch_size=16, n_epochs=2, device="cpu", policy_kwargs=dict(width=32))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_policy_agent.py:126: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/stable_baselines3/ppo/ppo.py:171: in __init__
+    self._setup_model()
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/stable_baselines3/ppo/ppo.py:174: in _setup_model
+    super()._setup_model()
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/stable_baselines3/common/on_policy_algorithm.py:135: in _setup_model
+    self.policy = self.policy_class(  # type: ignore[assignment]
+RL/fhe_rl/policy_agent.py:98: in __init__
+    self.tables = nn.ModuleDict({k: nn.Linear(size[k][-1], d) for k in ("ops", "intervals", "keys")})
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:498: in __init__
+    self.update(modules)
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:570: in update
+    self[key] = module
+    ^^^^^^^^^
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/container.py:505: in __setitem__
+    self.add_module(key, module)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModuleDict(
+  (ops): Linear(in_features=17, out_features=32, bias=True)
+  (intervals): Linear(in_features=10, out_features=32, bias=True)
+)
+name = 'keys', module = Linear(in_features=3, out_features=32, bias=True)
+
+    def add_module(self, name: str, module: Optional["Module"]) -> None:
+        r"""Add a child module to the current module.
+    
+        The module can be accessed as an attribute using the given name.
+    
+        Args:
+            name (str): name of the child module. The child module can be
+                accessed from this module using the given name
+            module (Module): child module to be added to the module.
+        """
+        if not isinstance(module, Module) and module is not None:
+            raise TypeError(f"{torch.typename(module)} is not a Module subclass")
+        elif not isinstance(name, str):
+            raise TypeError(
+                f"module name should be a string. Got {torch.typename(name)}"
+            )
+        elif hasattr(self, name) and name not in self._modules:
+>           raise KeyError(f"attribute '{name}' already exists")
+E           KeyError: "attribute 'keys' already exists"
+
+/home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/torch/nn/modules/module.py:648: KeyError
+=============================== warnings summary ===============================
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_fontconfig_pattern.py:64: PyparsingDeprecationWarning: 'oneOf' deprecated - use 'one_of'
+    prop = Group((name + Suppress("=") + comma_separated(value)) | oneOf(_CONSTANTS))
+
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_fontconfig_pattern.py:85: PyparsingDeprecationWarning: 'parseString' deprecated - use 'parse_string'
+    parse = parser.parseString(pattern)
+
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_fontconfig_pattern.py:89: PyparsingDeprecationWarning: 'resetCache' deprecated - use 'reset_cache'
+    parser.resetCache()
+
+tests/test_policy_agent.py::test_ppo_updates_saves_and_loads
+  /home/rs10728/.conda/envs/fhe_rl/lib/python3.12/site-packages/matplotlib/_mathtext.py:45: PyparsingDeprecationWarning: 'enablePackrat' deprecated - use 'enable_packrat'
+    ParserElement.enablePackrat()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 failed, 14 warnings, 5 errors in 6.54s
+THE NETWORK'S TESTS FAILED: no training
