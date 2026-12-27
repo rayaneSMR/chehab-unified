@@ -11,13 +11,16 @@
 # the plan's memory and transfers, the rewards. No GPU, no training.
 #
 #   sbatch scripts/test_env_agent.sbatch
+#   ENV_NAME=another_conda_env sbatch scripts/test_env_agent.sbatch
 
 set -eo pipefail
 
 if [ -f "/share/apps/NYUAD5/miniconda/3-4.11.0/bin/activate" ]; then
     source /share/apps/NYUAD5/miniconda/3-4.11.0/bin/activate
 fi
-conda activate /scratch/${USER}/conda/envs/chehabEnv 2>/dev/null || conda activate chehabEnv 2>/dev/null || true
+ENV_NAME=${ENV_NAME:-fhe-rl}
+conda activate "$ENV_NAME" 2>/dev/null || conda activate "/scratch/${USER}/conda/envs/$ENV_NAME" 2>/dev/null \
+  || { echo "the conda environment $ENV_NAME was not found. The existing ones:"; conda env list; exit 1; }
 
 PROJ_ROOT="/scratch/${USER}/chehab-unified"
 [ -d "$PROJ_ROOT" ] || PROJ_ROOT="${SLURM_SUBMIT_DIR:-$PWD}"
@@ -26,7 +29,22 @@ export OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
 unset FHE_RL_PLANNER FHE_RL_AGENT_REWARD
 echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | $(date)"
 
-python3 -c "import pytest" 2>/dev/null || { echo "pytest is missing. Run: pip install --user pytest, then submit again."; exit 1; }
+echo "conda environment $ENV_NAME | $(command -v python3) | $(python3 --version 2>&1)"
+# Everything the tests import, with the names of all the missing packages at once.
+python3 - <<'PY' || exit 1
+import importlib, sys
+missing = []
+for name in ("pytest", "numpy", "scipy", "yaml", "torch", "gymnasium"):
+    try:
+        importlib.import_module(name)
+    except ImportError as e:
+        missing.append(f"{name} ({e})")
+if missing:
+    sys.exit("missing in this environment: " + ", ".join(missing))
+sys.path[:0] = ["RL", "RL/pytrs"]
+import fhe_rl.env_agent                      # shows any other missing package
+print("imports ok")
+PY
 if [ ! -f build/CMakeCache.txt ]; then
     echo "build/ is not configured: run cmake -S . -B build first."; exit 1
 fi
