@@ -1,0 +1,76 @@
+"""What the single agent (env_agent.py) must beat. No learning here, and only for comparison.
+
+    keep_rule(plan, limit)      the simple rule: from the starting plan, keep in memory the interval that saves
+                                the most, as long as it fits; the order does not change, nothing is rewritten
+    rewrite_then_keep(...)      rewrite first, plan after: a search over the rewrites, where each program met is
+                                planned by the simple rule. With as many rewrites as the agent has steps
+"""
+from __future__ import annotations
+
+from collections import Counter
+
+import numpy as np
+
+from .agent_plan import EPS, Plan
+from .env_agent import DECOMPOSE_KEY, REWRITE
+
+
+def keep_rule(plan: Plan, limit: float) -> Plan:
+    """``limit`` in bytes. The faster of two ways to choose the next interval to keep: the most time saved, or
+    the most time saved per byte and operation. The same plan if it does not fit."""
+    if not plan.fits(limit):
+        return plan
+    n, found = len(plan.order), [plan]
+    for per_room in (False, True):
+        memory, out = plan.memory.copy(), list(plan.out)
+        copies = Counter(x.data for x, o in zip(plan.intervals, out) if o and x.data[0] == "res")
+        while True:
+            best = None
+            for i, x in enumerate(plan.intervals):
+                parts = x.covered(n)
+                if not out[i] or any(memory[p].max(initial=0) + x.bytes > limit * (1 + EPS) for p in parts):
+                    continue
+                saved = x.bytes * (2 if copies.get(x.data) == 1 else 1)     # its copy out is not needed any more
+                if per_room:
+                    saved /= x.bytes * sum(max(0, p.stop - p.start) for p in parts)
+                if best is None or saved > best[0]:
+                    best = saved, i
+            if best is None:
+                break
+            x = plan.intervals[best[1]]
+            out[best[1]] = False
+            copies[x.data] -= 1
+            for p in x.covered(n):
+                memory[p] += x.bytes
+        found.append(Plan(plan.program, plan.order, {x.name: o for x, o in zip(plan.intervals, out)}, plan.default_out, plan.layout))
+    return min(found, key=lambda p: p.time_ms)
+
+
+def rewrite_then_keep(env, expr: str, budget_mb: float, steps: int, rng, climb: bool = False) -> tuple:
+    """(expression, plan) of the fastest program found under the limit. ``climb``: go on from a new program only
+    if it is not slower than the current one; else a random walk, which did better on the first 8 programs. Uses the environment only for its rules."""
+    plan_of = lambda e: keep_rule(Plan.start(env._compile(e), env.limit), env.limit)
+    env.reset(options=dict(expression=expr, budget=budget_mb))
+    here = best = (expr, plan_of(expr))
+    for _ in range(steps):
+        env._set_state(*here)
+        rewrites, keys = env.rewrite_mask(), np.argwhere(env.key_mask())
+        rules = np.flatnonzero(rewrites.any(1))
+        if not len(rules) + len(keys):
+            break
+        if len(keys) and (not len(rules) or rng.random() < 0.2):
+            action = (DECOMPOSE_KEY, *keys[rng.integers(len(keys))])
+        else:                           # a rule, then one of its matches: rare rules are tried as often as the others
+            rule = rng.choice(rules)
+            action = (REWRITE, rule, rng.choice(np.flatnonzero(rewrites[rule])))
+        try:
+            new = env._apply(*map(int, action))[0]
+            new = (new, plan_of(new))
+        except Exception:               # the program does not compile, or the rule failed: a lost step, as for the agent
+            continue
+        fits, time = new[1].fits(env.limit), new[1].time_ms
+        if fits and time < best[1].time_ms:
+            best = new
+        if not climb or (fits and time <= here[1].time_ms * (1 + 1e-9)):
+            here = new
+    return best

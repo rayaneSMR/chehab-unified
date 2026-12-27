@@ -1,8 +1,6 @@
 """The network of the single agent (RL/fhe_rl/policy_agent.py), on states of the real environment.
 Run: python -m pytest tests/test_policy_agent.py. Needs the compiler, as test_env_agent.py."""
 import csv
-import gzip
-import json
 
 import numpy as np
 import pytest
@@ -124,7 +122,7 @@ def test_untrained_agent_rarely_stops(env, policy):
 def test_ppo_updates_saves_and_loads(env, tmp_path):
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv
-    from fhe_rl.agent_log import EpisodeCallback, EpisodeLog
+    from fhe_rl.agent_log import EpisodeCallback, EpisodeLog, read_steps
     from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
     venv = PIDLagrangianWrapper(DummyVecEnv([lambda: make_env(record_states=True)] * 2))
     try:
@@ -134,7 +132,7 @@ def test_ppo_updates_saves_and_loads(env, tmp_path):
         model.learn(256, callback=EpisodeCallback(log))
         log.close()
         rows = list(csv.DictReader(open(tmp_path / "test_episodes.csv", newline="")))
-        steps = [json.loads(x) for x in gzip.open(tmp_path / "test_steps.jsonl.gz", "rt")]
+        steps = list(read_steps(tmp_path / "test_steps.jsonl.xz"))
         assert len(rows) == len(steps) == log.episodes >= 4
         for row, episode in zip(rows, steps):
             taken = episode["steps"]

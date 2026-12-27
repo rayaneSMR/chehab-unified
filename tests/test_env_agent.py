@@ -169,8 +169,10 @@ def test_rewards(env, reward):
             start, total, best = env.initial_ops, 0.0, env.score()
             first = best
             for _ in range(12):
-                old = env.plan.time_ms
-                _, r, _, _, _ = env.step(env.random_action(rng, end=0))
+                old, action = env.plan.time_ms, env.random_action(rng, end=0)
+                if action[0] == END:            # nothing else is legal
+                    break
+                _, r, _, _, _ = env.step(action)
                 best = max(best, env.score())
                 total += r
                 if reward == "lagrangian" and r != -1:
@@ -196,20 +198,84 @@ def test_starting_plan_and_budget(env):
             else:
                 assert info["budget"] == pytest.approx(ratio * env.initial_constraint)
             assert info["constraint_value"] == pytest.approx(env.plan.peak / MB)
-    for expr in PROGRAMS:               # budget_share: a plan fits, but not everything
-        for share in (0, 0.5, 0.95):
+    for expr in PROGRAMS:               # budget_share: a plan always fits, and everything only with the largest ones
+        for share in (0, 0.5, 1):
             env.reset(options=dict(expression=expr, budget_share=share))
             assert env.plan.fits(env.limit) and env.best is not None
-            assert all(env.plan.out) and env.plan.peak_all_in() >= env.limit * (1 - 1e-9)
+            assert all(env.plan.out) == (env.plan.peak_all_in() > env.limit * (1 + 1e-9)) or not env.plan.out
+            assert share < 1 or env.limit == pytest.approx(2 * env.plan.peak)
     env.useful_budgets, drawn = True, []
     try:
         for i in range(60):
             env.reset(seed=i)
             assert env.plan.fits(env.limit)
             drawn.append(env.budget_ratio is None)
-            assert drawn[-1] or env.plan.peak_all_in() >= env.limit * (1 - 1e-9)
+            assert drawn[-1] or env.limit <= 2 * env.plan.peak_all_in() * (1 + 1e-9)
     finally:
         env.useful_budgets = False
     assert 0 < sum(drawn) < 40          # a quarter without a limit
     with pytest.raises(EstimateError):
         env.reset(options=dict(expression="(Vec (+ a"))
+
+
+def test_baselines_without_learning(env):
+    """They respect the limit, never do worse than the starting plan, and keep the result of the program."""
+    from fhe_rl.agent_baselines import keep_rule, rewrite_then_keep
+    from fhe_rl.agent_plan import Plan
+    rng = np.random.default_rng(0)
+    for expr in PROGRAMS[:4]:
+        program = env._compile(expr)
+        for share in (0, 0.5):
+            mb = env.useful_budget(program, share)
+            start = Plan.start(program, mb * MB)
+            rule = keep_rule(start, mb * MB)
+            assert rule.fits(mb * MB) and rule.order == start.order and rule.time_ms <= start.time_ms
+            for i, out in enumerate(rule.out):          # nothing more can be kept
+                assert not out or not rule.decide(i, False).fits(mb * MB)
+            best, plan = rewrite_then_keep(env, expr, mb, 8, rng)
+            assert plan.fits(mb * MB) and plan.time_ms <= rule.time_ms
+            assert_same_result(expr, best)
+
+
+def test_keep_only_what_fits_and_no_return(env):
+    rng, kept, blocked = np.random.default_rng(5), 0, 0
+    for expr in PROGRAMS:
+        for share in (0.05, 0.3):
+            env.reset(options=dict(expression=expr, budget_share=share))
+            seen = {(env.expression, env.plan.order, env.plan.out)}
+            for _ in range(25):
+                for i, out in enumerate(env.plan.out):      # the mask is what the plans say
+                    other = env.plan.decide(i, not out)
+                    room = not out or (other.memory <= np.maximum(env.plan.memory, env.limit * (1 + 1e-9))).all()
+                    new = (env.expression, env.plan.order, other.out) not in seen
+                    assert env.is_legal((KEEP if out else OFFLOAD, i, 0)) == (room and new)
+                    blocked += not room
+                action, fitted = env.random_action(rng, end=0), env.plan.fits(env.limit)
+                if action[0] == END:
+                    break
+                env.step(action)
+                if action[0] == KEEP:
+                    kept += 1
+                    assert env.plan.fits(env.limit) or not fitted
+                if action[0] in (OFFLOAD, KEEP):
+                    assert (env.expression, env.plan.order, env.plan.out) not in seen
+                seen.add((env.expression, env.plan.order, env.plan.out))
+    assert kept > 20 and blocked > 20
+
+
+def test_fast_search_of_the_rules(env):
+    """The same matches as env_unified, for all the rules, the idle ones included."""
+    from fhe_rl.env_unified import fheEnvUnified
+    rules, rng = create_rules(str(ROOT / "RL/rules.txt"), str(ROOT / "RL/rotations_rules.txt")), np.random.default_rng(6)
+    found = 0
+    for expr in PROGRAMS:
+        env.reset(options=dict(expression=expr, budget_ratio=None))
+        for _ in range(4):
+            tree = parse_sexpr(env.expression)
+            for name, rule in rules.items():
+                if name != "END":
+                    fast, slow = env._find_matches(rule, tree), fheEnvUnified._find_matches(env, rule, tree)
+                    assert [list(p) for p, _ in fast][:16] == [list(p) for p, _ in slow][:16], name
+                    found += len(fast)
+            env.step(env.random_action(rng, end=0))
+    assert found > 100

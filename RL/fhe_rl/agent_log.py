@@ -1,13 +1,14 @@
 """Every episode, step and state of the single agent (env_agent.py), written while it runs.
 
     <name>_episodes.csv     one line per episode: program, budget, reward, times, memory, number of each action
-    <name>_steps.jsonl.gz   one line per episode, with everything:
+    <name>_steps.jsonl.xz   one line per episode, with everything:
         start     the state before the first action
         steps     for each step: the action in words and as (type, first, second), its probability, the value the
                   agent gave to the state, the reward of the environment, the penalty of the multiplier, the
                   reward received, and the state after the action
     A state: expression, operations in their order (with the positions of their operands), memory during each,
     intervals of the plan [data, start, end, in the next run, MB, in or out], time, transfers, peak, fits or not.
+    The expression is "=" when it is that of the state before; read_steps puts it back.
 
 Read them with scripts/show_agent_episodes.py. The environments need record_states=True for the states."""
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import csv
 import gzip
 import json
+import lzma
 import math
 from pathlib import Path
 
@@ -26,27 +28,47 @@ COLUMNS = ("episode", "timesteps", "env", "program", "budget_ratio", "budget_mb"
            "final_ms", "best_ms", "final_mb", "final_fits", "multiplier", *ACTIONS, "undone")
 
 
+def read_steps(path):
+    """The episodes of a file of steps, one by one, with every expression."""
+    with (gzip if str(path).endswith(".gz") else lzma).open(path, "rt", encoding="utf8") as lines:     # .gz: the first logs
+        for line in lines:
+            episode = json.loads(line)
+            last = episode["start"] and episode["start"]["expression"]
+            for step in episode["steps"]:
+                if step["state"]:
+                    if step["state"]["expression"] == "=":
+                        step["state"]["expression"] = last
+                    last = step["state"]["expression"]
+            yield episode
+
+
 class EpisodeLog:
     def __init__(self, folder, name: str, programs: list):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         self.programs = {expr: i for i, expr in enumerate(programs)}
         self._csv = open(folder / f"{name}_episodes.csv", "w", newline="")
-        self._path = folder / f"{name}_steps.jsonl.gz"
+        self._path = folder / f"{name}_steps.jsonl.xz"
         self._path.unlink(missing_ok=True)
         self._waiting = []
         self._rows = csv.writer(self._csv)
         self._rows.writerow(COLUMNS)
         self._csv.flush()
-        self._current, self.episodes = {}, 0
+        self._current, self._expression, self.episodes = {}, {}, 0
 
     def step(self, env: int, info: dict, reward: float, done: bool, timesteps: int = 0, probability=None, value=None,
              multiplier=None):
         start, steps = self._current.setdefault(env, (info.get("start_state"), []))
+        state = info.get("state")
+        if state:
+            before = self._expression.get(env, start and start["expression"]) if steps else start and start["expression"]
+            self._expression[env] = state["expression"]
+            if state["expression"] == before:
+                state = {**state, "expression": "="}
         steps.append(dict(action=info["action"], choice=info["choice"], undone=info["undone"], probability=probability, value=value,
                           env_reward=round(info["env_reward"], 5), penalty=round(info["env_reward"] - float(reward), 5),
                           reward=round(float(reward), 5), time_ms=round(info["c_exec"], 4), peak_mb=round(info["constraint_value"], 3),
-                          fits=bool(info["is_compliant"]), state=info.get("state")))
+                          fits=bool(info["is_compliant"]), state=state))
         if not done:
             return
         kinds, last = [ACTIONS[s["choice"][0]] for s in steps], steps[-1]
@@ -69,7 +91,7 @@ class EpisodeLog:
         """What is written so far can be read, also while the training runs."""
         self._csv.flush()
         if self._waiting:
-            with gzip.open(self._path, "at", encoding="utf8") as f:
+            with lzma.open(self._path, "at", preset=1, encoding="utf8") as f:
                 f.write("\n".join(self._waiting) + "\n")
             self._waiting = []
 

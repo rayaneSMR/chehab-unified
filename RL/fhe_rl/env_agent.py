@@ -29,12 +29,21 @@ An action that is illegal, or whose program does not compile, changes nothing an
 
 Budgets are those of the current agent: relative to the memory of the compiler's program, without a plan. With
 ``useful_budgets``, they are drawn where they matter: from the smallest memory of the first program (everything
-out) to the memory it takes with everything in. A plan then always fits at the start, and never everything.
+out), so that a plan always fits at the start, to twice the memory it takes with everything in, because the
+fastest programs need more memory than the first one, for their rotation keys.
+
+Three restrictions, from the study of the first trainings (Claude outputs/Agent_training_analysis.md), each with
+an option to remove it:
+    keep_fits    KEEP only if the data fits. No plan is lost: from a plan that fits to another one, offload first,
+                 then keep; offloading never adds memory. The other actions can still go over the budget.
+    no_return    OFFLOAD and KEEP never go back to a plan already seen in the episode for the same program.
+    hide_idle    the rules of IDLE_RULES, which never changed a compiled program (a -> a + 0...), are not offered.
 Tests: tests/test_agent_plan.py, tests/test_env_agent.py. The current agent (env_unified.py) is unchanged.
 """
 from __future__ import annotations
 
 import os
+from collections import deque
 
 import gymnasium as gym
 import numpy as np
@@ -43,7 +52,7 @@ from gymnasium import spaces
 from pytrs import Const, Op, expr_to_str, parse_sexpr
 from pytrs.cost import keys_cost
 
-from .agent_plan import KINDS, CompiledProgram, Plan, UnsupportedProgram
+from .agent_plan import EPS, KINDS, CompiledProgram, Plan, UnsupportedProgram
 from .compiled_memory import MB, CompiledMemoryEstimator
 from .env_unified import _APPLY_RULE_TIMEOUT_S, EstimateError, _apply_rule_with_timeout, fheEnvUnified
 
@@ -51,6 +60,12 @@ ACTIONS = ("REWRITE", "DECOMPOSE_KEY", "OFFLOAD", "KEEP", "REORDER", "END")
 REWRITE, DECOMPOSE_KEY, OFFLOAD, KEEP, REORDER, END = range(6)
 REWARDS = ("lagrangian", "best_so_far")
 DATA = ("key", "in", "pt", "res")
+
+# 24,408 of the 26,926 rewrites of a first training, none of which changed the program the compiler makes. To check
+# again with other programs: such a rule could prepare another one.
+IDLE_RULES = frozenset("""add--a-0+-a add-0 add-0-0+0 add-0-2 add-a*b-0+a*b add-a-a+0 add-a-b-0+a-b comm-factor-1 comm-factor-2
+    comm-factor-3 comm-factor-4 mul-0 mul-0-0*0 mul-0-2 mul-1 mul-1-2 mul-a+b-1-a+b mul-a-a*1 mul-a-b-1-a-b neg-0-0+0
+    sub--a-0--a sub-0 sub-0-0-0 sub-0-2 sub-a*b-0-a*b sub-a+b-0-a+b sub-a-a-0""".split())
 
 # Columns of the observation's tables. Sizes and memory are relative to the budget (without a limit: to
 # the peak of the starting plan). Positions of operations are those of the current order.
@@ -123,7 +138,7 @@ class AgentEstimator(CompiledMemoryEstimator):
 class fheEnvAgent(fheEnvUnified):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
                  max_intervals=512, max_keys=32, memory_backend=None, record_states=False,
-                 useful_budgets=False, **kwargs):
+                 useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, max_embedded=4_000, **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
@@ -132,7 +147,8 @@ class fheEnvAgent(fheEnvUnified):
         if kwargs.setdefault("constraint_metric", "mem") != "mem":
             raise ValueError("this environment plans the memory: constraint_metric must be 'mem'")
         kwargs.setdefault("pref_list", [[1.0, 0.0]])        # time only: the keys count through the memory
-        super().__init__({k: r for k, r in rules_list.items() if k != "END"}, expressions, *args,
+        self.keep_fits, self.no_return, self.max_embedded = keep_fits, no_return, max_embedded
+        super().__init__({k: r for k, r in rules_list.items() if k != "END" and not (hide_idle and k in IDLE_RULES)}, expressions, *args,
                          memory_backend=memory_backend, **kwargs)
         self.estimator.close()
         self.estimator = self.noise_estimator = AgentEstimator(
@@ -179,7 +195,7 @@ class fheEnvAgent(fheEnvUnified):
 
     def reset(self, seed=None, options=None):
         """options: expression, budget (MB, None for no limit) or budget_ratio, as in env_unified, or
-        budget_share: 0 for the smallest memory of the program, 1 for that of the plan with everything in."""
+        budget_share: 0 for the smallest memory of the program, 1 for twice that of the plan with everything in."""
         gym.Env.reset(self, seed=seed)
         options = options if isinstance(options, dict) else {}
         self.current_index = getattr(self, "current_index", 0)
@@ -211,7 +227,7 @@ class fheEnvAgent(fheEnvUnified):
         self.steps, self.episode_count = 0, self.episode_count + 1
         self.current_w, self.current_mode_name = self.pref_list[0], "TIME"
         self._last_r_vec = np.zeros(2, dtype=np.float32)
-        self.initial_expression = expr
+        self.initial_expression, self.seen = expr, {}
         self._set_state(expr, Plan.start(program, self.limit))
         self.start_plan = self.plan
         self.initial_ops = self.initial_cost = self.plan.time_ms
@@ -226,10 +242,13 @@ class fheEnvAgent(fheEnvUnified):
     def useful_budget(program: CompiledProgram, share: float) -> float:
         """MB. On a logarithmic scale, as the other budgets."""
         least, most = (Plan(program, program.first_order, {}, out).peak / MB for out in (True, False))
-        return least * (most / least) ** share
+        return least * (2 * most / least) ** share
 
     def _set_state(self, expr: str, plan: Plan):
         self.expression, self.plan = expr, plan
+        self._out = sum(1 << i for i, out in enumerate(plan.out) if out)        # what is out, as one number
+        self.seen.setdefault((expr, plan.order), set()).add(self._out)
+        self._intervals_mask = None
         self.curr_constraint = plan.peak / MB
         self.curr_ops = self.current_cost = plan.time_ms            # C_exec: ms, transfers included
         self.curr_keys = keys_cost(self._tree())
@@ -249,6 +268,36 @@ class fheEnvAgent(fheEnvUnified):
         return -(self.plan.peak - self.limit) / self.limit
 
     # ------------------------------------------------------------------------------------------- actions
+
+    def _find_matches(self, rule, tree):
+        """The matches of env_unified, in the same order. For the ordinary rules, the program is walked once for
+        all of them, and only the nodes with the operator of the rule are compared with it."""
+        pattern = rule.lhs.expr if rule.rule_type not in self._NON_REGULAR_RULE_TYPES else None
+        if not isinstance(pattern, Op):
+            return super()._find_matches(rule, tree)
+        if getattr(self, "_nodes", (None,))[0] is not tree:
+            by_op, queue = {}, deque([((), tree)])
+            while queue:
+                path, node = queue.popleft()
+                if isinstance(node, Op):
+                    by_op.setdefault(node.op, []).append((path, node))
+                    # as env_unified: never into the step of a rotation, nor into the rotated copy of x op (x << k)
+                    if node.op == "<<" or (node.op in ("VecAdd", "VecMul", "VecMinus") and any(r.lhs.match(node) is not None for r in rule.rotation_rules)):
+                        queue.append((path + (0,), node.args[0]))
+                    else:
+                        queue.extend((path + (i,), child) for i, child in enumerate(node.args))
+            self._nodes = tree, by_op
+        found = []
+        for path, node in self._nodes[1].get(pattern.op, ()):
+            if rule.lhs.match(node) is not None:
+                found.append((list(path), node))
+                if len(found) >= self.max_positions:
+                    break
+        return found
+
+    def _embed_expression(self, expr: str) -> np.ndarray:
+        """Zeros for a very long expression: the embedding takes seconds, and the tables describe the program."""
+        return super()._embed_expression(expr) if len(expr) <= self.max_embedded else np.zeros(self.embedding_dim, np.float32)
 
     def rewrite_mask(self) -> np.ndarray:
         """[rule, match]: 1 if the rule has this match in the expression."""
@@ -280,9 +329,14 @@ class fheEnvAgent(fheEnvUnified):
 
     def interval_mask(self) -> np.ndarray:
         """[OFFLOAD or KEEP, interval]."""
-        mask, out = np.zeros((2, self.max_intervals), np.int8), np.array(self.plan.out, bool)
-        mask[0, :len(out)], mask[1, :len(out)] = ~out, out
-        return mask
+        if self._intervals_mask is None:
+            mask, plan, room = np.zeros((2, self.max_intervals), np.int8), self.plan, self.limit * (1 + EPS)
+            seen = self.seen[self.expression, plan.order] if self.no_return else ()
+            for i, (x, out) in enumerate(zip(plan.intervals, plan.out)):
+                fits = not (out and self.keep_fits) or all(plan.memory[p].max(initial=0.0) + x.bytes <= room for p in x.covered(len(plan.order)))
+                mask[int(out), i] = fits and self._out ^ (1 << i) not in seen
+            self._intervals_mask = mask
+        return self._intervals_mask.copy()
 
     def places(self) -> np.ndarray:
         """[operation]: its first and last legal positions; (-1, -1) if it cannot move."""
@@ -310,7 +364,7 @@ class fheEnvAgent(fheEnvUnified):
             first, last = self.plan.places(a)
             return first <= b <= last
         if kind in (OFFLOAD, KEEP):
-            return 0 <= a < len(self.plan.out) and self.plan.out[a] == (kind == KEEP)
+            return 0 <= a < len(self.plan.out) and bool(self.interval_mask()[kind - OFFLOAD, a])
         mask = {REWRITE: self.rewrite_mask, DECOMPOSE_KEY: self.key_mask}.get(kind)
         mask = mask() if mask else np.zeros((0, 0))
         return 0 <= a < mask.shape[0] and 0 <= b < mask.shape[1] and bool(mask[a, b])

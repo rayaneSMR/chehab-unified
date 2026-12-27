@@ -11,9 +11,30 @@ import argparse
 import csv
 import gzip
 import json
+import lzma
 from pathlib import Path
 
 ACTIONS = ("REWRITE", "DECOMPOSE_KEY", "OFFLOAD", "KEEP", "REORDER", "END")
+
+
+def read_steps(path):
+    """The episodes of a file of steps, one by one, with every expression (as RL/fhe_rl/agent_log.py, without its imports)."""
+    with (gzip if path.suffix == ".gz" else lzma).open(path, "rt", encoding="utf8") as lines:
+        for line in lines:
+            episode = json.loads(line)
+            last = episode["start"] and episode["start"]["expression"]
+            for step in episode["steps"]:
+                if step["state"]:
+                    if step["state"]["expression"] == "=":
+                        step["state"]["expression"] = last
+                    last = step["state"]["expression"]
+            yield episode
+
+
+def steps_file(folder, name):
+    """<name>_steps.jsonl.xz, or .gz for the first logs."""
+    new = folder / f"{name}_steps.jsonl.xz"
+    return new if new.exists() else folder / f"{name}_steps.jsonl.gz"
 
 
 def mean(x):
@@ -32,14 +53,10 @@ def show_state(s):
 
 
 def show_episode(file, number, states):
-    line = None
-    if file.exists():
-        with gzip.open(file, "rt", encoding="utf8") as f:
-            line = next((x for x in f if x.startswith(f'{{"episode":{number},')), None)
-    if line is None:
+    e = next((x for x in read_steps(file) if x["episode"] == number), None) if file.exists() else None
+    if e is None:
         print(f"episode {number} is not there (yet)")
         return
-    e = json.loads(line)
     print(f"episode {number} | program {e['program']} | {'no memory limit' if e['budget_mb'] is None else 'limit %.2f MB' % e['budget_mb']} | "
           f"starting plan {e['start_ms']:.4f} ms | multiplier {e['multiplier']}")
     if states and e["start"]:
@@ -71,7 +88,7 @@ def main():
         name = f.name[:-len("_episodes.csv")]
         print(f"\n== {name}")
         if a.episode is not None:
-            show_episode(f.with_name(f"{name}_steps.jsonl.gz"), a.episode, a.states)
+            show_episode(steps_file(a.folder, name), a.episode, a.states)
             continue
         rows = [r for r in csv.DictReader(open(f, newline="")) if r["undone"]]      # not a line being written
         rows = [r for r in rows if a.program is None or r["program"] == str(a.program)]
