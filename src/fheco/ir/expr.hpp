@@ -124,7 +124,9 @@ private:
 
   ConstTermsValues const_terms_info_{};
 
-  std::unordered_map<PackedVal, Term *, HashPackedVal> values_to_const_terms_{};
+  // Keyed by the packed (integer) value; constants with the same packed value but different float values
+  // (CKKS weights that round alike) are distinct, so the float values are compared on lookup.
+  std::unordered_multimap<PackedVal, Term *, HashPackedVal> values_to_const_terms_{};
 
   OutputTermsInfo outputs_info_{};
 

@@ -134,8 +134,11 @@ Term *Expr::insert_const(ConstInfo const_info, bool &inserted)
 {
   if (Compiler::cse_enabled())
   {
-    auto it = values_to_const_terms_.find(const_info.val_);
-    if (it != values_to_const_terms_.end())
+    auto range = values_to_const_terms_.equal_range(const_info.val_);
+    auto it = find_if(range.first, range.second, [&](const auto &entry) {
+      return const_terms_info_.at(entry.second).float_val_ == const_info.float_val_;
+    });
+    if (it != range.second)
     {
 #ifdef FHECO_LOGGING
       util::ExprPrinter expr_printer{Compiler::active_func()};
@@ -374,7 +377,15 @@ void Expr::delete_terms_cascade(const Term::PtrSet &terms)
           if (auto it = const_terms_info_.find(term); it != const_terms_info_.end())
           {
             if (Compiler::cse_enabled())
-              values_to_const_terms_.erase(it->second.val_);
+            {
+              auto range = values_to_const_terms_.equal_range(it->second.val_);
+              for (auto entry = range.first; entry != range.second; ++entry)
+                if (entry->second == term)
+                {
+                  values_to_const_terms_.erase(entry);
+                  break;
+                }
+            }
             const_terms_info_.erase(it);
           }
           else
