@@ -248,8 +248,8 @@ class fheEnvAgent(fheEnvUnified):
         return found.copy()
 
     def key_steps(self) -> list:
-        """The rotation steps of the expression, the rows of DECOMPOSE_KEY."""
-        return sorted(rotations(self._tree()))[:self.max_keys]
+        """The rotation steps of the expression (positive), the rows of DECOMPOSE_KEY."""
+        return sorted(s for s in rotations(self._tree()) if s > 0)[:self.max_keys]
 
     def key_mask(self) -> np.ndarray:
         """[r, a]: 1 if r, a and r - a have a key. a <= r - a: the other order is the same."""
