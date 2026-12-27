@@ -1,5 +1,9 @@
 """The network of the single agent (RL/fhe_rl/policy_agent.py), on states of the real environment.
 Run: python -m pytest tests/test_policy_agent.py. Needs the compiler, as test_env_agent.py."""
+import csv
+import gzip
+import json
+
 import numpy as np
 import pytest
 
@@ -120,12 +124,38 @@ def test_untrained_agent_rarely_stops(env, policy):
 def test_ppo_updates_saves_and_loads(env, tmp_path):
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv
+    from fhe_rl.agent_log import EpisodeCallback, EpisodeLog
     from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
-    venv = PIDLagrangianWrapper(DummyVecEnv([make_env, make_env]))
+    venv = PIDLagrangianWrapper(DummyVecEnv([lambda: make_env(record_states=True)] * 2))
     try:
         model = PPO(AgentPolicy, venv, n_steps=32, batch_size=16, n_epochs=2, device="cpu", policy_kwargs=dict(width=32))
         before = {k: v.clone() for k, v in model.policy.state_dict().items()}
-        model.learn(64)
+        log = EpisodeLog(tmp_path, "test", PROGRAMS)
+        model.learn(256, callback=EpisodeCallback(log))
+        log.close()
+        rows = list(csv.DictReader(open(tmp_path / "test_episodes.csv", newline="")))
+        steps = [json.loads(x) for x in gzip.open(tmp_path / "test_steps.jsonl.gz", "rt")]
+        assert len(rows) == len(steps) == log.episodes >= 4
+        for row, episode in zip(rows, steps):
+            taken = episode["steps"]
+            assert int(row["steps"]) == len(taken) == sum(int(row[a]) for a in ACTIONS) <= 30
+            assert float(row["reward"]) == pytest.approx(sum(s["reward"] for s in taken), abs=1e-3)
+            assert float(row["final_ms"]) == taken[-1]["time_ms"] and row["program"].isdigit()
+            fitting = [s["time_ms"] for s in taken if s["fits"]]
+            previous = episode["start"]
+            assert previous["expression"] == PROGRAMS[int(row["program"])] and previous["time_ms"] == pytest.approx(episode["start_ms"], abs=1e-3)
+            for s in taken:         # the states follow each other: a plan action keeps the expression, an undone one keeps all
+                after = s["state"]
+                assert after["time_ms"] == s["time_ms"] and after["peak_mb"] == s["peak_mb"] and 0 < s["probability"] <= 1
+                assert len(after["operations"]) == len(after["memory_mb"])
+                if s["choice"][0] not in (REWRITE, DECOMPOSE_KEY):
+                    assert after["expression"] == previous["expression"]
+                if s["undone"] or s["choice"][0] == END:
+                    assert after == previous
+                assert s["reward"] == pytest.approx(s["env_reward"] - s["penalty"], abs=1e-4)
+                previous = after
+            if fitting:             # the starting plan can also be the best
+                assert float(row["best_ms"]) <= min(fitting) + 1e-3
         assert any(not torch.equal(v, before[k]) for k, v in model.policy.state_dict().items())
         assert all(torch.isfinite(v).all() for v in model.policy.state_dict().values())
         model.save(tmp_path / "agent.zip")

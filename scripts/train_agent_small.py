@@ -47,13 +47,13 @@ def make_env(rank, reward, backend, max_steps, seed, exprs):
         embedder, _ = load_embeddings_from_config(embedder_type="gnn")
         shift = rank % len(exprs)           # the environments do not all start with the same program
         env = fheEnvAgent(rules, exprs[shift:] + exprs[:shift], embeddings_model=embedder, memory_backend=backend, reward=reward,
-                          max_steps=max_steps, verbose=False, budget_ratios=(0.4, 1.1), unconstrained_share=0.1)
+                          max_steps=max_steps, verbose=False, record_states=True, budget_ratios=(0.4, 1.1), unconstrained_share=0.1)
         env.reset(seed=seed + rank)
         return Monitor(env)
     return init
 
 
-def evaluate(env, act, ratios, episodes) -> dict:
+def evaluate(env, act, ratios, episodes, log) -> dict:
     """(program, ratio) -> per episode, time of the delivered program / of the starting plan; None: nothing fits."""
     found = {}
     for p, expr in enumerate(env.expressions):
@@ -63,8 +63,10 @@ def evaluate(env, act, ratios, episodes) -> dict:
                 obs, _ = env.reset(options=dict(expression=expr, budget_ratio=ratio))
                 finished = False
                 while not finished:
-                    obs, _, finished, _, info = env.step(act(obs))
+                    obs, reward, finished, _, info = env.step(act(obs))
+                    log.step(0, info, reward, finished)
                 times.append(info["best"] and info["best"]["time_ms"] / info["start_time_ms"])
+    log.close()
     return found
 
 
@@ -85,7 +87,9 @@ def main():
     use_unified()
     import torch
     from stable_baselines3 import PPO
+    from stable_baselines3.common.logger import configure
     from stable_baselines3.common.vec_env import SubprocVecEnv
+    from fhe_rl.agent_log import EpisodeCallback, EpisodeLog
     from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
     from fhe_rl.policy_agent import AgentPolicy
     exprs, ratios, name = programs(a.programs), (0.6, 0.9), f"{a.reward}_seed{a.seed}"
@@ -101,18 +105,22 @@ def main():
                 gamma=1.0 if a.reward == "best_so_far" else 0.99, gae_lambda=0.98, ent_coef=0.01, seed=a.seed, device="cpu", verbose=1)
     print(f"{name}: {sum(p.numel() for p in model.policy.parameters()):,} weights, {len(exprs)} programs", flush=True)
     network = lambda deterministic: lambda obs: model.policy.predict(obs, deterministic=deterministic)[0]
+    model.set_logger(configure(str(a.out / f"{name}_ppo"), ["stdout", "csv"]))       # losses, entropy... of each update
+    saved = lambda method: EpisodeLog(a.out, f"{name}_eval_{method}", exprs)
     results, start = {}, time.time()
-    results["random actions"] = evaluate(test, lambda obs: test.random_action(rng, end=0), ratios, a.episodes)
-    results["network, not trained"] = evaluate(test, network(False), ratios, a.episodes)
+    results["random actions"] = evaluate(test, lambda obs: test.random_action(rng, end=0), ratios, a.episodes, saved("random"))
+    results["network, not trained"] = evaluate(test, network(False), ratios, a.episodes, saved("untrained"))
     print(f"evaluated before training in {time.time() - start:.0f} s", flush=True)
     start = time.time()
     torch.set_num_threads(max(1, int(os.environ.get("SLURM_CPUS_PER_TASK") or os.cpu_count()) - 1))
-    model.learn(a.steps)
-    print(f"trained {model.num_timesteps:,} steps in {time.time() - start:.0f} s", flush=True)
+    log = EpisodeLog(a.out, name, exprs)    # every episode and step: scripts/show_agent_episodes.py
+    model.learn(a.steps, callback=EpisodeCallback(log))
+    log.close()
+    print(f"trained {model.num_timesteps:,} steps, {log.episodes:,} episodes in {time.time() - start:.0f} s", flush=True)
     model.save(a.out / f"{name}.zip")
     venv.close()
-    results["network, trained"] = evaluate(test, network(False), ratios, a.episodes)
-    results["network, trained, best choice"] = evaluate(test, network(True), ratios, 1)
+    results["network, trained"] = evaluate(test, network(False), ratios, a.episodes, saved("trained"))
+    results["network, trained, best choice"] = evaluate(test, network(True), ratios, 1, saved("trained_best_choice"))
     test.close()
 
     with open(a.out / f"{name}.csv", "w", newline="") as f:

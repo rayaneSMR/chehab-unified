@@ -120,7 +120,7 @@ class AgentEstimator(CompiledMemoryEstimator):
 
 class fheEnvAgent(fheEnvUnified):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
-                 max_intervals=512, max_keys=32, memory_backend=None, **kwargs):
+                 max_intervals=512, max_keys=32, memory_backend=None, record_states=False, **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
@@ -135,6 +135,7 @@ class fheEnvAgent(fheEnvUnified):
         self.estimator = self.noise_estimator = AgentEstimator(
             backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated)
         self.max_steps, self.max_ops, self.max_intervals, self.max_keys = max_steps, max_ops, max_intervals, max_keys
+        self.record_states = record_states      # the whole state in the infos, for agent_log.py
         self.rule_names = list(self.rules)
         first = max(len(self.rule_names), max_ops, max_intervals, max_keys)
         second = max(self.max_positions, max_ops, max_keys)
@@ -313,6 +314,40 @@ class fheEnvAgent(fheEnvUnified):
         a, b = rng.choice(np.argwhere(m["rewrite_mask" if kind == REWRITE else "key_mask"]))
         return kind, int(a), int(b)
 
+    def _data(self, data: tuple) -> str:
+        what = {"key": "key", "in": "input", "pt": "plaintext", "res": "result of operation"}[data[0]]
+        return f"{what} {self.plan.position[data[1]] if data[0] == 'res' else data[1]}"
+
+    def state(self) -> dict:
+        """The whole state, in words and numbers. Operations are in the order of the plan, numbered from 0."""
+        plan, operations = self.plan, []
+        for k, i in enumerate(plan.order):
+            step = next((d[1] for d in plan.layout.at[k] if d[0] == "key"), "") if plan.program.kind[i] == "rotate" else ""
+            operations.append([f"{plan.program.kind[i]} {step}".strip(), [plan.position[d] for d in plan.program.deps[i]]])
+        return dict(expression=self.expression, time_ms=round(plan.time_ms, 4), compute_ms=round(plan.program.compute_ms, 4),
+                    moved_mb=round(plan.moved / MB, 3), peak_mb=round(plan.peak / MB, 3), fits=bool(plan.fits(self.limit)),
+                    operations=operations, memory_mb=[round(float(m) / MB, 2) for m in plan.memory],
+                    intervals=[[self._data(x.data), x.start, x.end, x.wraps, round(x.bytes / MB, 2), "out" if out else "in"]
+                               for x, out in zip(plan.intervals, plan.out)])
+
+    def describe(self, action) -> str:
+        """An action in words, in the current state (positions of operations are those of the current order)."""
+        kind, a, b = (int(x) for x in action)
+        if not self.is_legal((kind, a, b)):
+            return f"{ACTIONS[kind]} {a} {b} (illegal)"
+        if kind == REWRITE:
+            return f"REWRITE {self.rule_names[a]}, match {b + 1}"
+        if kind == DECOMPOSE_KEY:
+            steps = self.key_steps()
+            return f"DECOMPOSE_KEY rotation {steps[a]} = {steps[b]} + {steps[a] - steps[b]}"
+        if kind in (OFFLOAD, KEEP):
+            x = self.plan.intervals[a]
+            return (f"{ACTIONS[kind]} {self._data(x.data)} ({x.bytes / MB:.1f} MB) between operations {x.start} and {x.end}"
+                    f"{' of the next run' if x.wraps else ''}")
+        if kind == REORDER:
+            return f"REORDER {self.plan.program.kind[self.plan.order[a]]} from {a} to {b}"
+        return ACTIONS[kind]
+
     def _apply(self, kind: int, a: int, b: int) -> tuple:
         """(expression, plan) after a legal action. Raises if the new program cannot be compiled."""
         if kind in (OFFLOAD, KEEP):
@@ -333,7 +368,8 @@ class fheEnvAgent(fheEnvUnified):
     def step(self, action):
         kind, a, b = (int(x) for x in action)
         self.steps += 1
-        invalid = not self.is_legal((kind, a, b))
+        before = self.state() if self.record_states and self.steps == 1 else None
+        invalid, action = not self.is_legal((kind, a, b)), self.describe((kind, a, b))
         old_time, old_best = self.curr_ops, self.best_score
         if not invalid and kind != END:
             try:
@@ -354,7 +390,11 @@ class fheEnvAgent(fheEnvUnified):
         else:
             self._last_r_vec = np.array([(old_time - self.curr_ops) / old_time, 0.0], np.float32)
             reward = float(self._last_r_vec[0])
-        return self._get_obs(), float(reward), terminated, False, self._step_info(reward, terminated, False)
+        info = self._step_info(reward, terminated, False)
+        info.update(action=action, choice=(kind, a, b), undone=invalid, program=self.initial_expression, env_reward=float(reward))
+        if self.record_states:
+            info.update(state=self.state(), **({"start_state": before} if before else {}))
+        return self._get_obs(), float(reward), terminated, False, info
 
     def calculate_final_reward(self) -> float:
         self._last_r_vec = np.array([(self.initial_ops - self.curr_ops) / self.initial_ops, 0.0], np.float32)
