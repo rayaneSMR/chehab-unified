@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <stdexcept>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -177,12 +178,84 @@ struct Value
   optional<Ciphertext> ct;
 };
 
+// What ChebyshevEvaluator spends on p with a given baby-step bound, without building anything: the levels
+// (each multiplication one), the ciphertext products and the plaintext products.
+struct SplitCost
+{
+  int depth = 0, ctct = 0, ctpt = 0;
+  bool operator<(const SplitCost &o) const { return tie(depth, ctct, ctpt) < tie(o.depth, o.ctct, o.ctpt); }
+};
+
+SplitCost split_cost(const vector<double> &coefficients, int baby)
+{
+  SplitCost cost;
+  map<int, int> T{{1, 0}};
+  function<int(int)> t = [&](int k) {
+    auto it = T.find(k);
+    if (it != T.end()) return it->second;
+    const int d = max(t((k + 1) / 2), t(k / 2)) + 1;
+    ++cost.ctct;
+    return T[k] = d;
+  };
+  // the depth of p's value, -1 for a constant
+  function<int(vector<double>)> ev = [&](vector<double> p) {
+    while (!p.empty() && p.back() == 0.0) p.pop_back();
+    const int degree = static_cast<int>(p.size()) - 1;
+    if (degree <= 0) return -1;
+    if (degree < baby)
+    {
+      int d = -1;
+      for (int i = 1; i <= degree; ++i)
+        if (p[i] != 0.0)
+        {
+          d = max(d, t(i) + 1);
+          ++cost.ctpt;
+        }
+      return d;
+    }
+    int n = 1;
+    while (2 * n <= degree) n *= 2;
+    vector<double> q(degree - n + 1, 0.0), r(p.begin(), p.begin() + n);
+    q[0] = p[n];
+    for (int i = n + 1; i <= degree; ++i)
+    {
+      q[i - n] += 2 * p[i];
+      r[2 * n - i] -= p[i];
+    }
+    const int dq = ev(q), dr = ev(r);
+    int prod;
+    if (dq < 0)
+    {
+      ++cost.ctpt;
+      prod = t(n) + 1;
+    }
+    else
+    {
+      ++cost.ctct;
+      prod = max(dq, t(n)) + 1;
+    }
+    return max(prod, dr);
+  };
+  cost.depth = ev(coefficients);
+  return cost;
+}
+
 class ChebyshevEvaluator
 {
 public:
-  ChebyshevEvaluator(const Tensor &x, int degree) : x_(x)
+  // The baby-step bound: among the powers of two up to the degree, the one that evaluates the polynomial in
+  // the fewest levels, then the fewest ciphertext products, then the fewest plaintext products.
+  ChebyshevEvaluator(const Tensor &x, const vector<double> &coefficients) : x_(x)
   {
-    baby_ = 1 << static_cast<int>(ceil(log2(static_cast<double>(degree + 1)) / 2.0));
+    const int degree = static_cast<int>(coefficients.size()) - 1;
+    baby_ = 2;
+    SplitCost best = split_cost(coefficients, 2);
+    for (int b = 4; b <= max(2, degree); b *= 2)
+      if (const SplitCost c = split_cost(coefficients, b); c < best)
+      {
+        best = c;
+        baby_ = b;
+      }
     T_.emplace(1, x.ciphertext());
   }
 
@@ -268,7 +341,7 @@ Tensor chebyshev(const Tensor &input, const vector<double> &coefficients)
 {
   if (coefficients.empty()) throw invalid_argument("chebyshev: no coefficients");
   LayerScope layer(ir::Func::LayerKind::activation);
-  ChebyshevEvaluator evaluator(input, static_cast<int>(coefficients.size()) - 1);
+  ChebyshevEvaluator evaluator(input, coefficients);
   const Value v = evaluator.eval(coefficients);
   if (v.constant) throw invalid_argument("chebyshev: constant polynomial");
   return Tensor(*v.ct, input.shape(), input.layout());

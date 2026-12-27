@@ -21,8 +21,10 @@ Tensor scale(const Tensor &input, double factor);
 
 // sum_i coefficients[i] T_i(input), T_i the Chebyshev polynomials, for values in [-1, 1]. Evaluated by
 // splitting on the largest power of two n <= degree, p = q T_n + r (2 T_n T_m = T_{n+m} + T_{|n-m|}),
-// down to polynomials below the baby-step bound 2^ceil(log2(degree + 1) / 2) (Paterson and Stockmeyer
-// 1973), which are linear combinations of precomputed T_i: about log2(degree) levels.
+// down to polynomials below a baby-step bound (Paterson and Stockmeyer 1973), which are linear
+// combinations of precomputed T_i. The bound is the power of two giving the fewest levels, then the
+// fewest ciphertext products, then the fewest plaintext products; splitting down to degree 1 always
+// reaches ceil(log2(degree + 1)) levels.
 Tensor chebyshev(const Tensor &input, const std::vector<double> &coefficients);
 
 // Orion's ReLU (orion/nn/activation.py): x * step(x / scale_bound), step the composite of the Chebyshev
