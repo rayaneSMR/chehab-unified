@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -293,6 +295,118 @@ void build_alexnet(int slots)
   matmul(fc2, PlaintextMatrix::from_dense(dense_weights(10, 4096), slots)).set_output("classification");
 }
 
+
+// A network exported by real_nets/orion_export.py (--network <file>): one line per tensor,
+//   <name> input C H W | conv <src> Co Ci k stride pad (then a line of weights, a line of biases)
+//   | relu <src> P | add <a> <b> | avgpool <src> | linear <src> out in (then weights, biases),
+// "sign" lines for the coefficients of Orion's ReLU, and "output <name>".
+string network_path;
+
+vector<double> read_numbers(istream &in)
+{
+  string line;
+  if (!getline(in, line)) throw runtime_error("network file: missing a line of numbers");
+  istringstream ss(line);
+  vector<double> values;
+  for (double v; ss >> v;) values.push_back(v);
+  return values;
+}
+
+void build_from_file(int slots)
+{
+  ifstream in(network_path);
+  if (!in) throw runtime_error("cannot open --network " + network_path);
+  vector<vector<double>> sign;
+  map<string, Tensor> tensors;
+  string line;
+  while (getline(in, line))
+  {
+    if (line.empty() || line[0] == '#') continue;
+    istringstream ss(line);
+    string name, op;
+    ss >> name;
+    if (name == "sign")
+    {
+      vector<double> c;
+      for (double v; ss >> v;) c.push_back(v);
+      sign.push_back(c);
+      continue;
+    }
+    if (name == "image" || name == "expected") continue;
+    if (name == "output")
+    {
+      string src;
+      ss >> src;
+      tensors.at(src).set_output("classification");
+      continue;
+    }
+    ss >> op;
+    if (op == "input")
+    {
+      size_t c, h, w;
+      ss >> c >> h >> w;
+      tensors.emplace(name, Tensor("image", TensorShape{c, h, w}));
+    }
+    else if (op == "conv")
+    {
+      string src;
+      int co, ci, k, stride, pad;
+      ss >> src >> co >> ci >> k >> stride >> pad;
+      const Tensor &x = tensors.at(src);
+      const vector<double> w = read_numbers(in), b = read_numbers(in);
+      if (w.size() != static_cast<size_t>(co * ci * k * k) || b.size() != static_cast<size_t>(co))
+        throw runtime_error("network file: weights of " + name + " have the wrong size");
+      vector<vector<vector<vector<double>>>> kernel(
+        co, vector<vector<vector<double>>>(ci, vector<vector<double>>(k, vector<double>(k))));
+      size_t i = 0;
+      for (auto &o : kernel)
+        for (auto &c : o)
+          for (auto &r : c)
+            for (auto &v : r) v = w[i++];
+      PlaintextMatrix::Conv2dParams params{static_cast<int>(x.shape().height), static_cast<int>(x.shape().width),
+                                           k, stride, pad, ci, co};
+      tensors.emplace(name, add_bias(matmul(x, PlaintextMatrix::from_conv2d(kernel, params, slots)), b));
+    }
+    else if (op == "relu")
+    {
+      string src;
+      int bound;
+      ss >> src >> bound;
+      tensors.emplace(name, orion_relu(tensors.at(src), bound, sign));
+    }
+    else if (op == "add")
+    {
+      string a, b;
+      ss >> a >> b;
+      tensors.emplace(name, tensors.at(a) + tensors.at(b));
+    }
+    else if (op == "avgpool")
+    {
+      string src;
+      ss >> src;
+      const Tensor &x = tensors.at(src);
+      const int h = static_cast<int>(x.shape().height), w = static_cast<int>(x.shape().width);
+      PlaintextMatrix::PoolParams params{h, w, h, w, static_cast<int>(x.shape().channels)};
+      tensors.emplace(name, matmul(x, PlaintextMatrix::from_pool(params, slots)));
+    }
+    else if (op == "linear")
+    {
+      string src;
+      int out, inputs;
+      ss >> src >> out >> inputs;
+      const vector<double> w = read_numbers(in), b = read_numbers(in);
+      if (w.size() != static_cast<size_t>(out * inputs) || b.size() != static_cast<size_t>(out))
+        throw runtime_error("network file: weights of " + name + " have the wrong size");
+      vector<vector<double>> weights(out, vector<double>(inputs));
+      for (int o = 0; o < out; ++o)
+        for (int c = 0; c < inputs; ++c) weights[o][c] = w[o * inputs + c];
+      tensors.emplace(name, add_bias(matmul(tensors.at(src), PlaintextMatrix::from_dense(weights, slots)), b));
+    }
+    else
+      throw runtime_error("network file: unknown operation " + op);
+  }
+}
+
 void build(const string &benchmark, int slots)
 {
   if (benchmark == "conv2d") build_conv2d(slots);
@@ -317,10 +431,11 @@ void build(const string &benchmark, int slots)
     build_resnet50(slots, ResNetActivation::relu);
   else if (benchmark == "resnet50_silu")
     build_resnet50(slots, ResNetActivation::silu);
+  else if (benchmark == "resnet20_orion") build_from_file(slots);
   else if (benchmark == "alexnet") build_alexnet(slots);
   else throw invalid_argument("--benchmark must be conv2d, full_dnn, cryptonets, lola, mlp, lenet, "
                               "resnet20_relu, resnet20_silu, resnet20_cifar_relu, resnet20_cifar_silu, resnet34_relu, resnet34_silu, "
-                              "resnet50_relu, resnet50_silu, or alexnet");
+                              "resnet50_relu, resnet50_silu, resnet20_orion (with --network), or alexnet");
 }
 
 int get_default_slots(const string &benchmark)
@@ -446,6 +561,8 @@ int main(int argc, char **argv)
   {
     const string argument = argv[index];
     if (argument == "--benchmark" && ++index < argc) benchmark = argv[index];
+    else if (argument == "--network" && ++index < argc) network_path = argv[index];
+    else if (argument == "--export-values") fheco::code_gen::ProgramExport::set_values(true);
     else if (argument == "--backend" && ++index < argc)
     {
       const string value = argv[index];

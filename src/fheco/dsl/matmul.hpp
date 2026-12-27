@@ -8,4 +8,25 @@ namespace fheco
 {
 Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix);
 Tensor poly_activate(const Tensor &input, const std::vector<double> &coefficients);
+
+// The constants below are placed only on the slots the tensor's values occupy (Tensor::slot_index),
+// zero elsewhere, so that slots the tensor leaves empty stay zero.
+
+// input + bias: one bias per channel (added to every value of it), or one per value in (channel, row,
+// column) order.
+Tensor add_bias(const Tensor &input, const std::vector<double> &bias);
+
+// input * factor, by a plaintext multiplication and a rescale (one level).
+Tensor scale(const Tensor &input, double factor);
+
+// sum_i coefficients[i] T_i(input), T_i the Chebyshev polynomials, for values in [-1, 1]. Evaluated by
+// splitting on the largest power of two n <= degree, p = q T_n + r (2 T_n T_m = T_{n+m} + T_{|n-m|}),
+// down to polynomials below the baby-step bound 2^ceil(log2(degree + 1) / 2) (Paterson and Stockmeyer
+// 1973), which are linear combinations of precomputed T_i: about log2(degree) levels.
+Tensor chebyshev(const Tensor &input, const std::vector<double> &coefficients);
+
+// Orion's ReLU (orion/nn/activation.py): x * step(x / scale_bound), step the composite of the Chebyshev
+// series `sign` on [-1, 1] (the last one approximating 0 below 0 and 1 above). scale_bound is a positive
+// integer at least the largest |x|; the final multiplication by it is an addition chain (no level).
+Tensor orion_relu(const Tensor &input, int scale_bound, const std::vector<std::vector<double>> &sign);
 } // namespace fheco

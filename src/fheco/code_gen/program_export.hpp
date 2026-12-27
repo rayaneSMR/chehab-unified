@@ -26,6 +26,10 @@ class ProgramExport
 public:
   static void set_path(std::string path) { path_ = std::move(path); }
 
+  // Also write the constants' non-zero values, as float32 in the order of their "support" runs, to
+  // <path>.values; each constant then gives "values_at", its first float's index in that file.
+  static void set_values(bool on) { values_ = on; }
+
   static bool enabled() { return !path_.empty(); }
 
   // Called by the generator's allocator: the result of term_id is written into the buffer of object_id.
@@ -41,6 +45,7 @@ public:
 
 private:
   static std::string path_;
+  static bool values_;
   static std::unordered_map<std::size_t, std::size_t> objects_;
   static std::unordered_set<std::size_t> hoisted_;
 };

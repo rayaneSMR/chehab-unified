@@ -12,6 +12,7 @@ using namespace std;
 namespace fheco::code_gen
 {
 string ProgramExport::path_{};
+bool ProgramExport::values_{false};
 unordered_map<size_t, size_t> ProgramExport::objects_{};
 unordered_set<size_t> ProgramExport::hoisted_{};
 
@@ -80,6 +81,14 @@ void ProgramExport::write(
     return;
 
   ofstream os(path_);
+  ofstream values_os;
+  if (values_)
+  {
+    values_os.open(path_ + ".values", ios::binary);
+    if (!values_os)
+      throw runtime_error("cannot write constant values to " + path_ + ".values");
+  }
+  size_t values_at = 0;
   if (!os)
     throw runtime_error("cannot write program export to " + path_);
 
@@ -148,7 +157,15 @@ void ProgramExport::write(
       if (info.is_scalar_)
       {
         if (count && nonzero(0))
+        {
           os << "[0," << slots << "]";
+          if (values_)
+          {
+            const float v = static_cast<float>(info.float_val_.empty() ? info.val_[0] : info.float_val_[0]);
+            for (size_t k = 0; k < slots; ++k)
+              values_os.write(reinterpret_cast<const char *>(&v), sizeof v);
+          }
+        }
       }
       else
         for (size_t i = 0; i < count;)
@@ -162,10 +179,21 @@ void ProgramExport::write(
           while (j < count && nonzero(j))
             ++j;
           os << (first_run ? "" : ",") << "[" << i << "," << j << "]";
+          if (values_)
+            for (size_t k = i; k < j; ++k)
+            {
+              const float v = static_cast<float>(info.float_val_.empty() ? info.val_[k] : info.float_val_[k]);
+              values_os.write(reinterpret_cast<const char *>(&v), sizeof v);
+            }
           first_run = false;
           i = j;
         }
       os << "]";
+      if (values_)
+      {
+        os << ", \"values_at\": " << values_at;
+        values_at = static_cast<size_t>(values_os.tellp()) / sizeof(float);
+      }
     }
 
     auto input_it = flow.inputs_info().find(term);

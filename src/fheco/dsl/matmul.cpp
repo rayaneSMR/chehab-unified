@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -137,6 +139,160 @@ Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
   {
     if (coefficients[degree] != 0.0) result = result + scalar(coefficients[degree]);
     if (degree > 0) result = result * x;
+  }
+  return Tensor(result, input.shape(), input.layout());
+}
+
+namespace
+{
+// A plaintext holding value(channel) on the slots of `like`'s values and zero elsewhere. The packed
+// (integer) form mirrors matmul's: rounded, with the sign kept for values that round to zero.
+// value(k) for the k-th value of `like` in (channel, row, column) order.
+Plaintext on_slots(const Tensor &like, const function<double(size_t)> &value)
+{
+  const size_t slots = Compiler::active_func()->slot_count();
+  vector<double> values(slots, 0.0);
+  const auto &s = like.shape();
+  size_t k = 0;
+  for (size_t c = 0; c < s.channels; ++c)
+    for (size_t h = 0; h < s.height; ++h)
+      for (size_t w = 0; w < s.width; ++w) values[like.slot_index(c, h, w)] = value(k++);
+  PackedVal packed(slots, 0);
+  for (size_t i = 0; i < slots; ++i)
+    packed[i] = values[i] != 0.0 && round(values[i]) == 0.0 ? (values[i] > 0.0 ? 1 : -1)
+                                                           : static_cast<integer>(round(values[i]));
+  return Plaintext(values, packed);
+}
+
+Plaintext constant_on(const Tensor &like, double value)
+{
+  return on_slots(like, [value](size_t) { return value; });
+}
+
+// A polynomial's value: a ciphertext, or a constant when the polynomial has degree 0.
+struct Value
+{
+  bool constant;
+  double c;
+  optional<Ciphertext> ct;
+};
+
+class ChebyshevEvaluator
+{
+public:
+  ChebyshevEvaluator(const Tensor &x, int degree) : x_(x)
+  {
+    baby_ = 1 << static_cast<int>(ceil(log2(static_cast<double>(degree + 1)) / 2.0));
+    T_.emplace(1, x.ciphertext());
+  }
+
+  Value eval(vector<double> p)
+  {
+    while (!p.empty() && p.back() == 0.0) p.pop_back();
+    const int degree = static_cast<int>(p.size()) - 1;
+    if (degree <= 0) return {true, degree == 0 ? p[0] : 0.0, nullopt};
+    if (degree < baby_) return leaf(p);
+    int n = 1;
+    while (2 * n <= degree) n *= 2;
+    // p = q T_n + r: for n <= i <= degree < 2n, T_i = 2 T_n T_{i-n} - T_{2n-i}, and T_n = T_n T_0.
+    vector<double> q(degree - n + 1, 0.0), r(p.begin(), p.begin() + n);
+    q[0] = p[n];
+    for (int i = n + 1; i <= degree; ++i)
+    {
+      q[i - n] += 2 * p[i];
+      r[2 * n - i] -= p[i];
+    }
+    const Value qv = eval(q), rv = eval(r);
+    const Ciphertext &tn = T(n);
+    Ciphertext prod = qv.constant ? rescale(tn * constant_on(x_, qv.c)) : *qv.ct * tn;
+    if (rv.constant) return {false, 0.0, rv.c != 0.0 ? prod + constant_on(x_, rv.c) : prod};
+    return {false, 0.0, prod + *rv.ct};
+  }
+
+private:
+  // T_k from T_{ceil(k/2)} and T_{floor(k/2)}: T_{2m} = 2 T_m^2 - 1, T_{2m+1} = 2 T_{m+1} T_m - T_1;
+  // the doubling is an addition.
+  const Ciphertext &T(int k)
+  {
+    auto it = T_.find(k);
+    if (it != T_.end()) return it->second;
+    const int a = (k + 1) / 2, b = k / 2;
+    const Ciphertext prod = T(a) * T(b);
+    const Ciphertext twice = prod + prod;
+    Ciphertext tk = a == b ? twice - constant_on(x_, 1.0) : twice - T(1);
+    return T_.emplace(k, tk).first->second;
+  }
+
+  Value leaf(const vector<double> &p)
+  {
+    Ciphertext sum;
+    bool first = true;
+    for (int i = 1; i < static_cast<int>(p.size()); ++i)
+    {
+      if (p[i] == 0.0) continue;
+      const Ciphertext term = rescale(T(i) * constant_on(x_, p[i]));
+      sum = first ? term : sum + term;
+      first = false;
+    }
+    if (first) return {true, p[0], nullopt};
+    if (p[0] != 0.0) sum = sum + constant_on(x_, p[0]);
+    return {false, 0.0, sum};
+  }
+
+  const Tensor &x_;
+  int baby_;
+  map<int, Ciphertext> T_;
+};
+} // namespace
+
+Tensor add_bias(const Tensor &input, const vector<double> &bias)
+{
+  const auto &s = input.shape();
+  const size_t per_channel = s.height * s.width;
+  if (bias.size() != s.channels && bias.size() != s.numel())
+    throw invalid_argument("add_bias: one bias per channel or per value");
+  LayerScope layer(ir::Func::LayerKind::add);
+  const bool by_channel = bias.size() == s.channels;
+  return Tensor(input.ciphertext() +
+                  on_slots(input, [&](size_t k) { return by_channel ? bias[k / per_channel] : bias[k]; }),
+                input.shape(), input.layout());
+}
+
+Tensor scale(const Tensor &input, double factor)
+{
+  LayerScope layer(ir::Func::LayerKind::activation);
+  return Tensor(rescale(input.ciphertext() * constant_on(input, factor)), input.shape(), input.layout());
+}
+
+Tensor chebyshev(const Tensor &input, const vector<double> &coefficients)
+{
+  if (coefficients.empty()) throw invalid_argument("chebyshev: no coefficients");
+  LayerScope layer(ir::Func::LayerKind::activation);
+  ChebyshevEvaluator evaluator(input, static_cast<int>(coefficients.size()) - 1);
+  const Value v = evaluator.eval(coefficients);
+  if (v.constant) throw invalid_argument("chebyshev: constant polynomial");
+  return Tensor(*v.ct, input.shape(), input.layout());
+}
+
+Tensor orion_relu(const Tensor &input, int scale_bound, const vector<vector<double>> &sign)
+{
+  if (scale_bound < 1) throw invalid_argument("orion_relu: scale_bound must be a positive integer");
+  const Tensor x = scale_bound == 1 ? input : scale(input, 1.0 / scale_bound);
+  Tensor s = x;
+  for (const auto &coefficients : sign) s = chebyshev(s, coefficients);
+  LayerScope layer(ir::Func::LayerKind::activation);
+  const Ciphertext y = x.ciphertext() * s.ciphertext();
+  // y * scale_bound by doubling and adding (binary method), additions only.
+  Ciphertext result, power = y;
+  bool first = true;
+  for (int k = scale_bound; k > 0; k >>= 1)
+  {
+    if (k & 1)
+    {
+      result = first ? power : result + power;
+      first = false;
+    }
+    if (k > 1) power = power + power;
   }
   return Tensor(result, input.shape(), input.layout());
 }
