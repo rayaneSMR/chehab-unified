@@ -27,7 +27,9 @@ Reward ($FHE_RL_AGENT_REWARD or ``reward``):
                  plan fits, minus the relative excess of memory if not. No multiplier.
 An action that is illegal, or whose program does not compile, changes nothing and costs 1.
 
-Budgets are those of the current agent: relative to the memory of the compiler's program, without a plan.
+Budgets are those of the current agent: relative to the memory of the compiler's program, without a plan. With
+``useful_budgets``, they are drawn where they matter: from the smallest memory of the first program (everything
+out) to the memory it takes with everything in. A plan then always fits at the start, and never everything.
 Tests: tests/test_agent_plan.py, tests/test_env_agent.py. The current agent (env_unified.py) is unchanged.
 """
 from __future__ import annotations
@@ -120,7 +122,8 @@ class AgentEstimator(CompiledMemoryEstimator):
 
 class fheEnvAgent(fheEnvUnified):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
-                 max_intervals=512, max_keys=32, memory_backend=None, record_states=False, **kwargs):
+                 max_intervals=512, max_keys=32, memory_backend=None, record_states=False,
+                 useful_budgets=False, **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
@@ -135,6 +138,7 @@ class fheEnvAgent(fheEnvUnified):
         self.estimator = self.noise_estimator = AgentEstimator(
             backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated)
         self.max_steps, self.max_ops, self.max_intervals, self.max_keys = max_steps, max_ops, max_intervals, max_keys
+        self.useful_budgets = useful_budgets
         self.record_states = record_states      # the whole state in the infos, for agent_log.py
         self.rule_names = list(self.rules)
         first = max(len(self.rule_names), max_ops, max_intervals, max_keys)
@@ -174,7 +178,8 @@ class fheEnvAgent(fheEnvUnified):
             raise EstimateError(f"{type(e).__name__}: {e}"[:300]) from e
 
     def reset(self, seed=None, options=None):
-        """options: expression, budget (MB, None for no limit) or budget_ratio, as in env_unified."""
+        """options: expression, budget (MB, None for no limit) or budget_ratio, as in env_unified, or
+        budget_share: 0 for the smallest memory of the program, 1 for that of the plan with everything in."""
         gym.Env.reset(self, seed=seed)
         options = options if isinstance(options, dict) else {}
         self.current_index = getattr(self, "current_index", 0)
@@ -195,7 +200,13 @@ class fheEnvAgent(fheEnvUnified):
         else:
             raise EstimateError(f"none of the {len(self.expressions)} expressions can be planned")
         self.initial_constraint = self.estimator.estimate(expr)     # the reference of the relative budgets
-        self._set_relative_budget(options)
+        share = options.get("budget_share")
+        if self.useful_budgets and not options.keys() & {"budget", "budget_ratio", "budget_share"}:
+            if self.np_random.random() < self.unconstrained_share:
+                options = {"budget": None}
+            else:
+                share = self.np_random.random()
+        self._set_relative_budget(options if share is None else {"budget": self.useful_budget(program, share)})
         self.limit = self.budget * MB
         self.steps, self.episode_count = 0, self.episode_count + 1
         self.current_w, self.current_mode_name = self.pref_list[0], "TIME"
@@ -210,6 +221,12 @@ class fheEnvAgent(fheEnvUnified):
         self.best_score = self.score()
         self._remember()
         return self._get_obs(), self._step_info(0.0)
+
+    @staticmethod
+    def useful_budget(program: CompiledProgram, share: float) -> float:
+        """MB. On a logarithmic scale, as the other budgets."""
+        least, most = (Plan(program, program.first_order, {}, out).peak / MB for out in (True, False))
+        return least * (most / least) ** share
 
     def _set_state(self, expr: str, plan: Plan):
         self.expression, self.plan = expr, plan

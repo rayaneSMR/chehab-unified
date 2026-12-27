@@ -87,14 +87,15 @@ def main():
             continue
         size = max(1, -(-len(rows) // a.parts))
         print(f"{len(rows)} episodes. best/start: time of the fastest program that fits, over the starting plan's (below 1: faster).\n"
-              "Last columns: share of each action, in %.")
-        print(f"{'episodes':>15s} {'reward':>8s} {'steps':>6s} {'best/start':>10s} {'end fits':>8s} | " + " ".join(f"{x[:9]:>9s}" for x in ACTIONS) + f" {'undone':>9s}")
+              "reward: without the memory penalty. weight: of this penalty. no fit: no program that fits was met. Last columns: share of each action, in %.")
+        print(f"{'episodes':>15s} {'reward':>8s} {'penalty':>8s} {'weight':>6s} {'steps':>6s} {'best/start':>10s} {'end fits':>8s} {'no fit':>6s} | " + " ".join(f"{x[:9]:>9s}" for x in ACTIONS) + f" {'undone':>9s}")
         for i in range(0, len(rows), size):
             p = rows[i:i + size]
             total = sum(int(r["steps"]) for r in p)
             share = " ".join(f"{100 * sum(int(r[x]) for r in p) / total:9.1f}" for x in (*ACTIONS, "undone"))
-            print(f"{p[0]['episode'] + '-' + p[-1]['episode']:>15s} {mean(float(r['reward']) for r in p):8.1f} {total / len(p):6.1f} "
-                  f"{mean(float(r['best_ms']) / float(r['start_ms']) for r in p if r['best_ms']):10.3f} {100 * mean(int(r['final_fits']) for r in p):7.0f}% | {share}")
+            print(f"{p[0]['episode'] + '-' + p[-1]['episode']:>15s} {mean(float(r['env_reward']) for r in p):8.1f} "
+                  f"{mean(float(r['env_reward']) - float(r['reward']) for r in p):8.1f} {mean(float(r['multiplier'] or 0) for r in p):6.2f} {total / len(p):6.1f} "
+                  f"{mean(float(r['best_ms']) / float(r['start_ms']) for r in p if r['best_ms']):10.3f} {100 * mean(int(r['final_fits']) for r in p):7.0f}% {100 * mean(not r['best_ms'] for r in p):5.0f}% | {share}")
 
 
 if __name__ == "__main__":

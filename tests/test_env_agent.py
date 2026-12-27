@@ -196,5 +196,20 @@ def test_starting_plan_and_budget(env):
             else:
                 assert info["budget"] == pytest.approx(ratio * env.initial_constraint)
             assert info["constraint_value"] == pytest.approx(env.plan.peak / MB)
+    for expr in PROGRAMS:               # budget_share: a plan fits, but not everything
+        for share in (0, 0.5, 0.95):
+            env.reset(options=dict(expression=expr, budget_share=share))
+            assert env.plan.fits(env.limit) and env.best is not None
+            assert all(env.plan.out) and env.plan.peak_all_in() >= env.limit * (1 - 1e-9)
+    env.useful_budgets, drawn = True, []
+    try:
+        for i in range(60):
+            env.reset(seed=i)
+            assert env.plan.fits(env.limit)
+            drawn.append(env.budget_ratio is None)
+            assert drawn[-1] or env.plan.peak_all_in() >= env.limit * (1 - 1e-9)
+    finally:
+        env.useful_budgets = False
+    assert 0 < sum(drawn) < 40          # a quarter without a limit
     with pytest.raises(EstimateError):
         env.reset(options=dict(expression="(Vec (+ a"))

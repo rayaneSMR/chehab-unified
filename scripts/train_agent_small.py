@@ -3,6 +3,8 @@ programs, evaluated on THE SAME programs: a check of the learning, not of the ge
 
     python scripts/train_agent_small.py --reward lagrangian --steps 100000 --seed 0 --out DIR
 
+The memory limits are drawn where they matter: a plan of the first program always fits, never with everything kept
+in memory (env_agent.py, useful_budgets). Evaluated at 25% and 75% of this range.
 The delivered program is the fastest state of the episode that fits. Compared, with the same number of steps:
 the starting plan, random legal actions, the network before training, the network after training."""
 import argparse
@@ -47,20 +49,20 @@ def make_env(rank, reward, backend, max_steps, seed, exprs):
         embedder, _ = load_embeddings_from_config(embedder_type="gnn")
         shift = rank % len(exprs)           # the environments do not all start with the same program
         env = fheEnvAgent(rules, exprs[shift:] + exprs[:shift], embeddings_model=embedder, memory_backend=backend, reward=reward,
-                          max_steps=max_steps, verbose=False, record_states=True, budget_ratios=(0.4, 1.1), unconstrained_share=0.1)
+                          max_steps=max_steps, verbose=False, record_states=True, useful_budgets=True, unconstrained_share=0.1)
         env.reset(seed=seed + rank)
         return Monitor(env)
     return init
 
 
-def evaluate(env, act, ratios, episodes, log) -> dict:
-    """(program, ratio) -> per episode, time of the delivered program / of the starting plan; None: nothing fits."""
+def evaluate(env, act, shares, episodes, log) -> dict:
+    """(program, share) -> per episode, time of the delivered program / of the starting plan; None: nothing fits."""
     found = {}
     for p, expr in enumerate(env.expressions):
-        for ratio in ratios:
-            times = found[p, ratio] = []
+        for share in shares:
+            times = found[p, share] = []
             for _ in range(episodes):
-                obs, _ = env.reset(options=dict(expression=expr, budget_ratio=ratio))
+                obs, _ = env.reset(options=dict(expression=expr, budget_share=share))
                 finished = False
                 while not finished:
                     obs, reward, finished, _, info = env.step(act(obs))
@@ -92,7 +94,7 @@ def main():
     from fhe_rl.agent_log import EpisodeCallback, EpisodeLog
     from fhe_rl.algos.lagrangian_pid import PIDLagrangianWrapper
     from fhe_rl.policy_agent import AgentPolicy
-    exprs, ratios, name = programs(a.programs), (0.6, 0.9), f"{a.reward}_seed{a.seed}"
+    exprs, shares, name = programs(a.programs), (0.25, 0.75), f"{a.reward}_seed{a.seed}"
     test = make_env(1000, a.reward, a.backend, a.max_steps, a.seed, exprs)().unwrapped
     test.expressions = exprs
     rng = np.random.default_rng(a.seed)
@@ -108,8 +110,8 @@ def main():
     model.set_logger(configure(str(a.out / f"{name}_ppo"), ["stdout", "csv"]))       # losses, entropy... of each update
     saved = lambda method: EpisodeLog(a.out, f"{name}_eval_{method}", exprs)
     results, start = {}, time.time()
-    results["random actions"] = evaluate(test, lambda obs: test.random_action(rng, end=0), ratios, a.episodes, saved("random"))
-    results["network, not trained"] = evaluate(test, network(False), ratios, a.episodes, saved("untrained"))
+    results["random actions"] = evaluate(test, lambda obs: test.random_action(rng, end=0), shares, a.episodes, saved("random"))
+    results["network, not trained"] = evaluate(test, network(False), shares, a.episodes, saved("untrained"))
     print(f"evaluated before training in {time.time() - start:.0f} s", flush=True)
     start = time.time()
     torch.set_num_threads(max(1, int(os.environ.get("SLURM_CPUS_PER_TASK") or os.cpu_count()) - 1))
@@ -119,16 +121,16 @@ def main():
     print(f"trained {model.num_timesteps:,} steps, {log.episodes:,} episodes in {time.time() - start:.0f} s", flush=True)
     model.save(a.out / f"{name}.zip")
     venv.close()
-    results["network, trained"] = evaluate(test, network(False), ratios, a.episodes, saved("trained"))
-    results["network, trained, best choice"] = evaluate(test, network(True), ratios, 1, saved("trained_best_choice"))
+    results["network, trained"] = evaluate(test, network(False), shares, a.episodes, saved("trained"))
+    results["network, trained, best choice"] = evaluate(test, network(True), shares, 1, saved("trained_best_choice"))
     test.close()
 
     with open(a.out / f"{name}.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["reward", "seed", "method", "program", "budget_ratio", "episode", "time_over_start"])
+        w.writerow(["reward", "seed", "method", "program", "budget_share", "episode", "time_over_start"])
         for method, found in results.items():
-            for (p, ratio), times in found.items():
-                w.writerows([a.reward, a.seed, method, p, ratio, i, "" if t is None else round(t, 5)] for i, t in enumerate(times))
+            for (p, share), times in found.items():
+                w.writerows([a.reward, a.seed, method, p, share, i, "" if t is None else round(t, 5)] for i, t in enumerate(times))
     # Compared only where every method always delivers something that fits.
     common = [c for c in results["random actions"] if all(None not in found[c] for found in results.values())]
     print(f"\nRESULT {name} | time of the delivered program / of the starting plan (below 1: faster), mean over "
