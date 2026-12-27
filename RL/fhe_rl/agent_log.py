@@ -18,6 +18,7 @@ import gzip
 import json
 import lzma
 import math
+import os
 from pathlib import Path
 
 from stable_baselines3.common.callbacks import BaseCallback
@@ -100,6 +101,27 @@ class EpisodeLog:
         self._csv.close()
 
 
+def memory_gb() -> float:
+    """Memory of this process and of all those it started (Linux; nan elsewhere): what the limit of a job counts."""
+    parents, used = {}, {}
+    try:
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    parents[int(pid)] = int(f.read().rpartition(")")[2].split()[1])
+                with open(f"/proc/{pid}/statm") as f:
+                    used[int(pid)] = int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+            except (OSError, ValueError, IndexError):      # the process has just ended
+                continue
+    except OSError:
+        return float("nan")
+    mine, new = {os.getpid()}, True
+    while new:
+        new = {p for p, parent in parents.items() if parent in mine} - mine
+        mine |= new
+    return sum(used.get(p, 0) for p in mine) / 2**30
+
+
 class EpisodeCallback(BaseCallback):
     """Writes the log during PPO's training."""
 
@@ -116,3 +138,4 @@ class EpisodeCallback(BaseCallback):
 
     def _on_rollout_end(self):
         self.log.flush()
+        self.logger.record("time/memory_gb", round(memory_gb(), 2))

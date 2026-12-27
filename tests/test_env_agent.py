@@ -204,16 +204,19 @@ def test_starting_plan_and_budget(env):
             assert env.plan.fits(env.limit) and env.best is not None
             assert all(env.plan.out) == (env.plan.peak_all_in() > env.limit * (1 + 1e-9)) or not env.plan.out
             assert share < 1 or env.limit == pytest.approx(2 * env.plan.peak)
-    env.useful_budgets, drawn = True, []
+    env.useful_budgets, drawn, below = True, [], []
     try:
         for i in range(60):
             env.reset(seed=i)
             assert env.plan.fits(env.limit)
             drawn.append(env.budget_ratio is None)
             assert drawn[-1] or env.limit <= 2 * env.plan.peak_all_in() * (1 + 1e-9)
+            if not drawn[-1]:
+                below.append(all(env.plan.out))
     finally:
         env.useful_budgets = False
     assert 0 < sum(drawn) < 40          # a quarter without a limit
+    assert 0.25 < np.mean(below) < 0.75 # of the others, half below the memory with everything in
     with pytest.raises(EstimateError):
         env.reset(options=dict(expression="(Vec (+ a"))
 
@@ -237,19 +240,22 @@ def test_baselines_without_learning(env):
             assert_same_result(expr, best)
 
 
-def test_keep_only_what_fits_and_no_return(env):
-    rng, kept, blocked = np.random.default_rng(5), 0, 0
+def test_keep_only_what_fits_no_return_and_offload_only_if_short(env):
+    rng, kept, blocked, useless = np.random.default_rng(5), 0, 0, 0
     for expr in PROGRAMS:
-        for share in (0.05, 0.3):
+        for share in (0.05, 0.3, 0.9):
             env.reset(options=dict(expression=expr, budget_share=share))
             seen = {(env.expression, env.plan.order, env.plan.out)}
             for _ in range(25):
-                for i, out in enumerate(env.plan.out):      # the mask is what the plans say
-                    other = env.plan.decide(i, not out)
-                    room = not out or (other.memory <= np.maximum(env.plan.memory, env.limit * (1 + 1e-9))).all()
+                others = [env.plan.decide(i, not out) for i, out in enumerate(env.plan.out)]     # the mask is what the plans say
+                rooms = [not out or (other.memory <= np.maximum(env.plan.memory, env.limit * (1 + 1e-9))).all()
+                         for other, out in zip(others, env.plan.out)]
+                short = not env.plan.fits(env.limit) or not all(rooms)
+                for i, (out, other, room) in enumerate(zip(env.plan.out, others, rooms)):
                     new = (env.expression, env.plan.order, other.out) not in seen
-                    assert env.is_legal((KEEP if out else OFFLOAD, i, 0)) == (room and new)
+                    assert env.is_legal((KEEP if out else OFFLOAD, i, 0)) == (room and new and (out or short))
                     blocked += not room
+                    useless += not out and not short
                 action, fitted = env.random_action(rng, end=0), env.plan.fits(env.limit)
                 if action[0] == END:
                     break
@@ -260,7 +266,22 @@ def test_keep_only_what_fits_and_no_return(env):
                 if action[0] in (OFFLOAD, KEEP):
                     assert (env.expression, env.plan.order, env.plan.out) not in seen
                 seen.add((env.expression, env.plan.order, env.plan.out))
-    assert kept > 20 and blocked > 20
+    assert kept > 20 and blocked > 20 and useless > 20
+
+
+def test_a_failed_rewrite_is_not_offered_again(env, monkeypatch):
+    env.reset(options=dict(expression=ROTATIONS, budget_share=0.3))
+    for kind, mask in ((REWRITE, env.rewrite_mask), (DECOMPOSE_KEY, env.key_mask)):
+        first, second = map(int, np.argwhere(mask())[0])
+        before, count = state(env), mask().sum()
+        with monkeypatch.context() as m:
+            m.setattr(env, "_compile", lambda expr: (_ for _ in ()).throw(EstimateError("no")))
+            obs, _, _, _, info = env.step((kind, first, second))
+        assert info["undone"] and state(env) == before
+        assert not env.is_legal((kind, first, second)) and mask().sum() == count - 1
+        assert obs["rewrite_mask" if kind == REWRITE else "key_mask"][first, second] == 0
+    env.reset(options=dict(expression=ROTATIONS, budget_share=0.3))
+    assert env.rewrite_mask()[tuple(np.argwhere(env.rewrite_mask())[0])] and not env.failed
 
 
 def test_fast_search_of_the_rules(env):
@@ -303,3 +324,65 @@ def test_fast_rotation_rules(env):
                 assert derotate(tree, rule) == rule.apply_rule(tree, path=[]), name
                 applied += 1
     assert applied > 10
+
+
+def test_reorder_only_if_it_can_help_and_caches_are_limited(env):
+    env.reset(options=dict(expression=ROTATIONS, budget_share=1))
+    assert not any(env.plan.out) and (env.places() == -1).all() and not env.masks()["type_mask"][REORDER]
+    n, time_ms = len(env.plan.order), env.plan.time_ms
+    moves = [(i, p) for i in range(n) for p in range(env.plan.places(i)[0], env.plan.places(i)[1] + 1) if p != i]
+    assert moves and not any(env.is_legal((REORDER, i, p)) for i, p in moves)
+    assert all(env.plan.move(i, p).time_ms >= time_ms * (1 - 1e-9) for i, p in moves)      # nothing is lost
+    env.reset(options=dict(expression=ROTATIONS, budget_share=0))
+    assert all(env.plan.out) and env.masks()["type_mask"][REORDER]
+    assert env.estimator._cache_size == 300 and env._MASK_CACHE_MAX == 2_000 and env._EMB_CACHE_MAX == 5_000
+
+
+def test_phases(env):
+    """The comparison agents: the same environment, only the masks differ."""
+    from fhe_rl.env_agent import PHASES
+    program, plan = {REWRITE, DECOMPOSE_KEY}, {OFFLOAD, KEEP, REORDER}
+    rng, met = np.random.default_rng(8), {p: set() for p in PHASES}
+    try:
+        for env.phases in PHASES:
+            for expr in (ROTATIONS, *PROGRAMS[1:4]) * 4:
+                env.reset(options=dict(expression=expr, budget_share=0.3)); kinds = []
+                for _ in range(20):
+                    action = env.random_action(rng, end=0)
+                    if action[0] == END:
+                        break
+                    env.step(action); kinds.append(action[0])
+                met[env.phases] |= set(kinds)
+                if env.phases == "two_phase" and plan & set(kinds):         # nothing on the program after the first plan action
+                    first = min(kinds.index(k) for k in plan if k in kinds)
+                    assert not program & set(kinds[first:])
+                    assert not env.rewrite_mask().any() and not env.key_mask().any()
+        assert met["plan_only"] <= plan and met["rewrite_only"] <= program
+        assert all(met[p] & program and met[p] & plan for p in ("interleaved", "two_phase"))
+    finally:
+        env.phases = "interleaved"
+
+
+def test_guided_baseline(env):
+    from fhe_rl.agent_baselines import best_first, keep_rule
+    from fhe_rl.agent_plan import Plan
+    for expr in (ROTATIONS, *PROGRAMS[1:3]):
+        program = env._compile(expr)
+        for share in (0.2, 0.6):
+            mb = env.useful_budget(program, share)
+            best, plan = best_first(env, expr, mb, 25, np.random.default_rng(0))
+            assert plan.fits(mb * MB) and plan.time_ms <= keep_rule(Plan.start(program, mb * MB), mb * MB).time_ms * (1 + 1e-9)
+            assert_same_result(expr, best)
+
+
+def test_limits_where_the_decisions_interact(env):
+    env.useful_budgets, env.low_share, share = True, 0.75, env.unconstrained_share
+    env.unconstrained_share = 0.0
+    try:
+        low = []
+        for i in range(60):
+            env.reset(seed=i)
+            low.append(env.budget < env.useful_budget(env.start_plan.program, 0.5))
+        assert 0.6 < np.mean(low) < 0.9
+    finally:
+        env.useful_budgets, env.low_share, env.unconstrained_share = False, None, share

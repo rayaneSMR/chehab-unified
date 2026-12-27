@@ -4,6 +4,8 @@
                                 the most, as long as it fits; the order does not change, nothing is rewritten
     rewrite_then_keep(...)      rewrite first, plan after: a search over the rewrites, where each program met is
                                 planned by the simple rule. With as many rewrites as the agent has steps
+    best_first(...)             the same, but guided: always a new rewrite of the best program that has one left.
+                                Rewriting and planning are separate decisions, yet each program is judged with its plan
 """
 from __future__ import annotations
 
@@ -74,3 +76,37 @@ def rewrite_then_keep(env, expr: str, budget_mb: float, steps: int, rng, climb: 
         if not climb or (fits and time <= here[1].time_ms * (1 + 1e-9)):
             here = new
     return best
+
+
+def best_first(env, expr: str, budget_mb: float, steps: int, rng) -> tuple:
+    """(expression, plan) of the fastest program found under the limit with ``steps`` rewrites. A program is as good as
+    its time once planned by the simple rule; half of the rewrites start from the best program that still has an untried
+    one, the others from the least rewritten one: the best rewrites are often slower at first."""
+    plan_of = lambda e: keep_rule(Plan.start(env._compile(e), env.limit), env.limit)
+    env.reset(options=dict(expression=expr, budget=budget_mb))
+    left, plans, depth = {}, {expr: plan_of(expr)}, {expr: 0}
+    value = lambda e: plans[e].time_ms if plans[e].fits(env.limit) else 1e9 + plans[e].peak
+
+    def open_(e):
+        env._set_state(e, plans[e])
+        actions = [(REWRITE, *map(int, x)) for x in np.argwhere(env.rewrite_mask())] + [(DECOMPOSE_KEY, *map(int, x)) for x in np.argwhere(env.key_mask())]
+        left[e] = [actions[i] for i in rng.permutation(len(actions))]
+
+    open_(expr)
+    for step in range(steps):
+        ready = [e for e in left if left[e]]
+        if not ready:
+            break
+        here = min(ready, key=(lambda e: (value(e), depth[e])) if step % 2 == 0 else (lambda e: (depth[e], value(e))))
+        env._set_state(here, plans[here])
+        try:
+            new = env._apply(*left[here].pop())[0]
+            if new in plans:
+                continue
+            plans[new] = plan_of(new)
+        except Exception:               # as above: a lost step
+            continue
+        depth[new] = depth[here] + 1
+        open_(new)
+    best = min((e for e in plans if plans[e].fits(env.limit)), key=lambda e: (plans[e].time_ms, depth[e]), default=expr)
+    return best, plans[best]

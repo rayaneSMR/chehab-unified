@@ -30,14 +30,27 @@ An action that is illegal, or whose program does not compile, changes nothing an
 Budgets are those of the current agent: relative to the memory of the compiler's program, without a plan. With
 ``useful_budgets``, they are drawn where they matter: from the smallest memory of the first program (everything
 out), so that a plan always fits at the start, to twice the memory it takes with everything in, because the
-fastest programs need more memory than the first one, for their rotation keys.
+fastest programs need more memory than the first one, for their rotation keys. Half of the budgets drawn are below
+the memory with everything in: above it, the first program has nothing to plan, only rewriting can help. With
+``low_share``, this part is drawn in the lower half of the range instead (shares 0 to 0.5), where rewriting and planning
+interact (Claude outputs/Research_iteration_5/04_Optimization_opportunity.md), and the rest in the upper half.
 
-Three restrictions, from the study of the first trainings (Claude outputs/Agent_training_analysis.md), each with
+Five restrictions, from the study of the first trainings (Claude outputs/Agent_training_analysis.md), each with
 an option to remove it:
     keep_fits    KEEP only if the data fits. No plan is lost: from a plan that fits to another one, offload first,
                  then keep; offloading never adds memory. The other actions can still go over the budget.
     no_return    OFFLOAD and KEEP never go back to a plan already seen in the episode for the same program.
     hide_idle    the rules of IDLE_RULES, which never changed a compiled program (a -> a + 0...), are not offered.
+    short_only   OFFLOAD only if memory is short: the plan is over the budget, or some data that is out cannot be
+                 kept. Else everything can still be kept, one after the other until memory is short. And REORDER
+                 only if some data is out or the plan is over the budget: else no order can be faster.
+    hide_failed  a rewrite that failed (does not compile, too large, too long) is not offered again for this
+                 program in the episode.
+
+``phases``: which kinds of decisions can follow each other, for the comparisons. Only the masks differ.
+    interleaved  (default) the agent: any action at any time
+    two_phase    rewriting first: after the first OFFLOAD, KEEP or REORDER, no REWRITE and no DECOMPOSE_KEY
+    plan_only    no REWRITE, no DECOMPOSE_KEY;  rewrite_only: only them
 Tests: tests/test_agent_plan.py, tests/test_env_agent.py. The current agent (env_unified.py) is unchanged.
 """
 from __future__ import annotations
@@ -60,6 +73,7 @@ from .env_unified import _APPLY_RULE_TIMEOUT_S, EstimateError, _apply_rule_with_
 ACTIONS = ("REWRITE", "DECOMPOSE_KEY", "OFFLOAD", "KEEP", "REORDER", "END")
 REWRITE, DECOMPOSE_KEY, OFFLOAD, KEEP, REORDER, END = range(6)
 REWARDS = ("lagrangian", "best_so_far")
+PHASES = ("interleaved", "two_phase", "plan_only", "rewrite_only")
 DATA = ("key", "in", "pt", "res")
 
 # 24,408 of the 26,926 rewrites of a first training, none of which changed the program the compiler makes. To check
@@ -148,21 +162,28 @@ class AgentEstimator(CompiledMemoryEstimator):
 class fheEnvAgent(fheEnvUnified):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
                  max_intervals=512, max_keys=32, memory_backend=None, record_states=False,
-                 useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, max_embedded=4_000, **kwargs):
+                 useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, short_only=True, hide_failed=True, max_embedded=4_000,
+                 max_cached=300, phases="interleaved", low_share=None, **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
         if self.reward not in REWARDS:
             raise ValueError(f"the reward must be one of {REWARDS}, not {self.reward!r}")
+        if phases not in PHASES:
+            raise ValueError(f"phases must be one of {PHASES}, not {phases!r}")
+        self.phases, self.planned, self.low_share = phases, False, low_share
         if kwargs.setdefault("constraint_metric", "mem") != "mem":
             raise ValueError("this environment plans the memory: constraint_metric must be 'mem'")
         kwargs.setdefault("pref_list", [[1.0, 0.0]])        # time only: the keys count through the memory
         self.keep_fits, self.no_return, self.max_embedded = keep_fits, no_return, max_embedded
+        self.short_only, self.hide_failed, self.failed = short_only, hide_failed, {}
         super().__init__({k: r for k, r in rules_list.items() if k != "END" and not (hide_idle and k in IDLE_RULES)}, expressions, *args,
                          memory_backend=memory_backend, **kwargs)
         self.estimator.close()
         self.estimator = self.noise_estimator = AgentEstimator(
-            backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated)
+            backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated, cache_size=max_cached)
+        # What is kept to go faster, per environment. The sizes of env_unified filled 6 GB with the networks.
+        self._MASK_CACHE_MAX, self._EMB_CACHE_MAX = 2_000, 5_000
         self.max_steps, self.max_ops, self.max_intervals, self.max_keys = max_steps, max_ops, max_intervals, max_keys
         self.useful_budgets = useful_budgets
         self.record_states = record_states      # the whole state in the infos, for agent_log.py
@@ -231,13 +252,16 @@ class fheEnvAgent(fheEnvUnified):
             if self.np_random.random() < self.unconstrained_share:
                 options = {"budget": None}
             else:
-                share = self.np_random.random()
+                # Half below the memory with everything in, half above; uniform on the logarithmic scale in each.
+                limit, part = (self.full_share(program), 0.5) if self.low_share is None else (0.5, self.low_share)
+                low, high = (0.0, limit) if self.np_random.random() < part else (limit, 1.0)
+                share = low + (high - low) * self.np_random.random()
         self._set_relative_budget(options if share is None else {"budget": self.useful_budget(program, share)})
         self.limit = self.budget * MB
         self.steps, self.episode_count = 0, self.episode_count + 1
         self.current_w, self.current_mode_name = self.pref_list[0], "TIME"
         self._last_r_vec = np.zeros(2, dtype=np.float32)
-        self.initial_expression, self.seen = expr, {}
+        self.initial_expression, self.seen, self.failed, self.planned = expr, {}, {}, False
         self._set_state(expr, Plan.start(program, self.limit))
         self.start_plan = self.plan
         self.initial_ops = self.initial_cost = self.plan.time_ms
@@ -251,8 +275,19 @@ class fheEnvAgent(fheEnvUnified):
     @staticmethod
     def useful_budget(program: CompiledProgram, share: float) -> float:
         """MB. On a logarithmic scale, as the other budgets."""
-        least, most = (Plan(program, program.first_order, {}, out).peak / MB for out in (True, False))
+        least, most = fheEnvAgent._extremes(program)
         return least * (2 * most / least) ** share
+
+    @staticmethod
+    def full_share(program: CompiledProgram) -> float:
+        """The share of useful_budget from which the first program fits with everything in."""
+        least, most = fheEnvAgent._extremes(program)
+        return float(np.log(most / least) / np.log(2 * most / least))
+
+    @staticmethod
+    def _extremes(program: CompiledProgram) -> tuple:
+        """MB: the peaks of the compiler's order with everything out, then with everything in."""
+        return tuple(Plan(program, program.first_order, {}, out).peak / MB for out in (True, False))
 
     def _set_state(self, expr: str, plan: Plan):
         self.expression, self.plan = expr, plan
@@ -360,7 +395,20 @@ class fheEnvAgent(fheEnvUnified):
             if len(self._mask_cache) >= self._MASK_CACHE_MAX:
                 self._mask_cache.clear()
             self._mask_cache[self.expression] = found
-        return found.copy()
+        return self._without_failed(REWRITE, found.copy())
+
+    def _can(self, planning: bool) -> bool:
+        """Whether the phases allow a decision on the plan, or on the program, now."""
+        return self.phases == "interleaved" or (self.phases != "rewrite_only" if planning else
+                                                self.phases == "rewrite_only" or (self.phases == "two_phase" and not self.planned))
+
+    def _without_failed(self, kind: int, mask: np.ndarray) -> np.ndarray:
+        if not self._can(planning=False):
+            return np.zeros_like(mask)
+        for k, a, b in self.failed.get(self.expression, ()):
+            if k == kind:
+                mask[a, b] = 0
+        return mask
 
     def key_steps(self) -> list:
         """The rotation steps of the expression (positive), the rows of DECOMPOSE_KEY."""
@@ -373,23 +421,32 @@ class fheEnvAgent(fheEnvUnified):
         for i, r in enumerate(steps):
             for j, a in enumerate(steps):
                 mask[i, j] = r in have and a in have and 0 < a <= r - a and r - a in have
-        return mask
+        return self._without_failed(DECOMPOSE_KEY, mask)
 
     def interval_mask(self) -> np.ndarray:
         """[OFFLOAD or KEEP, interval]."""
         if self._intervals_mask is None:
             mask, plan, room = np.zeros((2, self.max_intervals), np.int8), self.plan, self.limit * (1 + EPS)
             seen = self.seen[self.expression, plan.order] if self.no_return else ()
+            short = not self.short_only or not plan.fits(self.limit)
             for i, (x, out) in enumerate(zip(plan.intervals, plan.out)):
-                fits = not (out and self.keep_fits) or all(plan.memory[p].max(initial=0.0) + x.bytes <= room for p in x.covered(len(plan.order)))
-                mask[int(out), i] = fits and self._out ^ (1 << i) not in seen
+                fits = not out or all(plan.memory[p].max(initial=0.0) + x.bytes <= room for p in x.covered(len(plan.order)))
+                short = short or not fits
+                mask[int(out), i] = (fits or not self.keep_fits) and self._out ^ (1 << i) not in seen
+            if not short:
+                mask[0] = 0
+            if not self._can(planning=True):
+                mask[:] = 0
             self._intervals_mask = mask
         return self._intervals_mask.copy()
+
+    def _order_matters(self) -> bool:
+        return self._can(planning=True) and (not self.short_only or any(self.plan.out) or not self.plan.fits(self.limit))
 
     def places(self) -> np.ndarray:
         """[operation]: its first and last legal positions; (-1, -1) if it cannot move."""
         places = np.full((self.max_ops, 2), -1, np.int32)
-        for i in range(len(self.plan.order)):
+        for i in range(len(self.plan.order) if self._order_matters() else 0):
             first, last = self.plan.places(i)
             if first < last:
                 places[i] = first, last
@@ -407,7 +464,7 @@ class fheEnvAgent(fheEnvUnified):
         if kind == END:
             return True
         if kind == REORDER:
-            if not 0 <= a < len(self.plan.order) or b == a:
+            if not 0 <= a < len(self.plan.order) or b == a or not self._order_matters():
                 return False
             first, last = self.plan.places(a)
             return first <= b <= last
@@ -495,9 +552,13 @@ class fheEnvAgent(fheEnvUnified):
         old_time, old_best = self.curr_ops, self.best_score
         if not invalid and kind != END:
             try:
-                self._set_state(*self._apply(kind, a, b))
+                new = self._apply(kind, a, b)
+                self.planned |= kind in (OFFLOAD, KEEP, REORDER)
+                self._set_state(*new)
             except Exception as e:          # does not compile, too large, or the rule failed or timed out
                 invalid = True
+                if self.hide_failed:
+                    self.failed.setdefault(self.expression, set()).add((kind, a, b))
                 if self.verbose:
                     print(f"[env] {ACTIONS[kind]} {a} {b} undone: {type(e).__name__}: {e}", flush=True)
         self._remember()
