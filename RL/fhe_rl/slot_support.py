@@ -88,9 +88,10 @@ def replicate(x: int, s: int, n: int) -> int:
 
 
 def ghosts(export: dict, support: dict, n: int, sparse: dict[int, int]) -> dict:
-    """Slots that may differ from the program's when bootstrap b runs on 2^sparse[b] slots: there its
-    result repeats the values in every block, where the program had zeros. They spread like supports,
-    but through a product only where the other factor can be non-zero (in the changed program)."""
+    """Slots that may differ from the program's when the result of term t is bootstrapped on 2^sparse[t]
+    slots (t a bootstrap of the program or any term a placement bootstraps): there the result repeats the
+    values in every block, where the program had zeros. They spread like supports, but through a product
+    only where the other factor can be non-zero (in the changed program)."""
     full = (1 << n) - 1
     ghost: dict[int, int] = {}
     for t in export["terms"]:
@@ -114,12 +115,24 @@ def ghosts(export: dict, support: dict, n: int, sparse: dict[int, int]) -> dict:
                 x |= g[k] & others
         elif op == "rotate":
             x = rotate(g[0], int(t["steps"]), n, full)
-        elif op == "bootstrap" and i in sparse:
-            x = g[0] | (replicate(support[operands[0]] | g[0], sparse[i], n) & ~support[operands[0]])
-        else:
+        else:  # negate, rescale, relin, mod_switch, bootstrap
             x = g[0]
+        if i in sparse:
+            x |= replicate(support[i] | x, sparse[i], n) & ~support[i]
         ghost[i] = x
     return ghost
+
+
+def sparse_needs(export: dict, support: dict, n: int, bootstrapped) -> dict[int, int]:
+    """The slots (log2) each bootstrapped term takes when all are sparse, in program order: each on the
+    fewest its value allows once the earlier ones are sparse (their copies may reach it)."""
+    position = {int(t["id"]): k for k, t in enumerate(export["terms"])}
+    sparse: dict[int, int] = {}
+    ghost = ghosts(export, support, n, sparse)
+    for t in sorted(bootstrapped, key=position.__getitem__):
+        sparse[t] = slot_need(support[t] | ghost[t], n)
+        ghost = ghosts(export, support, n, sparse)
+    return sparse
 
 
 def main(argv=None):
@@ -145,12 +158,8 @@ def main(argv=None):
 
     # All the program's bootstraps sparse, in order: each on the fewest slots its operand allows once the
     # earlier ones are sparse (their copies may reach it); then whether any copy reaches an output.
-    sparse: dict[int, int] = {}
+    sparse = sparse_needs(export, support, n, [int(t["id"]) for t in boots])
     ghost = ghosts(export, support, n, sparse)
-    for t in boots:
-        o = int(t["operands"][0])
-        sparse[int(t["id"])] = slot_need(support[o] | ghost[o], n)
-        ghost = ghosts(export, support, n, sparse)
     print("all sparse: bootstrap, slots (log2)", " ".join(f"{b}:{s}" for b, s in sparse.items()))
     for t in cipher.values():
         if "output" in t:
