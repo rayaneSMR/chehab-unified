@@ -1,0 +1,23 @@
+# columns: layer stages levels diagonals baby_steps giant_steps rotation_keys last_matrices_ms bootstrap_ms min_ms max_ms bits
+# stages: 0,... = layer not merged; k,... = merged with k DFT stages (see generated_fhe.cu)
+none stock
+none 5,5,5
+conv135 0,5,5,5
+conv135 0,8,7
+conv135 1,7,7
+conv135 2,7,6
+conv135 4,6,5
+last40 0,5,5,5
+last40 0,8,7
+last40 1,7,7
+last40 2,7,6
+last40 3,6,6
+last40 4,6,5
+conv279 0,5,5,5
+conv279 0,8,7
+conv279 1,7,7
+conv279 2,7,6
+conv567 0,5,5,5
+conv567 0,8,7
+conv567 1,7,7
+none stock
