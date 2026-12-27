@@ -73,7 +73,7 @@ def main():
     a.add_argument("--reward", default="lagrangian", choices=("lagrangian", "best_so_far"))
     a.add_argument("--backend", default="heongpu", choices=("heongpu", "lattigo"))
     a.add_argument("--steps", type=int, default=100_000)
-    a.add_argument("--envs", type=int, default=6)
+    a.add_argument("--envs", type=int, default=3)
     a.add_argument("--seed", type=int, default=0)
     a.add_argument("--programs", type=int, default=8)
     a.add_argument("--max-steps", type=int, default=40)
@@ -97,7 +97,7 @@ def main():
         venv = PIDLagrangianWrapper(venv)
     # The PPO settings of the current agent (train.py), with smaller rollouts; no discount for best_so_far,
     # whose return is then exactly the improvement of the delivered program.
-    model = PPO(AgentPolicy, venv, learning_rate=3e-4, n_steps=256, batch_size=256, n_epochs=8, clip_range=0.1,
+    model = PPO(AgentPolicy, venv, learning_rate=3e-4, n_steps=1536 // a.envs, batch_size=256, n_epochs=8, clip_range=0.1,
                 gamma=1.0 if a.reward == "best_so_far" else 0.99, gae_lambda=0.98, ent_coef=0.01, seed=a.seed, device="cpu", verbose=1)
     print(f"{name}: {sum(p.numel() for p in model.policy.parameters()):,} weights, {len(exprs)} programs", flush=True)
     network = lambda deterministic: lambda obs: model.policy.predict(obs, deterministic=deterministic)[0]

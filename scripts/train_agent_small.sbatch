@@ -1,8 +1,8 @@
 #!/bin/bash
 #SBATCH -p compute
 #SBATCH --time=03:00:00
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=12G
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=6000M
 #SBATCH -J small-agent
 #SBATCH -o small_agent.%j.log
 #SBATCH -e small_agent.%j.log
@@ -12,6 +12,9 @@
 #
 #   sbatch scripts/train_agent_small.sbatch
 #   REWARD=best_so_far SEED=1 STEPS=200000 sbatch scripts/train_agent_small.sbatch
+#   ENVS=6 sbatch --mem=12G --cpus-per-task=8 scripts/train_agent_small.sbatch
+#
+# Small by default: the account "default" is shared by many users, and its memory limit is often reached.
 
 set -eo pipefail
 PROJ_ROOT="/scratch/${USER}/chehab-unified"
@@ -24,6 +27,6 @@ python3 -m pytest -p no:cacheprovider -q -rs tests/test_policy_agent.py || { ech
 echo "NETWORK TESTS PASSED"
 
 echo "=================== small training"
-python3 -u scripts/train_agent_small.py --reward "${REWARD:-lagrangian}" --seed "${SEED:-0}" --steps "${STEPS:-100000}" \
+python3 -u scripts/train_agent_small.py --reward "${REWARD:-lagrangian}" --seed "${SEED:-0}" --steps "${STEPS:-100000}" --envs "${ENVS:-3}" \
     --out "$PROJ_ROOT/logs/small_agent.${SLURM_JOB_ID:-local}"
 echo "done $(date)"
