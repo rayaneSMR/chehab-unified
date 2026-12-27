@@ -1,0 +1,200 @@
+"""The environment of the single agent (RL/fhe_rl/env_agent.py): its six actions, on real programs.
+Run: python -m pytest tests/test_env_agent.py. Needs the compiler: build/RL/veclang_runner/veclang_runner."""
+import os
+from pathlib import Path
+import random
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "RL"), str(ROOT / "RL" / "pytrs")]
+os.environ.pop("FHE_RL_PLANNER", None)
+os.environ["FHE_RL_EXTRA_RULES"] = "rules_depth.txt"
+
+import pytrs.config  # noqa: E402
+from fhe_rl.config import set_framework  # noqa: E402
+pytrs.config.framework = "unified"
+set_framework("unified")
+from fhe_rl.compiled_memory import MB, RUNNER  # noqa: E402
+from fhe_rl.env_agent import (ACTIONS, DECOMPOSE_KEY, END, KEEP, OFFLOAD, REORDER, REWRITE, fheEnvAgent,  # noqa: E402
+                              rotations)
+from fhe_rl.env_unified import EstimateError  # noqa: E402
+from fhe_rl.utils import create_rules  # noqa: E402
+from pytrs import Const, Op, Var, parse_sexpr  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not RUNNER.exists(), reason=f"{RUNNER} is not built")
+
+V = "(Vec a b c d e f g h)"
+ROTATIONS = f"(VecAdd (VecMul {V} (<< {V} 1)) (VecAdd (<< {V} 2) (<< (VecMul {V} {V}) 3)))"
+BENCHMARKS = sorted((x.strip() for x in (ROOT / "RL/fhe_rl/datasets/benchmarks.txt").read_text().splitlines() if x.strip()),
+                    key=len)
+PROGRAMS = [ROTATIONS] + BENCHMARKS[:24:3]
+
+
+@pytest.fixture(scope="module", params=["heongpu", "lattigo"])
+def env(request):
+    rules = create_rules(str(ROOT / "RL/rules.txt"), str(ROOT / "RL/rotations_rules.txt"))
+    env = fheEnvAgent(rules, PROGRAMS, memory_backend=request.param, verbose=False, max_steps=40)
+    yield env
+    env.close()
+
+
+def values(expr, inputs):
+    """What an expression computes, on integers."""
+    def go(e):
+        if isinstance(e, Const):
+            return e.value
+        if isinstance(e, Var):
+            return inputs[e.name]
+        a = [go(x) for x in e.args] if e.op != "<<" else [go(e.args[0]), e.args[1].value]
+        if e.op == "Vec":
+            return a
+        if e.op == "<<":
+            s = a[1] % len(a[0])
+            return a[0][s:] + a[0][:s]
+        if e.op == "VecNeg":
+            return [-x for x in a[0]]
+        if e.op in ("+", "-", "*") and not isinstance(a[0], list):
+            if len(a) == 1:
+                return -a[0]
+            out = a[0]
+            for x in a[1:]:
+                out = out + x if e.op == "+" else out - x if e.op == "-" else out * x
+            return out
+        f = {"VecAdd": lambda x, y: x + y, "VecMinus": lambda x, y: x - y, "VecMul": lambda x, y: x * y}[e.op]
+        assert len(a[0]) == len(a[1])
+        return [f(x, y) for x, y in zip(*a)]
+    return go(parse_sexpr(expr))
+
+
+def names(e):
+    return {e.name} if isinstance(e, Var) else set().union(*map(names, e.args)) if isinstance(e, Op) else set()
+
+
+def assert_same_result(first, expr):
+    """Some rules make the vector longer: the results are its first slots."""
+    rng = random.Random(0)
+    for _ in range(3):
+        inputs = {n: rng.randrange(-9, 10) for n in sorted(names(parse_sexpr(first)))}
+        want = values(first, inputs)
+        assert values(expr, inputs)[:len(want)] == want
+
+
+def state(env):
+    return env.expression, env.plan.order, env.plan.out, env.plan.peak, env.plan.time_ms
+
+
+def test_observation_and_masks_agree_with_the_actions(env):
+    rng = np.random.default_rng(0)
+    for expr in PROGRAMS:
+        obs, _ = env.reset(seed=0, options=dict(expression=expr, budget_ratio=0.7))
+        for _ in range(6):
+            assert env.observation_space.contains(obs)
+            n = len(env.plan.order)
+            for i in range(n):              # REORDER: the places offered are the legal ones
+                legal = [p for p in range(n) if env.is_legal((REORDER, i, p))]
+                first, last = obs["places"][i]
+                assert legal == ([p for p in range(first, last + 1) if p != i] if first >= 0 else [])
+            for k, kind in enumerate((OFFLOAD, KEEP)):
+                assert [env.is_legal((kind, i, 0)) for i in range(env.max_intervals)] == list(obs["interval_mask"][k] == 1)
+            assert obs["type_mask"][END] == 1
+            action = env.random_action(rng, end=0)
+            assert env.action_space.contains(np.array(action)) and env.is_legal(action)
+            obs = env.step(action)[0]
+
+
+def test_every_action_happens_and_every_program_keeps_its_result(env):
+    rng, done, failed = np.random.default_rng(1), np.zeros(6, int), np.zeros(6, int)
+    for expr in PROGRAMS:
+        for ratio in (0.4, 0.8, None):
+            env.reset(seed=0, options=dict(expression=expr, budget_ratio=ratio))
+            finished = False
+            while not finished:
+                before, action = state(env), env.random_action(rng, end=0)
+                _, reward, finished, _, info = env.step(action)
+                done[action[0]] += 1
+                changed = state(env) != before
+                if action[0] in (OFFLOAD, KEEP, REORDER):
+                    assert changed and env.expression == before[0]
+                elif not changed and not finished and reward == -1:
+                    failed[action[0]] += 1
+                assert env.plan.program.valid(env.plan.order)
+                assert env.plan.peak == max(env.plan.memory.max(), env.plan.program.floor, env.plan.layout.m_min)
+            assert info["best"] is None or info["best"]["peak_mb"] <= env.budget * (1 + 1e-6)
+            assert_same_result(expr, env.expression)
+            if info["best"]:
+                assert_same_result(expr, info["best"]["expression"])
+    print("\nactions done:", dict(zip(ACTIONS, done.tolist())), "| undone:", dict(zip(ACTIONS, failed.tolist())))
+    assert (done[:END] > 0).all()
+
+
+def test_decompose_key_removes_the_key_and_adds_none(env):
+    obs, _ = env.reset(options=dict(expression=ROTATIONS, budget_ratio=None))
+    steps = env.key_steps()
+    assert steps == [1, 2, 3] and env.plan.program.rotation_steps == {1, 2, 3}
+    assert sorted(map(tuple, np.argwhere(obs["key_mask"]))) == [(1, 0), (2, 0)]     # 2 = 1 + 1, 3 = 1 + 2
+    env.step((DECOMPOSE_KEY, 2, 0))
+    assert env.plan.program.rotation_steps == {1, 2} and set(rotations(parse_sexpr(env.expression))) == {1, 2}
+    assert_same_result(ROTATIONS, env.expression)
+    env.step((DECOMPOSE_KEY, 1, 0))
+    assert env.plan.program.rotation_steps == {1}
+    assert_same_result(ROTATIONS, env.expression)
+    assert not env.key_mask().any()
+
+
+def test_illegal_actions_change_nothing(env):
+    env.reset(options=dict(expression=ROTATIONS, budget_ratio=0.7))
+    before = state(env)
+    illegal = [(REWRITE, len(env.rule_names), 0), (REWRITE, 0, env.max_positions), (DECOMPOSE_KEY, 0, 0),
+               (OFFLOAD, len(env.plan.out), 0), (KEEP, len(env.plan.out), 0), (REORDER, 0, 0),
+               (REORDER, len(env.plan.order), 0), (REORDER, 0, len(env.plan.order))]
+    illegal += [(KEEP if not out else OFFLOAD, i, 0) for i, out in enumerate(env.plan.out)]
+    for action in illegal:
+        if not env.is_legal(action):
+            env.steps = 0                   # more illegal actions than an episode has steps
+            _, reward, finished, _, _ = env.step(action)
+            assert reward == -1 and not finished and state(env) == before
+    assert not any(env.is_legal(a) for a in illegal)
+
+
+@pytest.mark.parametrize("reward", ["lagrangian", "best_so_far"])
+def test_rewards(env, reward):
+    env.reward = reward
+    try:
+        rng = np.random.default_rng(3)
+        for expr in PROGRAMS[:5]:
+            env.reset(options=dict(expression=expr, budget_ratio=0.6))
+            start, total, best = env.initial_ops, 0.0, env.score()
+            first = best
+            for _ in range(12):
+                old = env.plan.time_ms
+                _, r, _, _, _ = env.step(env.random_action(rng, end=0))
+                best = max(best, env.score())
+                total += r
+                if reward == "lagrangian" and r != -1:
+                    assert r == pytest.approx((old - env.plan.time_ms) / old, abs=1e-5)
+            _, r, finished, _, info = env.step((END, 0, 0))
+            assert finished and "best" in info
+            if reward == "lagrangian":
+                assert r == pytest.approx(100 * (start - env.plan.time_ms) / start, abs=1e-3)
+            else:                       # the whole reward is the improvement of the best state (minus 1 per failure)
+                missing = 100 * (best - first) - (total + r)
+                assert missing == pytest.approx(round(missing), abs=1e-6) and missing > -1e-6
+    finally:
+        env.reward = "lagrangian"
+
+
+def test_starting_plan_and_budget(env):
+    for expr in PROGRAMS:
+        for ratio in (0.05, 0.5, 1.0, None):
+            _, info = env.reset(options=dict(expression=expr, budget_ratio=ratio))
+            assert env.plan.fits(env.limit) == (env.best is not None)
+            if ratio is None:
+                assert env.plan.fits(env.limit) and not any(env.plan.out)
+            else:
+                assert info["budget"] == pytest.approx(ratio * env.initial_constraint)
+            assert info["constraint_value"] == pytest.approx(env.plan.peak / MB)
+    with pytest.raises(EstimateError):
+        env.reset(options=dict(expression="(Vec (+ a"))

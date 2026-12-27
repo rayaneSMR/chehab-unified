@@ -1,0 +1,417 @@
+"""The environment of the single agent that rewrites the program AND plans its memory, in one episode.
+
+Six actions, chosen as (type, first, second):
+
+    type             first                     second
+    0 REWRITE        rule                      which match of the rule
+    1 DECOMPOSE_KEY  rotation step r           step a: every rotation by r becomes one by a, then one by r - a
+    2 OFFLOAD        interval                  -            the data leaves the fast memory during it
+    3 KEEP           interval                  -            the data stays in the fast memory during it
+    4 REORDER        operation (its position)  its new position
+    5 END            -                         -
+
+The state is the expression, the program the compiler makes of it, and a complete plan (agent_plan.py: an
+order and a decision per interval). No planner: only the actions change the plan. The aim is the lowest
+time, transfers included, with the peak memory of the plan within the budget of the episode.
+
+DECOMPOSE_KEY needs a key for r, a and r - a: it removes the key r and adds none.
+
+Everything the policy needs to mask illegal actions is in the observation: type_mask, rewrite_mask,
+key_mask, interval_mask (OFFLOAD, KEEP) and places (REORDER: first and last legal position, per operation).
+
+Reward ($FHE_RL_AGENT_REWARD or ``reward``):
+    lagrangian   (default) the reward of the current agent, on the time of the plan: the relative gain at
+                 each step and 100 x the total gain at the end. The memory comes from the multiplier of
+                 algos/lagrangian_pid.py, which reads constraint_value and budget in the infos.
+    best_so_far  100 x the improvement of the best score seen in the episode: exp(relative gain) if the
+                 plan fits, minus the relative excess of memory if not. No multiplier.
+An action that is illegal, or whose program does not compile, changes nothing and costs 1.
+
+Budgets are those of the current agent: relative to the memory of the compiler's program, without a plan.
+Tests: tests/test_agent_plan.py, tests/test_env_agent.py. The current agent (env_unified.py) is unchanged.
+"""
+from __future__ import annotations
+
+import os
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+from pytrs import Const, Op, expr_to_str, parse_sexpr
+from pytrs.cost import keys_cost
+
+from .agent_plan import KINDS, CompiledProgram, Plan, UnsupportedProgram
+from .compiled_memory import MB, CompiledMemoryEstimator
+from .env_unified import _APPLY_RULE_TIMEOUT_S, EstimateError, _apply_rule_with_timeout, fheEnvUnified
+
+ACTIONS = ("REWRITE", "DECOMPOSE_KEY", "OFFLOAD", "KEEP", "REORDER", "END")
+REWRITE, DECOMPOSE_KEY, OFFLOAD, KEEP, REORDER, END = range(6)
+REWARDS = ("lagrangian", "best_so_far")
+DATA = ("key", "in", "pt", "res")
+
+# Columns of the observation's tables. Sizes and memory are relative to the budget (without a limit: to
+# the peak of the starting plan). Positions of operations are those of the current order.
+GLOBALS = ("log2 budget / largest need", "log2 budget / memory with everything in", "peak / budget - 1", "fits",
+           "time / starting time", "share of transfers in the time", "log2 time of the largest key / mean operation",
+           "steps left", "best score so far", "default is out", "no limit", "operations / max", "rotation steps / max")
+OPS = (*KINDS, "position", "level", "share of the computation", "need", "memory - 1", "over the budget")
+INTERVALS = (*DATA, "out", "wraps", "start", "end", "bytes", "smallest free memory inside")
+KEYS = ("step / largest step", "has a key", "log2 number of rotations")
+
+
+# ------------------------------------------------------------------------------- rotations of an expression
+
+def rotations(tree) -> dict:
+    """{step: number of rotations by it} in an expression."""
+    found, stack = {}, [tree]
+    while stack:
+        e = stack.pop()
+        if isinstance(e, Op):
+            if e.op == "<<":
+                step = int(e.args[1].value)
+                found[step] = found.get(step, 0) + 1
+                stack.append(e.args[0])
+            else:
+                stack.extend(e.args)
+    return found
+
+
+def split_rotations(tree, step: int, part: int):
+    """The expression with every rotation by ``step`` made of one by ``part``, then one by the rest."""
+    if not isinstance(tree, Op):
+        return tree
+    if tree.op == "<<":
+        inner, by = split_rotations(tree.args[0], step, part), int(tree.args[1].value)
+        if by != step:
+            return Op("<<", [inner, tree.args[1]])
+        return Op("<<", [Op("<<", [inner, Const(part)]), Const(step - part)])
+    return Op(tree.op, [split_rotations(a, step, part) for a in tree.args])
+
+
+# ------------------------------------------------------------------------------------------ the environment
+
+class AgentEstimator(CompiledMemoryEstimator):
+    """The memory estimator as it is, which also gives the compiled program of each expression."""
+
+    def __init__(self, *args, repeated: bool = True, cache_size: int = 4_000, **kwargs):
+        super().__init__(*args, cache_size=cache_size, **kwargs)
+        self.repeated = repeated
+
+    def program(self, expr):
+        self._last = super().program(expr)
+        return self._last
+
+    def details(self, expr) -> dict:
+        found = super().details(expr)       # raises CompileError; compiles only if not cached
+        if "agent" not in found:
+            try:
+                found["agent"] = CompiledProgram(self._last, self.repeated)
+            except Exception as e:          # kept: self._last is only this program's now
+                found["agent"] = e
+        return found
+
+    def compiled(self, expr: str) -> CompiledProgram:
+        program = self.details(expr)["agent"]
+        if isinstance(program, Exception):
+            raise program
+        return program
+
+
+class fheEnvAgent(fheEnvUnified):
+    def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
+                 max_intervals=512, max_keys=32, memory_backend=None, **kwargs):
+        if os.environ.get("FHE_RL_PLANNER", "off") != "off":
+            raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
+        self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
+        if self.reward not in REWARDS:
+            raise ValueError(f"the reward must be one of {REWARDS}, not {self.reward!r}")
+        if kwargs.setdefault("constraint_metric", "mem") != "mem":
+            raise ValueError("this environment plans the memory: constraint_metric must be 'mem'")
+        kwargs.setdefault("pref_list", [[1.0, 0.0]])        # time only: the keys count through the memory
+        super().__init__({k: r for k, r in rules_list.items() if k != "END"}, expressions, *args,
+                         memory_backend=memory_backend, **kwargs)
+        self.estimator.close()
+        self.estimator = self.noise_estimator = AgentEstimator(
+            backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated)
+        self.max_steps, self.max_ops, self.max_intervals, self.max_keys = max_steps, max_ops, max_intervals, max_keys
+        self.rule_names = list(self.rules)
+        first = max(len(self.rule_names), max_ops, max_intervals, max_keys)
+        second = max(self.max_positions, max_ops, max_keys)
+        self.action_space = spaces.MultiDiscrete([len(ACTIONS), first, second])
+        table = lambda *shape: spaces.Box(-20.0, 20.0, shape, np.float32)
+        mask = lambda *shape: spaces.Box(0, 1, shape, np.int8)
+        index = lambda *shape: spaces.Box(-1, first, shape, np.int32)       # -1: none
+        self.observation_space = spaces.Dict({
+            "observation": spaces.Box(-np.inf, np.inf, (self.embedding_dim,), np.float32),
+            "globals": table(len(GLOBALS)),
+            "ops": table(max_ops, len(OPS)),                      # in the current order
+            "op_operands": index(max_ops, 2),                     # positions of the results it uses
+            "intervals": table(max_intervals, len(INTERVALS)),
+            "interval_ops": index(max_intervals, 2),              # positions of the operations at its two ends
+            "interval_key": index(max_intervals),                 # row in keys, if its data is a rotation key
+            "keys": table(max_keys, len(KEYS)),                   # one row per rotation step of the expression
+            "type_mask": mask(len(ACTIONS)),
+            "rewrite_mask": mask(len(self.rule_names), self.max_positions),
+            "key_mask": mask(max_keys, max_keys),
+            "interval_mask": mask(2, max_intervals),              # OFFLOAD, KEEP
+            "places": index(max_ops, 2),
+        })
+
+    # ------------------------------------------------------------------------------------------- episode
+
+    def _compile(self, expr: str) -> CompiledProgram:
+        """Raises EstimateError if the program does not compile, has no time model, or is too large."""
+        try:
+            program = self.estimator.compiled(expr)
+            if len(program.first_order) > self.max_ops or program.max_intervals > self.max_intervals:
+                raise UnsupportedProgram(f"too large: {len(program.first_order)} operations, "
+                                         f"up to {program.max_intervals} intervals")
+            return program
+        except Exception as e:
+            self.estimate_failures += 1
+            raise EstimateError(f"{type(e).__name__}: {e}"[:300]) from e
+
+    def reset(self, seed=None, options=None):
+        """options: expression, budget (MB, None for no limit) or budget_ratio, as in env_unified."""
+        gym.Env.reset(self, seed=seed)
+        options = options if isinstance(options, dict) else {}
+        self.current_index = getattr(self, "current_index", 0)
+        explicit = "expression" in options
+        for _ in range(1 if explicit else len(self.expressions)):
+            if explicit:
+                expr = options["expression"]
+            else:
+                expr = self.expressions[self.current_index]
+                self.current_index = (self.current_index + 1) % len(self.expressions)
+            try:
+                program = self._compile(expr)
+                break
+            except EstimateError as e:
+                if explicit:
+                    raise EstimateError(f"cannot plan {expr[:200]}: {e}") from e
+                self.skipped_expressions += 1
+        else:
+            raise EstimateError(f"none of the {len(self.expressions)} expressions can be planned")
+        self.initial_constraint = self.estimator.estimate(expr)     # the reference of the relative budgets
+        self._set_relative_budget(options)
+        self.limit = self.budget * MB
+        self.steps, self.episode_count = 0, self.episode_count + 1
+        self.current_w, self.current_mode_name = self.pref_list[0], "TIME"
+        self._last_r_vec = np.zeros(2, dtype=np.float32)
+        self.initial_expression = expr
+        self._set_state(expr, Plan.start(program, self.limit))
+        self.start_plan = self.plan
+        self.initial_ops = self.initial_cost = self.plan.time_ms
+        self.initial_keys = self.curr_keys
+        self.scale = self.plan.peak if self._unconstrained() else self.limit    # of the observation's sizes
+        self.best = None                    # the fastest state of the episode that fits: what is delivered
+        self.best_score = self.score()
+        self._remember()
+        return self._get_obs(), self._step_info(0.0)
+
+    def _set_state(self, expr: str, plan: Plan):
+        self.expression, self.plan = expr, plan
+        self.curr_constraint = plan.peak / MB
+        self.curr_ops = self.current_cost = plan.time_ms            # C_exec: ms, transfers included
+        self.curr_keys = keys_cost(self._tree())
+
+    def _tree(self):
+        if getattr(self, "_parsed", (None,))[0] != self.expression:
+            self._parsed = (self.expression, parse_sexpr(self.expression))
+        return self._parsed[1]
+
+    def _remember(self):
+        if self.plan.fits(self.limit) and (self.best is None or self.plan.time_ms < self.best[1].time_ms):
+            self.best = (self.expression, self.plan)
+
+    def score(self) -> float:
+        if self.plan.fits(self.limit):
+            return float(np.exp((self.initial_ops - self.plan.time_ms) / self.initial_ops))
+        return -(self.plan.peak - self.limit) / self.limit
+
+    # ------------------------------------------------------------------------------------------- actions
+
+    def rewrite_mask(self) -> np.ndarray:
+        """[rule, match]: 1 if the rule has this match in the expression."""
+        found = self._mask_cache.get(self.expression)
+        if found is None:
+            found = np.zeros((len(self.rule_names), self.max_positions), np.int8)
+            for i, name in enumerate(self.rule_names):
+                try:
+                    found[i, :len(self._find_matches(self.rules[name], self._tree()))] = 1
+                except Exception:           # as in env_unified: the rule is not offered
+                    continue
+            if len(self._mask_cache) >= self._MASK_CACHE_MAX:
+                self._mask_cache.clear()
+            self._mask_cache[self.expression] = found
+        return found.copy()
+
+    def key_steps(self) -> list:
+        """The rotation steps of the expression, the rows of DECOMPOSE_KEY."""
+        return sorted(rotations(self._tree()))[:self.max_keys]
+
+    def key_mask(self) -> np.ndarray:
+        """[r, a]: 1 if r, a and r - a have a key. a <= r - a: the other order is the same."""
+        steps, mask = self.key_steps(), np.zeros((self.max_keys, self.max_keys), np.int8)
+        have = self.plan.program.rotation_steps & set(steps)
+        for i, r in enumerate(steps):
+            for j, a in enumerate(steps):
+                mask[i, j] = r in have and a in have and 0 < a <= r - a and r - a in have
+        return mask
+
+    def interval_mask(self) -> np.ndarray:
+        """[OFFLOAD or KEEP, interval]."""
+        mask, out = np.zeros((2, self.max_intervals), np.int8), np.array(self.plan.out, bool)
+        mask[0, :len(out)], mask[1, :len(out)] = ~out, out
+        return mask
+
+    def places(self) -> np.ndarray:
+        """[operation]: its first and last legal positions; (-1, -1) if it cannot move."""
+        places = np.full((self.max_ops, 2), -1, np.int32)
+        for i in range(len(self.plan.order)):
+            first, last = self.plan.places(i)
+            if first < last:
+                places[i] = first, last
+        return places
+
+    def masks(self) -> dict:
+        m = dict(rewrite_mask=self.rewrite_mask(), key_mask=self.key_mask(), interval_mask=self.interval_mask(),
+                 places=self.places())
+        m["type_mask"] = np.array([m["rewrite_mask"].any(), m["key_mask"].any(), *m["interval_mask"].any(1),
+                                   (m["places"][:, 0] >= 0).any(), True], np.int8)
+        return m
+
+    def is_legal(self, action) -> bool:
+        kind, a, b = (int(x) for x in action)
+        if kind == END:
+            return True
+        if kind == REORDER:
+            if not 0 <= a < len(self.plan.order) or b == a:
+                return False
+            first, last = self.plan.places(a)
+            return first <= b <= last
+        if kind in (OFFLOAD, KEEP):
+            return 0 <= a < len(self.plan.out) and self.plan.out[a] == (kind == KEEP)
+        mask = {REWRITE: self.rewrite_mask, DECOMPOSE_KEY: self.key_mask}.get(kind)
+        mask = mask() if mask else np.zeros((0, 0))
+        return 0 <= a < mask.shape[0] and 0 <= b < mask.shape[1] and bool(mask[a, b])
+
+    def random_action(self, rng, end: float = 0.02) -> tuple:
+        """A legal action: its type first, uniformly (END with probability ``end``), then its parameters."""
+        m = self.masks()
+        types = [k for k in range(END) if m["type_mask"][k]]
+        if not types or rng.random() < end:
+            return END, 0, 0
+        kind = int(rng.choice(types))
+        if kind == REORDER:
+            a = int(rng.choice(np.flatnonzero(m["places"][:, 0] >= 0)))
+            first, last = m["places"][a]
+            return kind, a, int(rng.choice([p for p in range(first, last + 1) if p != a]))
+        if kind in (OFFLOAD, KEEP):
+            return kind, int(rng.choice(np.flatnonzero(m["interval_mask"][kind - OFFLOAD]))), 0
+        a, b = rng.choice(np.argwhere(m["rewrite_mask" if kind == REWRITE else "key_mask"]))
+        return kind, int(a), int(b)
+
+    def _apply(self, kind: int, a: int, b: int) -> tuple:
+        """(expression, plan) after a legal action. Raises if the new program cannot be compiled."""
+        if kind in (OFFLOAD, KEEP):
+            return self.expression, self.plan.decide(a, kind == OFFLOAD)
+        if kind == REORDER:
+            return self.expression, self.plan.move(a, b)
+        if kind == REWRITE:
+            rule = self.rules[self.rule_names[a]]
+            tree = parse_sexpr(self.expression)     # its own copy: a rule could modify it
+            path, _ = self._find_matches(rule, tree)[b]
+            tree = _apply_rule_with_timeout(rule, tree, path, _APPLY_RULE_TIMEOUT_S)
+        else:
+            steps = self.key_steps()
+            tree = split_rotations(self._tree(), steps[a], steps[b])
+        expr = expr_to_str(tree)
+        return expr, self.plan.carry(self._compile(expr))
+
+    def step(self, action):
+        kind, a, b = (int(x) for x in action)
+        self.steps += 1
+        invalid = not self.is_legal((kind, a, b))
+        old_time, old_best = self.curr_ops, self.best_score
+        if not invalid and kind != END:
+            try:
+                self._set_state(*self._apply(kind, a, b))
+            except Exception as e:          # does not compile, too large, or the rule failed or timed out
+                invalid = True
+                if self.verbose:
+                    print(f"[env] {ACTIONS[kind]} {a} {b} undone: {type(e).__name__}: {e}", flush=True)
+        self._remember()
+        self.best_score = max(self.best_score, self.score())
+        terminated = kind == END or self.steps >= self.max_steps
+        if self.reward == "best_so_far":
+            reward = 100.0 * (self.best_score - old_best) - float(invalid)
+        elif terminated:
+            reward = self.calculate_final_reward()
+        elif invalid:
+            reward = -1.0
+        else:
+            self._last_r_vec = np.array([(old_time - self.curr_ops) / old_time, 0.0], np.float32)
+            reward = float(self._last_r_vec[0])
+        return self._get_obs(), float(reward), terminated, False, self._step_info(reward, terminated, False)
+
+    def calculate_final_reward(self) -> float:
+        self._last_r_vec = np.array([(self.initial_ops - self.curr_ops) / self.initial_ops, 0.0], np.float32)
+        return 100.0 * float(self._last_r_vec[0])
+
+    def _step_info(self, reward, terminated=False, truncated=False):
+        info = super()._step_info(reward, terminated, truncated)
+        info.update(moved_mb=self.plan.moved / MB, best_time_ms=self.best[1].time_ms if self.best else None,
+                    start_time_ms=self.initial_ops, reward_mode=self.reward)
+        if terminated:                      # what the compiler would receive
+            info["best"] = None if self.best is None else dict(
+                expression=self.best[0], order=self.best[1].order, time_ms=self.best[1].time_ms,
+                peak_mb=self.best[1].peak / MB,
+                out=[x[:4] for x, out in zip(self.best[1].intervals, self.best[1].out) if out])
+        return info
+
+    # --------------------------------------------------------------------------------------- observation
+
+    def _get_obs(self, constraint_val=None) -> dict:
+        plan, program, n = self.plan, self.plan.program, len(self.plan.order)
+        size, log2 = self.scale, lambda x: float(np.log2(max(x, 1e-6)))
+        compute = max(program.compute_ms, 1e-9)      # 0 if the program only adds
+        key = max((x.bytes for x in plan.intervals if x.data[0] == "key"), default=0) / program.bytes_per_ms
+        steps, counts = self.key_steps(), rotations(self._tree())
+
+        ops = np.zeros((self.max_ops, len(OPS)), np.float32)
+        operands = np.full((self.max_ops, 2), -1, np.int32)
+        for k, i in enumerate(plan.order):
+            ops[k, KINDS.index(program.kind[i])] = 1.0
+            ops[k, len(KINDS):len(KINDS) + 3] = k / n, program.level[i], program.op_ms[i] / compute
+            for j, d in enumerate(program.deps[i][:2]):
+                operands[k, j] = plan.position[d]
+        ops[:n, len(KINDS) + 3] = plan.need / size
+        ops[:n, len(KINDS) + 4] = plan.memory / size - 1
+        ops[:n, len(KINDS) + 5] = plan.memory > self.limit
+
+        intervals = np.zeros((self.max_intervals, len(INTERVALS)), np.float32)
+        ends = np.full((self.max_intervals, 2), -1, np.int32)
+        of_key = np.full(self.max_intervals, -1, np.int32)
+        for k, (x, out) in enumerate(zip(plan.intervals, plan.out)):
+            free = size - max(plan.memory[part].max() for part in x.covered(n) if part.start < part.stop)
+            intervals[k, DATA.index(x.data[0])] = 1.0
+            intervals[k, len(DATA):] = out, x.wraps, x.start / n, x.end / n, x.bytes / size, free / size
+            ends[k] = x.start, x.end
+            if x.data[0] == "key" and x.data[1] in steps:
+                of_key[k] = steps.index(x.data[1])
+
+        keys = np.zeros((self.max_keys, len(KEYS)), np.float32)
+        for k, step in enumerate(steps):
+            keys[k] = step / max(1, steps[-1]), step in program.rotation_steps, log2(counts[step])
+
+        glob = np.array([log2(size / plan.need.max()), log2(size / plan.peak_all_in()), plan.peak / size - 1,
+                         plan.fits(self.limit), plan.time_ms / self.initial_ops, 1 - program.compute_ms / plan.time_ms,
+                         log2(key * n / compute), 1 - self.steps / self.max_steps, self.best_score,
+                         plan.default_out, self._unconstrained(), n / self.max_ops, len(steps) / self.max_keys], np.float32)
+        clip = lambda x: np.clip(x, -20.0, 20.0)
+        embedding = self._embed_expression(self.expression)
+        return {"observation": embedding, "globals": clip(glob), "ops": clip(ops), "op_operands": operands,
+                "intervals": clip(intervals), "interval_ops": ends, "interval_key": of_key, "keys": clip(keys),
+                **self.masks()}
