@@ -1,0 +1,474 @@
+#include <deque>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <heongpu/heongpu.hpp>
+
+#include <cmath>
+
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <chrono>
+#include <iostream>
+#include <iomanip>
+#include <cstdlib>
+#include <algorithm>
+
+#include <atomic>
+#include <thread>
+#include <cuda_runtime.h>
+
+#include <sstream>
+
+using namespace std;
+
+constexpr auto SCHEME = heongpu::Scheme::CKKS;
+
+std::vector<int> getRotationSteps() {
+    return {2, 1};
+}
+
+// Primes above the circuit's, used only by bootstrapping.
+constexpr int BOOT_LEVELS = 0;
+
+template <typename Operand, typename Op>
+void at_same_level(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y, Op op) {
+    while (x.depth() < y.depth()) ops.mod_drop_inplace(x);
+    if (y.depth() == x.depth()) { op(x, y); return; }
+    Operand aligned = y;
+    while (aligned.depth() < x.depth()) ops.mod_drop_inplace(aligned);
+    op(x, aligned);
+}
+
+// x op= y, at the same level.
+template <typename Operand>
+void add_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y) {
+    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops.add_inplace(a, b); });
+}
+template <typename Operand>
+void add_plain_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y) {
+    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops.add_plain_inplace(a, b); });
+}
+template <typename Operand>
+void sub_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y) {
+    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops.sub_inplace(a, b); });
+}
+template <typename Operand>
+void sub_plain_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y) {
+    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops.sub_plain_inplace(a, b); });
+}
+template <typename Operand>
+void multiply_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y) {
+    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops.multiply_inplace(a, b); });
+}
+template <typename Operand>
+void multiply_plain_inplace_aligned(heongpu::HEArithmeticOperator<SCHEME>& ops, heongpu::Ciphertext<SCHEME>& x, Operand& y) {
+    at_same_level(ops, x, y, [&](auto& a, auto& b) { ops.multiply_plain_inplace(a, b); });
+}
+
+void fhe(
+    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>>& encryptedInputs,
+    std::unordered_map<std::string, heongpu::Plaintext<SCHEME>>& encodedInputs,
+    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>>& encryptedOutputs,
+    std::unordered_map<std::string, heongpu::Plaintext<SCHEME>>& encodedOutputs,
+    heongpu::HEContext<SCHEME>& context,
+    heongpu::HEEncoder<SCHEME>& encoder,
+    heongpu::HEEncryptor<SCHEME>& encryptor,
+    heongpu::HEArithmeticOperator<SCHEME>& ops,
+    heongpu::Relinkey<SCHEME>& relin_key,
+    heongpu::Galoiskey<SCHEME>& galois_keys,
+    double scale = 1.0) {
+
+    // c4 is a REFERENCE to the live ciphertext in the map (we mutate it in place).
+    heongpu::Ciphertext<SCHEME>& c4 = encryptedInputs.at("c0");
+    // c3 is a REFERENCE to the live ciphertext in the map (we mutate it in place).
+    heongpu::Ciphertext<SCHEME>& c3 = encryptedInputs.at("c1");
+    // c2 is a REFERENCE to the live ciphertext in the map (we mutate it in place).
+    heongpu::Ciphertext<SCHEME>& c2 = encryptedInputs.at("c19");
+    // c1 is a REFERENCE to the live ciphertext in the map (we mutate it in place).
+    heongpu::Ciphertext<SCHEME>& c1 = encryptedInputs.at("c20");
+    // FHE Operations
+    heongpu::Ciphertext<SCHEME> c6(context);
+    c6 = c4;
+    ops.negate_inplace(c6);
+    add_inplace_aligned(ops, c6, c3);
+    heongpu::Ciphertext<SCHEME> c8(context);
+    c8 = c6;
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    add_inplace_aligned(ops, c6, c8);
+    c8 = c6;
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    multiply_inplace_aligned(ops, c6, c8);
+    ops.relinearize_inplace(c6, relin_key);
+    ops.rescale_inplace(c6);
+    ops.negate_inplace(c2);
+    add_inplace_aligned(ops, c1, c2);
+    c8 = c1;
+    ops.negate_inplace(c8);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    ops.rotate_rows_inplace(c8, galois_keys, 2);
+    sub_inplace_aligned(ops, c8, c1);
+    c2 = c8;
+    ops.rotate_rows_inplace(c2, galois_keys, 2);
+    ops.rotate_rows_inplace(c2, galois_keys, 2);
+    multiply_inplace_aligned(ops, c8, c2);
+    ops.relinearize_inplace(c8, relin_key);
+    ops.rescale_inplace(c8);
+    c2 = c8;
+    ops.rotate_rows_inplace(c2, galois_keys, 1);
+    ops.rotate_rows_inplace(c2, galois_keys, 1);
+    sub_inplace_aligned(ops, c3, c4);
+    c1 = c3;
+    ops.rotate_rows_inplace(c1, galois_keys, 2);
+    ops.rotate_rows_inplace(c1, galois_keys, 2);
+    ops.rotate_rows_inplace(c1, galois_keys, 2);
+    ops.rotate_rows_inplace(c1, galois_keys, 2);
+    add_inplace_aligned(ops, c3, c1);
+    c1 = c3;
+    ops.rotate_rows_inplace(c1, galois_keys, 2);
+    ops.rotate_rows_inplace(c1, galois_keys, 2);
+    multiply_inplace_aligned(ops, c3, c1);
+    ops.relinearize_inplace(c3, relin_key);
+    ops.rescale_inplace(c3);
+    c1 = c3;
+    ops.rotate_rows_inplace(c1, galois_keys, 1);
+    ops.rotate_rows_inplace(c1, galois_keys, 1);
+    add_inplace_aligned(ops, c1, c3);
+    ops.rotate_rows_inplace(c1, galois_keys, 1);
+    add_inplace_aligned(ops, c2, c1);
+    add_inplace_aligned(ops, c2, c6);
+
+    // Store outputs
+    encryptedOutputs["c81"] = c2;
+}
+
+struct GpuMemSampler {
+    std::atomic<bool> running{false};
+    std::atomic<size_t> peak_used{0};
+    std::thread th;
+
+    void start() {
+        peak_used = 0;
+        running = true;
+        th = std::thread([this]() {
+            while (running.load()) {
+                size_t used = heongpu::MemoryPool::instance()
+                                  .get_current_device_pool_memory_usage();
+                size_t prev = peak_used.load();
+                while (used > prev &&
+                       !peak_used.compare_exchange_weak(prev, used)) {}
+                std::this_thread::sleep_for(std::chrono::microseconds(100));
+            }
+        });
+    }
+
+    void stop() {
+        running = false;
+        if (th.joinable()) th.join();
+    }
+};
+
+int main(int argc, char **argv) {
+    int repetitions = 1;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "-repetitions" || arg == "--repetitions") && i + 1 < argc) {
+            repetitions = std::max(1, std::atoi(argv[++i]));
+        }
+    }
+
+    GpuMemSampler sampler;
+    sampler.start();
+
+    int poly_modulus_degree = 16384;
+    std::vector<int> q_bits = {55, 40, 40, 40};
+    std::vector<int> p_bits = {50, 50};
+    double scale = pow(2.0, 40);
+    heongpu::HEContext<SCHEME> context = heongpu::GenHEContext<SCHEME>();
+    context->set_poly_modulus_degree(poly_modulus_degree);
+    context->set_coeff_modulus_bit_sizes(q_bits, p_bits);
+    heongpu::MemoryPoolConfig pool_config = heongpu::MemoryPoolConfig::Defaults();
+    pool_config.max_host_bytes = static_cast<size_t>(16) << 30;
+    context->generate(pool_config);
+
+    heongpu::HEKeyGenerator<SCHEME> keygen(context);
+    heongpu::Secretkey<SCHEME> secret_key(context);
+    keygen.generate_secret_key(secret_key);
+    heongpu::Publickey<SCHEME> public_key(context);
+    keygen.generate_public_key(public_key, secret_key);
+    heongpu::Relinkey<SCHEME> relin_key(context);
+    keygen.generate_relin_key(relin_key, secret_key);
+
+    auto rotations = getRotationSteps();
+
+    cudaDeviceSynchronize();
+    auto t_keys_start = std::chrono::high_resolution_clock::now();
+    heongpu::Galoiskey<SCHEME> galois_keys(context, rotations);
+    if (!rotations.empty()) {
+        keygen.generate_galois_key(galois_keys, secret_key);
+    }
+    cudaDeviceSynchronize();
+    auto t_keys_end = std::chrono::high_resolution_clock::now();
+    double keys_elapsed = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(t_keys_end - t_keys_start).count();
+
+    size_t galois_keys_total_size = 0;
+    if (!rotations.empty()) {
+        struct ByteCounter : std::streambuf {
+            size_t bytes = 0;
+            std::streamsize xsputn(const char*, std::streamsize n) override { bytes += n; return n; }
+            int_type overflow(int_type c) override { if (c != traits_type::eof()) ++bytes; return c; }
+        } counter;
+        std::ostream key_stream(&counter);
+        galois_keys.save(key_stream);
+        galois_keys_total_size = counter.bytes;
+    }
+    std::cout << "rotation_keys_size_(MB): "
+              << galois_keys_total_size / (1024.0 * 1024.0) << "\n\n";
+
+    heongpu::HEEncoder<SCHEME> encoder(context);
+    heongpu::HEEncryptor<SCHEME> encryptor(context, public_key);
+    heongpu::HEDecryptor<SCHEME> decryptor(context, secret_key);
+    heongpu::HEArithmeticOperator<SCHEME> ops(context, encoder);
+
+    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> encryptedInputs;
+    std::unordered_map<std::string, heongpu::Plaintext<SCHEME>> encodedInputs;
+    std::unordered_map<std::string, heongpu::Ciphertext<SCHEME>> encryptedOutputs;
+    std::unordered_map<std::string, heongpu::Plaintext<SCHEME>> encodedOutputs;
+
+    std::size_t slot_count = encoder.slot_count();
+    std::vector<double> values(slot_count);
+    for (std::size_t i = 0; i < slot_count; i++) values[i] = static_cast<double>((i % 17) + 1) / 17.0;
+    cudaDeviceSynchronize();
+    auto t_enc_start = std::chrono::high_resolution_clock::now();
+    {
+        heongpu::Plaintext<SCHEME> pt(context);
+        encoder.encode(pt, values, scale);
+        heongpu::Ciphertext<SCHEME> ct(context);
+        encryptor.encrypt(ct, pt);
+        encryptedInputs["c0"] = ct;
+    }
+    {
+        heongpu::Plaintext<SCHEME> pt(context);
+        encoder.encode(pt, values, scale);
+        heongpu::Ciphertext<SCHEME> ct(context);
+        encryptor.encrypt(ct, pt);
+        encryptedInputs["c1"] = ct;
+    }
+    {
+        heongpu::Plaintext<SCHEME> pt(context);
+        encoder.encode(pt, values, scale);
+        heongpu::Ciphertext<SCHEME> ct(context);
+        encryptor.encrypt(ct, pt);
+        encryptedInputs["c19"] = ct;
+    }
+    {
+        heongpu::Plaintext<SCHEME> pt(context);
+        encoder.encode(pt, values, scale);
+        heongpu::Ciphertext<SCHEME> ct(context);
+        encryptor.encrypt(ct, pt);
+        encryptedInputs["c20"] = ct;
+    }
+    cudaDeviceSynchronize();
+    auto t_enc_end = std::chrono::high_resolution_clock::now();
+    double encrypt_ms = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(t_enc_end - t_enc_start).count();
+
+    std::vector<std::vector<double>> ref(50);
+    ref[4] = values;
+    ref[3] = values;
+    ref[2] = values;
+    ref[1] = values;
+    ref[6].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[6][i] = -ref[4][i];
+    ref[7].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[7][i] = ref[3][i] + ref[6][i];
+    std::vector<double>().swap(ref[6]);
+    ref[8].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[8][i] = ref[7][(i + 2 + slot_count) % slot_count];
+    ref[9].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[9][i] = ref[8][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[8]);
+    ref[10].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[10][i] = ref[9][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[9]);
+    ref[11].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[11][i] = ref[10][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[10]);
+    ref[12].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[12][i] = ref[7][i] + ref[11][i];
+    std::vector<double>().swap(ref[11]);
+    std::vector<double>().swap(ref[7]);
+    ref[13].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[13][i] = ref[12][(i + 2 + slot_count) % slot_count];
+    ref[14].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[14][i] = ref[13][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[13]);
+    ref[15].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[15][i] = ref[12][i] * ref[14][i];
+    std::vector<double>().swap(ref[14]);
+    std::vector<double>().swap(ref[12]);
+    ref[47] = ref[15];
+    std::vector<double>().swap(ref[15]);
+    ref[16].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[16][i] = -ref[2][i];
+    std::vector<double>().swap(ref[2]);
+    ref[17].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[17][i] = ref[1][i] + ref[16][i];
+    std::vector<double>().swap(ref[1]);
+    std::vector<double>().swap(ref[16]);
+    ref[18].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[18][i] = -ref[17][i];
+    ref[19].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[19][i] = ref[18][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[18]);
+    ref[20].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[20][i] = ref[19][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[19]);
+    ref[21].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[21][i] = ref[20][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[20]);
+    ref[22].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[22][i] = ref[21][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[21]);
+    ref[23].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[23][i] = ref[22][i] - ref[17][i];
+    std::vector<double>().swap(ref[17]);
+    std::vector<double>().swap(ref[22]);
+    ref[24].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[24][i] = ref[23][(i + 2 + slot_count) % slot_count];
+    ref[25].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[25][i] = ref[24][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[24]);
+    ref[26].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[26][i] = ref[23][i] * ref[25][i];
+    std::vector<double>().swap(ref[23]);
+    std::vector<double>().swap(ref[25]);
+    ref[48] = ref[26];
+    std::vector<double>().swap(ref[26]);
+    ref[27].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[27][i] = ref[48][(i + 1 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[48]);
+    ref[28].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[28][i] = ref[27][(i + 1 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[27]);
+    ref[29].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[29][i] = ref[3][i] - ref[4][i];
+    std::vector<double>().swap(ref[3]);
+    std::vector<double>().swap(ref[4]);
+    ref[30].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[30][i] = ref[29][(i + 2 + slot_count) % slot_count];
+    ref[31].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[31][i] = ref[30][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[30]);
+    ref[32].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[32][i] = ref[31][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[31]);
+    ref[33].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[33][i] = ref[32][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[32]);
+    ref[34].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[34][i] = ref[29][i] + ref[33][i];
+    std::vector<double>().swap(ref[33]);
+    std::vector<double>().swap(ref[29]);
+    ref[35].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[35][i] = ref[34][(i + 2 + slot_count) % slot_count];
+    ref[36].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[36][i] = ref[35][(i + 2 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[35]);
+    ref[37].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[37][i] = ref[34][i] * ref[36][i];
+    std::vector<double>().swap(ref[36]);
+    std::vector<double>().swap(ref[34]);
+    ref[49] = ref[37];
+    std::vector<double>().swap(ref[37]);
+    ref[38].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[38][i] = ref[49][(i + 1 + slot_count) % slot_count];
+    ref[39].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[39][i] = ref[38][(i + 1 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[38]);
+    ref[40].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[40][i] = ref[49][i] + ref[39][i];
+    std::vector<double>().swap(ref[39]);
+    std::vector<double>().swap(ref[49]);
+    ref[41].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[41][i] = ref[40][(i + 1 + slot_count) % slot_count];
+    std::vector<double>().swap(ref[40]);
+    ref[42].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[42][i] = ref[28][i] + ref[41][i];
+    std::vector<double>().swap(ref[41]);
+    std::vector<double>().swap(ref[28]);
+    ref[43].assign(slot_count, 0.0);
+    for (std::size_t i = 0; i < slot_count; ++i) ref[43][i] = ref[47][i] + ref[42][i];
+    std::vector<double>().swap(ref[42]);
+    std::vector<double>().swap(ref[47]);
+    std::unordered_map<std::string, std::vector<double>> expectedOutputs;
+    expectedOutputs["c81"] = ref[43];
+    bool precision_checked = true;
+
+    cudaDeviceSynchronize();
+    auto t_start = std::chrono::high_resolution_clock::now();
+    for (int rep = 0; rep < repetitions; ++rep) {
+        fhe(encryptedInputs, encodedInputs, encryptedOutputs, encodedOutputs, context, encoder, encryptor, ops, relin_key, galois_keys, scale);
+    }
+    cudaDeviceSynchronize();
+    auto t_end = std::chrono::high_resolution_clock::now();
+    double elapsed = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(t_end - t_start).count();
+    double compute_ms = elapsed / repetitions;
+
+    cudaDeviceSynchronize();
+    auto t_dec_start = std::chrono::high_resolution_clock::now();
+    double max_abs_error = 0.0;
+    for (auto& [name, ct] : encryptedOutputs) {
+        heongpu::Plaintext<SCHEME> pt_out(context);
+        decryptor.decrypt(pt_out, ct);
+
+        std::vector<double> out;
+        encoder.decode(out, pt_out);
+
+        std::cout << name << ": [" << out[0] << ", " << out[1] << ", " << out[2] << ", ...]\n";
+        if (precision_checked && expectedOutputs.count(name)) {
+            for (std::size_t i = 0; i < out.size() && i < expectedOutputs[name].size(); ++i) {
+                double diff = std::abs(static_cast<double>(out[i]) - expectedOutputs[name][i]);
+                if (diff > max_abs_error) max_abs_error = diff;
+            }
+        }
+    }
+    cudaDeviceSynchronize();
+    auto t_dec_end = std::chrono::high_resolution_clock::now();
+    double decrypt_ms = std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(t_dec_end - t_dec_start).count();
+
+    std::cout << "circuit_execution_time_(ms): " << compute_ms << "\n";
+    std::cout << "galois_keys_generation_time_(ms): " << keys_elapsed << "\n";
+    std::cout << "total_execution_time_(ms): " << (compute_ms + keys_elapsed) << "\n";
+    int level_start = (SCHEME == heongpu::Scheme::CKKS) ? static_cast<int>(q_bits.size()) - 1 - BOOT_LEVELS : 0;
+    int level_end = -1;
+    for (auto& [name, ct] : encryptedOutputs) {
+        level_end = ct.level();
+        break;
+    }
+    std::string max_err_json = precision_checked ? std::to_string(max_abs_error) : "null";
+    std::cout << "BENCHMARK_METRICS {\"repetitions\":" << repetitions
+              << ",\"encrypt_ms\":" << std::fixed << std::setprecision(3) << encrypt_ms
+              << ",\"compute_ms\":" << compute_ms
+              << ",\"decrypt_ms\":" << decrypt_ms
+              << ",\"galois_keys\":" << rotations.size()
+              << ",\"bootstrap_count\":0"
+              << ",\"level_start\":" << level_start
+              << ",\"level_end\":" << level_end
+              << ",\"max_abs_error\":" << max_err_json
+              << ",\"precision_checked\":" << (precision_checked ? "true" : "false")
+              << "}\n";
+
+    cudaDeviceSynchronize();
+    sampler.stop();
+    std::cout << "peak_gpu_memory_(MB): "
+              << sampler.peak_used.load() / (1024.0 * 1024.0) << "\n";
+
+    return 0;
+}
