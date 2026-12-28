@@ -42,9 +42,8 @@ export GOCACHE="$PROJ_ROOT/.gocache"
 echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | $(go version) | $(date)"
 
 # Jobs that start together share the build directory: one build at a time.
-LOCK=""
-command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
-$LOCK cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
+source "$PROJ_ROOT/scripts/memory_states.sh"   # with_lock
+with_lock "$PROJ_ROOT/build/.measure_lock.d" cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
 RUNNER="$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin"
 COSTS="$PROJ_ROOT/benchmarks/memory_costs"
 OUT="$PROJ_ROOT/RL/fhe_rl/datasets/memory_validation"

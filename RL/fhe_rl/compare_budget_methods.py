@@ -54,6 +54,9 @@ except ImportError:  # loaded as a plain module by scripts/e2e_budget_methods.py
 RL_DIR = Path(__file__).resolve().parent.parent
 STEP_RE = re.compile(r"rl_model_(\d+)_steps\.zip$")
 
+# A result holds whole programs; the largest are longer than the 131,072 characters a CSV field may have by default.
+csv.field_size_limit(sys.maxsize)
+
 
 def checkpoints(job: str) -> list[tuple[int, Path]]:
     found = []

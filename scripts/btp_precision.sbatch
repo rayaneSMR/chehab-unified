@@ -37,9 +37,8 @@ EXPORT=${EXPORT:-"$PROJ_ROOT/build/placement_work/resnet20_relu/lazy/resnet20_re
 if [ ! -f "$EXPORT" ]; then
   dir=$(dirname "$EXPORT")
   mkdir -p "$dir"
-  LOCK=""
-  command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
-  $LOCK cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
+  source "$PROJ_ROOT/scripts/memory_states.sh"   # with_lock
+  with_lock "$PROJ_ROOT/build/.measure_lock.d" cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
   ( cd "$dir" && "$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin" --benchmark resnet20_relu \
       --optimizer none --backend lattigo --bootstrap-placement lazy --export-program "$EXPORT" > generate.log 2>&1 )
 fi

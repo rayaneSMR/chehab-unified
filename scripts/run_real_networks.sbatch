@@ -56,9 +56,8 @@ export GOCACHE=${GOCACHE:-"$PROJ_ROOT/.gocache"}
 
 mkdir -p "$WORK"
 echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job ${SLURM_JOB_ID:-local} | commit $(git rev-parse --short HEAD) | $(date)"
-LOCK=""
-command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
-$LOCK cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}" | tail -n 1
+source "$PROJ_ROOT/scripts/memory_states.sh"   # with_lock
+with_lock "$PROJ_ROOT/build/.measure_lock.d" cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}" | tail -n 1
 RUNNER="$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin"
 
 SUMMARY="$WORK/summary.tsv"
@@ -143,6 +142,7 @@ for net in $NETWORKS; do
       vgg16_*) model="$MODELS/$id.pt" extra+=(--image "$(ls "$MODELS"/t2_resnet20_cifar10_silu-*.npz)");;
       resnet18_*) model="$MODELS/$id.pt" extra+=(--image "$(ls "$MODELS"/t2_mobilenet_tiny_silu-*.npz)");;
     esac
+    [ -s "$model" ] || { echo "$net: no model file $id* in $MODELS" >&2; exit 1; }
     "$PY" "$EXPORTER" "$model" "$WORK/$net.txt" "${extra[@]}" || { rm -f "$WORK/$net.txt"; exit 1; }
   fi
   case $net in mlp|lola|lenet) places=none;; *) places=$PLACEMENTS;; esac

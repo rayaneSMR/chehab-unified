@@ -44,9 +44,8 @@ export GOCACHE="$PROJ_ROOT/.gocache"
 
 echo "node ${SLURMD_NODENAME:-$HOSTNAME} | job $JOB | commit $(git rev-parse --short HEAD) | $(date)"
 
-LOCK=""
-command -v flock >/dev/null && LOCK="flock $PROJ_ROOT/build/.measure_lock"
-$LOCK cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
+source "$PROJ_ROOT/scripts/memory_states.sh"   # with_lock
+with_lock "$PROJ_ROOT/build/.measure_lock.d" cmake --build build --target dnn_tensor_benchmarks_runner_bin --parallel "${SLURM_CPUS_PER_TASK:-4}"
 RUNNER="$PROJ_ROOT/build/benchmarks/dnn_tensor/dnn_tensor_benchmarks_runner_bin"
 COSTS="$PROJ_ROOT/benchmarks/memory_costs"
 LATENCY=${LATENCY:-"$COSTS/oplatency/latency_resnet20_relu.tsv"}
