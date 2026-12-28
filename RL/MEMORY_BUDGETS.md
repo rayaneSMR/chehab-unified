@@ -362,7 +362,15 @@ sbatch --export=ALL,A=<A>,B=<B>,C=<C>,D=<D>,FHE_RL_NO_REVISIT=1 scripts/compare_
 
 The intervals are bootstraps over programs and seeds (Efron and Tibshirani 1993; over seeds as in Agarwal et al. 2021): 10,000 times, programs and seeds are drawn again with replacement and the difference is recomputed.
 
-**Whether a training still learns** (`scripts/training_progress.py`). For the last million steps, the share of episodes within budget and the C_exec reduction are taken as the median rollout of 10 equal parts and tested for a trend (Mann-Kendall), with the Theil-Sen slope as its size. Rewards are not compared: each method defines its own.
+**Measured end to end** (`scripts/e2e_budget_methods.sbatch`). The same comparison on encrypted runs, on the 46 CHEHAB benchmarks of the earlier end-to-end evaluation (`chehab_benchmarks.txt`, written from the C++ benchmarks by `scripts/extract_chehab_benchmarks.py`; the 69 programs of `benchmarks.txt` are 43 CHEHAB benchmarks and 26 random programs). Every distinct program, the benchmarks as written included, is compiled for Lattigo, built, and run 3 times alone on a node. It gives the execution time, the peak RAM and C_exec as reductions against the benchmark as written, the number of rotation keys, and the budgets met by the measured peak instead of the estimated one. Rotation keys are given as a number, not a reduction: a benchmark as written has no rotation, so no key.
+
+**Whether a training still learns** (`scripts/training_progress.py`). For the last million steps, the share of episodes within budget and the C_exec reduction are taken as the median rollout of 10 equal parts and tested for a trend (Mann-Kendall), with the Theil-Sen slope as its size. Rewards are not compared: each method defines its own. With `--program_order file` (8.9) these curves also follow the part of the dataset being read, so a trend is not proof of learning.
+
+### 8.9 The order of the training programs
+
+Every environment read `final_llm_dataset.txt` from the top, in the same order. The 8 parallel environments therefore trained on nearly the same programs at the same time, and the last 30% of the file, whose programs are about twice as long, came as one block. In the logs of the six runs with seeds 1–3, the share of episodes within budget jumps from about 50% to 98% and back, at a different step in each run.
+
+`--program_order random` draws, in each environment, a new random order for every pass over the dataset (random reshuffling, as usual in stochastic gradient training): each program is still seen once per pass, and a rollout mixes the whole dataset. The default stays `file`, so that earlier runs can be reproduced.
 
 ## 9. Files and commands
 
@@ -375,6 +383,7 @@ The intervals are bootstraps over programs and seeds (Efron and Tibshirani 1993;
 | `RL/fhe_rl/callbacks.py`, `train.py` | curriculum, λ logs |
 | `RL/fhe_rl/eval_budget_grid.py`, `payoff.py` | the budget-grid evaluation of a model |
 | `RL/fhe_rl/compare_budget_methods.py` | the comparison of methods over several seeds (8.8) |
+| `scripts/e2e_budget_methods.sbatch`, `e2e_budget_methods.py` | the same comparison on encrypted runs: execution time, peak RAM, keys (8.8) |
 | `scripts/training_progress.py` | learning curves and trend test from the training logs (8.8) |
 | `scripts/payoff_table.py` | M_min and M_fast per program |
 | `scripts/train_budget_multiplier.sbatch`, `scripts/compare_budget_multipliers.sbatch` | the comparison |

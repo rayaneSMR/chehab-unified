@@ -8,8 +8,8 @@
 #SBATCH -o logs/budget_grid.%j.log
 #SBATCH -e logs/budget_grid.%j.err
 
-# Comparison of the methods of scripts/train_budget_multiplier.sbatch over their seeds, on the 69 CHEHAB
-# benchmarks, for 8 budgets r = 0.357 ... 1.116 (evenly spaced in log r) and unconstrained
+# Comparison of the methods of scripts/train_budget_multiplier.sbatch over their seeds, on the 69 programs
+# of benchmarks.txt (43 CHEHAB benchmarks and 26 random programs), for 8 budgets r = 0.357 ... 1.116 (evenly spaced in log r) and unconstrained
 # (RL/fhe_rl/compare_budget_methods.py: what is measured, and the rule that names the better method).
 #
 #   sbatch --export=ALL,A=<job>:<job>:<job>,D=<job>:<job>:<job> scripts/compare_budget_multipliers.sbatch

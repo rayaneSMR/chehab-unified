@@ -7,7 +7,9 @@ For every selected expression of a dataset (one s-expression per line, optionall
      which also exports the program it generates (chehab-program/1);
   2. write the predictions for all expressions, before building or running anything: the unified
      model's peak, its components and the operation it happens at;
-  3. build each program and run it --runs times, recording the peak RAM it reports. The generated
+  3. build every program (--jobs at a time), then run them one after the other, alone, --runs times
+     each, recording the peak RAM it reports, the execution time of the circuit, the time to
+     generate the rotation keys and their number. The generated
      programs run with GOGC=1 (src/fheco/code_gen/gen_func_lattigo.cpp), so RSS follows the live set.
      With --probe, the program also prints its RSS after each setup step and before each operation
      (scripts/add_lattigo_probes.py), to fit the setup constants of the model.
@@ -33,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,6 +47,9 @@ from unified_memory import MB, PROFILES, load, peak_memory, ring_of  # noqa: E40
 from add_lattigo_probes import patch as add_rss_probes  # noqa: E402
 
 PEAK = re.compile(r"peak_ram_memory_\(MB\): ([\d.]+)")
+EXEC = re.compile(r"circuit_execution_time_\(ms\): ([\d.]+)")
+KEYGEN = re.compile(r"galois_keys_generation_time_\(ms\): ([\d.]+)")
+KEYS = re.compile(r'"galois_keys":(\d+)')
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
 # Arity of the scalar operators in the CHEHAB benchmarks; the LLM-generated training set also has
 # lines with unbalanced parentheses or other arities, which are not programs (one crashes the compiler).
@@ -142,6 +148,7 @@ def main():
     parser.add_argument("--compile_timeout", type=int, default=300,
                         help="seconds per compilation (a few seconds normally; some inputs make it loop)")
     parser.add_argument("--probe", action="store_true", help="print the RSS after each setup step and operation")
+    parser.add_argument("--jobs", type=int, default=1, help="compilations and builds at a time (runs are never parallel)")
     args = parser.parse_args()
 
     out = Path(args.out).resolve()
@@ -151,8 +158,8 @@ def main():
     print(f"{len(rows)} expressions from {args.dataset}", flush=True)
 
     # 1. Compile and export.
-    compiled = []
-    for i, name, expr in rows:
+    def compile_row(row):
+        i, name, expr = row
         work = out / str(i)
         work.mkdir(exist_ok=True)
         try:
@@ -160,7 +167,10 @@ def main():
         except subprocess.TimeoutExpired:
             error = "compilation timed out"
         print(f"[compile] {i} {name}: {error or 'ok'}", flush=True)
-        compiled.append((i, name, work, error))
+        return i, name, work, error
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        compiled = list(pool.map(compile_row, rows))
 
     # 2. Predictions, written before anything runs.
     fields = ["index", "name", "status", "log_n", "q", "p", "ring", "terms", "rotation_keys",
@@ -183,30 +193,41 @@ def main():
             w.writerow(row)
     print(f"[predict] {len(predictions)} predicted", flush=True)
 
-    # 3. Build and run.
+    # 3. Build.
+    def build_program(i, work):
+        """Seconds the build took, None if it failed."""
+        he = work / "he"
+        if args.probe:
+            text, info = add_rss_probes((he / "main.go").read_text())
+            (he / "main.go").write_text(text)
+            print(f"[probe] {i}: {info}", flush=True)
+        start = time.time()
+        try:
+            build = subprocess.run(["go", "build", "-o", "prog", "."], cwd=he, capture_output=True,
+                                   text=True, timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            print(f"[build] {i}: timed out", flush=True)
+            return None
+        if build.returncode != 0:
+            (work / "build.log").write_text(build.stdout + build.stderr)
+            print(f"[build] {i}: failed", flush=True)
+            return None
+        return round(time.time() - start, 1)
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        builds = {i: pool.submit(build_program, i, work) for i, _, work, _ in compiled if i in predictions}
+    print(f"[build] {sum(b.result() is not None for b in builds.values())} built", flush=True)
+
+    # 4. Run, one program at a time.
     with open(out / "measurements.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["index", "name", "run", "peak_ram_MB", "exit", "wall_s", "build_s"])
+        w = csv.DictWriter(f, fieldnames=["index", "name", "run", "peak_ram_MB", "exit", "wall_s", "build_s",
+                                          "exec_ms", "keygen_ms", "rotation_keys"])
         w.writeheader()
         for i, name, work, error in compiled:
-            if i not in predictions:
+            build_s = builds[i].result() if i in builds else None
+            if build_s is None:
                 continue
             he = work / "he"
-            if args.probe:
-                text, info = add_rss_probes((he / "main.go").read_text())
-                (he / "main.go").write_text(text)
-                print(f"[probe] {i}: {info}", flush=True)
-            start = time.time()
-            try:
-                build = subprocess.run(["go", "build", "-o", "prog", "."], cwd=he, capture_output=True,
-                                       text=True, timeout=args.timeout)
-            except subprocess.TimeoutExpired:
-                print(f"[build] {i}: timed out", flush=True)
-                continue
-            build_s = round(time.time() - start, 1)
-            if build.returncode != 0:
-                (work / "build.log").write_text(build.stdout + build.stderr)
-                print(f"[build] {i}: failed", flush=True)
-                continue
             for run in range(1, args.runs + 1):
                 start = time.time()
                 try:
@@ -217,7 +238,9 @@ def main():
                 (work / f"run_{run}.log").write_text(text)
                 m = PEAK.search(text)
                 w.writerow({"index": i, "name": name, "run": run, "peak_ram_MB": m.group(1) if m else "NA",
-                            "exit": status, "wall_s": round(time.time() - start, 1), "build_s": build_s})
+                            "exit": status, "wall_s": round(time.time() - start, 1), "build_s": build_s,
+                            **{k: x.group(1) if (x := p.search(text)) else "NA" for k, p in
+                               (("exec_ms", EXEC), ("keygen_ms", KEYGEN), ("rotation_keys", KEYS))}})
                 f.flush()
                 if status != 0:
                     break

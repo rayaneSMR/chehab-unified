@@ -121,6 +121,7 @@ class fheEnvUnified(gym.Env):
         memory_backend=None,
         budget_ratios=None,
         unconstrained_share=DEFAULT_UNCONSTRAINED_SHARE,
+        program_order="file",
     ):
         super().__init__()
 
@@ -135,6 +136,13 @@ class fheEnvUnified(gym.Env):
         self.max_expression_size = 10000
         self.embedding_dim = 256
         self.env_idx = env_idx
+        # Which program each episode starts from: "file", the programs in their order, the same in every
+        # environment; "random", a new random order for every pass over them, drawn from this
+        # environment's own generator, so that a rollout mixes the whole dataset and the parallel
+        # environments do not all see the same part of it at the same time.
+        if program_order not in ("file", "random"):
+            raise ValueError(f"program_order must be file or random, not {program_order!r}")
+        self.program_order = program_order
         self.embed_fallback_count = 0
         self._worker_logged = False
 
@@ -349,7 +357,12 @@ class fheEnvUnified(gym.Env):
             if explicit:
                 self.expression = options["expression"]
             else:
-                self.expression = self.expressions[self.current_index]
+                if self.program_order == "random":
+                    if self.current_index == 0:
+                        self._order = self.np_random.permutation(len(self.expressions))
+                    self.expression = self.expressions[self._order[self.current_index]]
+                else:
+                    self.expression = self.expressions[self.current_index]
                 self.current_index = (self.current_index + 1) % len(self.expressions)
             try:
                 self.initial_constraint = self.curr_constraint = self._estimate(self.expression)

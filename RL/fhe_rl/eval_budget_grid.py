@@ -111,12 +111,13 @@ def main():
             except Exception as e:
                 print(f"[{label}] {name}: {type(e).__name__}: {e}", flush=True)
                 continue
-            rows.append({"model": label, "program": name, "ratio": "none", **free,
+            rows.append({"model": label, "program": name, "start": expression, "ratio": "none", **free,
                          "reachable": "", "within": "", "speed": 1.0})
             for r in ratios:
                 res = episode(model, env, expression, r, preference)
                 reachable = (r >= reach[expression] - 1e-9) if expression in reach else ""
-                rows.append({"model": label, "program": name, "ratio": r, **res, "reachable": reachable,
+                rows.append({"model": label, "program": name, "start": expression, "ratio": r, **res,
+                             "reachable": reachable,
                              "within": res["m"] <= res["budget"] * (1 + 1e-9),
                              "speed": res["c"] / free["c"] if free["c"] else ""})
             print(f"[{label}] {name} done", flush=True)

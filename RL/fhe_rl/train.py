@@ -75,6 +75,7 @@ def train_agent(
     eval_prefs: str = None,
     budget_ratios: tuple = None,
     unconstrained_share: float = 0.25,
+    program_order: str = "file",
 ):
     set_random_seed(seed)
     
@@ -217,6 +218,9 @@ def train_agent(
                 from .utils import load_embeddings_from_config
                 worker_emb, _ = load_embeddings_from_config(embedder_type=embedder_type)
             extra = dict(morl_env_kwargs, env_idx=rank) if morl_env_kwargs else {}
+            # The evaluation keeps the file's order: it runs each benchmark once per preference.
+            if program_order != "file" and not is_eval:
+                extra["program_order"] = program_order
             env = EnvCls(
                 rules_list, exprs, max_positions=max_positions,
                 embeddings_model=worker_emb,

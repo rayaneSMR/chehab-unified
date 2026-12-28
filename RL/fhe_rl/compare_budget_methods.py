@@ -96,7 +96,7 @@ def evaluate(label: str, path: Path, out: Path, ratios: str, args) -> str | None
     """Run eval_budget_grid.py on one model; None, or what went wrong."""
     # The parameters are part of the name's stamp: a result of another model or grid is computed again.
     stamp = out.with_suffix(".done")
-    key = f"{path} {ratios} {args.dataset} {args.payoff} {args.env_key}\n"
+    key = f"{path} {ratios} {args.dataset} {args.payoff} {args.preference} {args.env_key}\n"
     if out.exists() and stamp.exists() and stamp.read_text() == key:
         print(f"{label}: already in {out}", flush=True)
         return None
@@ -105,7 +105,7 @@ def evaluate(label: str, path: Path, out: Path, ratios: str, args) -> str | None
     with open(log, "w") as f:
         code = subprocess.run([sys.executable, "-u", "-m", "fhe_rl.eval_budget_grid", "--models", f"{label}={path}",
                                "--dataset", args.dataset, "--payoff", args.payoff, "--ratios", ratios,
-                               "--out", str(out)], cwd=RL_DIR, stdout=f, stderr=subprocess.STDOUT).returncode
+                               "--preference", args.preference, "--out", str(out)], cwd=RL_DIR, stdout=f, stderr=subprocess.STDOUT).returncode
     if code:
         return f"{label}: exit code {code}, see {log}"
     stamp.write_text(key)
@@ -205,6 +205,9 @@ def report(paths: dict[str, list[Path]], out: Path, draws: int) -> None:
         w.writeheader()
         w.writerows(rows)
 
+    if min(len(ps) for ps in paths.values()) == 1:
+        print("\nOne training for at least one method: the intervals below cover the choice of programs, not the "
+              "difference another seed would make.")
     methods = list(data)
     rng = np.random.default_rng(0)
     for i, a in enumerate(methods):
@@ -231,6 +234,7 @@ def main():
     p.add_argument("--points", type=int, default=8)
     p.add_argument("--dataset", default="./fhe_rl/datasets/benchmarks.txt")
     p.add_argument("--payoff", default="./fhe_rl/datasets/payoff_depth/bench.csv")
+    p.add_argument("--preference", default="1,0", help="w = [speed, keys] the policies run at")
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--draws", type=int, default=10000, help="bootstrap draws")
     p.add_argument("--out", required=True, help="directory of the results")

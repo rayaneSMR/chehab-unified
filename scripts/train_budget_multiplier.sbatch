@@ -23,7 +23,12 @@
 #   for a in lagrangian_pid lagrangian_conditioned ppo_lagrangian; do
 #     sbatch --export=ALL,ALGO=$a scripts/train_budget_multiplier.sbatch; done
 #
-# The final model is RL/model_<job>_none_film_a_gnn.zip; then scripts/compare_budget_multipliers.sbatch.
+# Arguments after the script's name go to the training. For the range of budgets measured with
+# reduce-depth (RL/MEMORY_BUDGETS.md section 4) and the programs in random order (section 8.9):
+#   sbatch --export=... scripts/train_budget_multiplier.sbatch --budget_ratios 0.357,1.000 --program_order random
+#
+# The final model is RL/model_<job>_none_film_a_gnn.zip; then scripts/e2e_budget_methods.sbatch
+# (encrypted runs) or scripts/compare_budget_multipliers.sbatch (estimates only).
 
 set +u
 if [ -f "/share/apps/NYUAD5/miniconda/3-4.11.0/bin/activate" ]; then

@@ -91,6 +91,13 @@ def parse_arguments(args=None):
              "relative (--budget_ratios)",
     )
     train_parser.add_argument(
+        "--program_order",
+        choices=["file", "random"],
+        default="file",
+        help="Order of the training programs: 'file' (default, as before: the dataset's order, the same in "
+             "every environment) or 'random' (each environment draws a new order for every pass)",
+    )
+    train_parser.add_argument(
         "--budget_ratios",
         type=str,
         default=None,
@@ -619,6 +626,7 @@ def main(args=None):
                 budget_ratios=(tuple(float(r) for r in parsed_args.budget_ratios.split(","))
                                if parsed_args.budget_ratios else None),
                 unconstrained_share=parsed_args.unconstrained_share,
+                program_order=parsed_args.program_order,
             )
 
     # ─────────────────────────────── TEST ─────────────────────────────
