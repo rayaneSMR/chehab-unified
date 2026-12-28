@@ -769,3 +769,283 @@ best_so_far,0,"guided rewrites, then rule",13,0.6,0,0.27549
 best_so_far,0,"guided rewrites, then rule",13,0.6,1,0.27056
 best_so_far,0,"guided rewrites, then rule",13,0.9,0,1.0
 best_so_far,0,"guided rewrites, then rule",13,0.9,1,1.0
+best_so_far,0,"network, trained",0,0.1,0,0.60006
+best_so_far,0,"network, trained",0,0.1,1,0.60006
+best_so_far,0,"network, trained",0,0.1,2,0.48106
+best_so_far,0,"network, trained",0,0.3,0,0.3001
+best_so_far,0,"network, trained",0,0.3,1,0.38107
+best_so_far,0,"network, trained",0,0.3,2,0.3001
+best_so_far,0,"network, trained",0,0.4,0,1.0
+best_so_far,0,"network, trained",0,0.4,1,1.0
+best_so_far,0,"network, trained",0,0.4,2,1.0
+best_so_far,0,"network, trained",0,0.6,0,1.0
+best_so_far,0,"network, trained",0,0.6,1,1.0
+best_so_far,0,"network, trained",0,0.6,2,1.0
+best_so_far,0,"network, trained",0,0.9,0,1.0
+best_so_far,0,"network, trained",0,0.9,1,1.0
+best_so_far,0,"network, trained",0,0.9,2,1.0
+best_so_far,0,"network, trained",1,0.1,0,0.58428
+best_so_far,0,"network, trained",1,0.1,1,0.58428
+best_so_far,0,"network, trained",1,0.1,2,0.58428
+best_so_far,0,"network, trained",1,0.3,0,1.0
+best_so_far,0,"network, trained",1,0.3,1,1.0
+best_so_far,0,"network, trained",1,0.3,2,1.0
+best_so_far,0,"network, trained",1,0.4,0,1.0
+best_so_far,0,"network, trained",1,0.4,1,1.0
+best_so_far,0,"network, trained",1,0.4,2,1.0
+best_so_far,0,"network, trained",1,0.6,0,1.0
+best_so_far,0,"network, trained",1,0.6,1,0.64328
+best_so_far,0,"network, trained",1,0.6,2,1.0
+best_so_far,0,"network, trained",1,0.9,0,0.53997
+best_so_far,0,"network, trained",1,0.9,1,0.53997
+best_so_far,0,"network, trained",1,0.9,2,0.53997
+best_so_far,0,"network, trained",2,0.1,0,0.62153
+best_so_far,0,"network, trained",2,0.1,1,0.62153
+best_so_far,0,"network, trained",2,0.1,2,0.62153
+best_so_far,0,"network, trained",2,0.3,0,1.0
+best_so_far,0,"network, trained",2,0.3,1,1.0
+best_so_far,0,"network, trained",2,0.3,2,1.0
+best_so_far,0,"network, trained",2,0.4,0,1.0
+best_so_far,0,"network, trained",2,0.4,1,1.0
+best_so_far,0,"network, trained",2,0.4,2,1.0
+best_so_far,0,"network, trained",2,0.6,0,0.69843
+best_so_far,0,"network, trained",2,0.6,1,0.68747
+best_so_far,0,"network, trained",2,0.6,2,0.69843
+best_so_far,0,"network, trained",2,0.9,0,0.69843
+best_so_far,0,"network, trained",2,0.9,1,0.69843
+best_so_far,0,"network, trained",2,0.9,2,0.68747
+best_so_far,0,"network, trained",3,0.1,0,1.0
+best_so_far,0,"network, trained",3,0.1,1,1.0
+best_so_far,0,"network, trained",3,0.1,2,1.0
+best_so_far,0,"network, trained",3,0.3,0,1.0
+best_so_far,0,"network, trained",3,0.3,1,1.0
+best_so_far,0,"network, trained",3,0.3,2,1.0
+best_so_far,0,"network, trained",3,0.4,0,1.0
+best_so_far,0,"network, trained",3,0.4,1,1.0
+best_so_far,0,"network, trained",3,0.4,2,1.0
+best_so_far,0,"network, trained",3,0.6,0,1.0
+best_so_far,0,"network, trained",3,0.6,1,1.0
+best_so_far,0,"network, trained",3,0.6,2,1.0
+best_so_far,0,"network, trained",3,0.9,0,1.0
+best_so_far,0,"network, trained",3,0.9,1,1.0
+best_so_far,0,"network, trained",3,0.9,2,1.0
+best_so_far,0,"network, trained",4,0.1,0,0.62424
+best_so_far,0,"network, trained",4,0.1,1,0.62424
+best_so_far,0,"network, trained",4,0.1,2,0.62424
+best_so_far,0,"network, trained",4,0.3,0,0.46191
+best_so_far,0,"network, trained",4,0.3,1,0.68227
+best_so_far,0,"network, trained",4,0.3,2,0.68227
+best_so_far,0,"network, trained",4,0.4,0,0.46191
+best_so_far,0,"network, trained",4,0.4,1,0.46191
+best_so_far,0,"network, trained",4,0.4,2,0.63443
+best_so_far,0,"network, trained",4,0.6,0,0.27998
+best_so_far,0,"network, trained",4,0.6,1,0.27998
+best_so_far,0,"network, trained",4,0.6,2,0.27998
+best_so_far,0,"network, trained",4,0.9,0,0.27998
+best_so_far,0,"network, trained",4,0.9,1,0.27998
+best_so_far,0,"network, trained",4,0.9,2,0.27998
+best_so_far,0,"network, trained",5,0.1,0,0.62056
+best_so_far,0,"network, trained",5,0.1,1,0.62056
+best_so_far,0,"network, trained",5,0.1,2,0.62056
+best_so_far,0,"network, trained",5,0.3,0,1.0
+best_so_far,0,"network, trained",5,0.3,1,1.0
+best_so_far,0,"network, trained",5,0.3,2,1.0
+best_so_far,0,"network, trained",5,0.4,0,1.0
+best_so_far,0,"network, trained",5,0.4,1,1.0
+best_so_far,0,"network, trained",5,0.4,2,0.94099
+best_so_far,0,"network, trained",5,0.6,0,0.72469
+best_so_far,0,"network, trained",5,0.6,1,0.6891
+best_so_far,0,"network, trained",5,0.6,2,0.72469
+best_so_far,0,"network, trained",5,0.9,0,0.72469
+best_so_far,0,"network, trained",5,0.9,1,0.72469
+best_so_far,0,"network, trained",5,0.9,2,0.6891
+best_so_far,0,"network, trained",6,0.1,0,0.37086
+best_so_far,0,"network, trained",6,0.1,1,0.37086
+best_so_far,0,"network, trained",6,0.1,2,0.37086
+best_so_far,0,"network, trained",6,0.3,0,0.77993
+best_so_far,0,"network, trained",6,0.3,1,0.77993
+best_so_far,0,"network, trained",6,0.3,2,0.77993
+best_so_far,0,"network, trained",6,0.4,0,0.77349
+best_so_far,0,"network, trained",6,0.4,1,0.67865
+best_so_far,0,"network, trained",6,0.4,2,0.67865
+best_so_far,0,"network, trained",6,0.6,0,0.77349
+best_so_far,0,"network, trained",6,0.6,1,0.81354
+best_so_far,0,"network, trained",6,0.6,2,0.77349
+best_so_far,0,"network, trained",6,0.9,0,0.77349
+best_so_far,0,"network, trained",6,0.9,1,0.67235
+best_so_far,0,"network, trained",6,0.9,2,0.67865
+best_so_far,0,"network, trained",7,0.1,0,0.43277
+best_so_far,0,"network, trained",7,0.1,1,0.41318
+best_so_far,0,"network, trained",7,0.1,2,0.42297
+best_so_far,0,"network, trained",7,0.3,0,0.29118
+best_so_far,0,"network, trained",7,0.3,1,0.29118
+best_so_far,0,"network, trained",7,0.3,2,0.29563
+best_so_far,0,"network, trained",7,0.4,0,1.0
+best_so_far,0,"network, trained",7,0.4,1,0.95383
+best_so_far,0,"network, trained",7,0.4,2,1.0
+best_so_far,0,"network, trained",7,0.6,0,0.74247
+best_so_far,0,"network, trained",7,0.6,1,1.0
+best_so_far,0,"network, trained",7,0.6,2,0.80355
+best_so_far,0,"network, trained",7,0.9,0,0.52982
+best_so_far,0,"network, trained",7,0.9,1,0.52982
+best_so_far,0,"network, trained",7,0.9,2,0.71181
+best_so_far,0,"network, trained",8,0.1,0,0.44862
+best_so_far,0,"network, trained",8,0.1,1,0.46385
+best_so_far,0,"network, trained",8,0.1,2,0.46385
+best_so_far,0,"network, trained",8,0.3,0,0.34352
+best_so_far,0,"network, trained",8,0.3,1,0.34352
+best_so_far,0,"network, trained",8,0.3,2,0.34352
+best_so_far,0,"network, trained",8,0.4,0,0.5976
+best_so_far,0,"network, trained",8,0.4,1,1.0
+best_so_far,0,"network, trained",8,0.4,2,1.0
+best_so_far,0,"network, trained",8,0.6,0,0.34849
+best_so_far,0,"network, trained",8,0.6,1,0.34849
+best_so_far,0,"network, trained",8,0.6,2,0.34849
+best_so_far,0,"network, trained",8,0.9,0,0.34849
+best_so_far,0,"network, trained",8,0.9,1,0.34849
+best_so_far,0,"network, trained",8,0.9,2,0.34849
+best_so_far,0,"network, trained",9,0.1,0,0.43102
+best_so_far,0,"network, trained",9,0.1,1,0.5349
+best_so_far,0,"network, trained",9,0.1,2,0.66951
+best_so_far,0,"network, trained",9,0.3,0,0.2883
+best_so_far,0,"network, trained",9,0.3,1,0.272
+best_so_far,0,"network, trained",9,0.3,2,0.38978
+best_so_far,0,"network, trained",9,0.4,0,0.20815
+best_so_far,0,"network, trained",9,0.4,1,0.2282
+best_so_far,0,"network, trained",9,0.4,2,0.23068
+best_so_far,0,"network, trained",9,0.6,0,0.20815
+best_so_far,0,"network, trained",9,0.6,1,0.20815
+best_so_far,0,"network, trained",9,0.6,2,0.20815
+best_so_far,0,"network, trained",9,0.9,0,1.0
+best_so_far,0,"network, trained",9,0.9,1,1.0
+best_so_far,0,"network, trained",9,0.9,2,1.0
+best_so_far,0,"network, trained",10,0.1,0,0.67055
+best_so_far,0,"network, trained",10,0.1,1,0.70016
+best_so_far,0,"network, trained",10,0.1,2,0.62435
+best_so_far,0,"network, trained",10,0.3,0,0.3812
+best_so_far,0,"network, trained",10,0.3,1,0.3636
+best_so_far,0,"network, trained",10,0.3,2,0.31849
+best_so_far,0,"network, trained",10,0.4,0,0.29262
+best_so_far,0,"network, trained",10,0.4,1,0.36096
+best_so_far,0,"network, trained",10,0.4,2,0.27801
+best_so_far,0,"network, trained",10,0.6,0,0.24709
+best_so_far,0,"network, trained",10,0.6,1,0.24709
+best_so_far,0,"network, trained",10,0.6,2,0.28124
+best_so_far,0,"network, trained",10,0.9,0,1.0
+best_so_far,0,"network, trained",10,0.9,1,1.0
+best_so_far,0,"network, trained",10,0.9,2,1.0
+best_so_far,0,"network, trained",11,0.1,0,0.65724
+best_so_far,0,"network, trained",11,0.1,1,0.56065
+best_so_far,0,"network, trained",11,0.1,2,0.66146
+best_so_far,0,"network, trained",11,0.3,0,0.38232
+best_so_far,0,"network, trained",11,0.3,1,0.32605
+best_so_far,0,"network, trained",11,0.3,2,0.38844
+best_so_far,0,"network, trained",11,0.4,0,0.31573
+best_so_far,0,"network, trained",11,0.4,1,0.29966
+best_so_far,0,"network, trained",11,0.4,2,0.31573
+best_so_far,0,"network, trained",11,0.6,0,0.32124
+best_so_far,0,"network, trained",11,0.6,1,0.27807
+best_so_far,0,"network, trained",11,0.6,2,0.28886
+best_so_far,0,"network, trained",11,0.9,0,1.0
+best_so_far,0,"network, trained",11,0.9,1,1.0
+best_so_far,0,"network, trained",11,0.9,2,1.0
+best_so_far,0,"network, trained",12,0.1,0,0.64512
+best_so_far,0,"network, trained",12,0.1,1,0.65909
+best_so_far,0,"network, trained",12,0.1,2,0.67517
+best_so_far,0,"network, trained",12,0.3,0,0.51726
+best_so_far,0,"network, trained",12,0.3,1,0.43223
+best_so_far,0,"network, trained",12,0.3,2,0.38863
+best_so_far,0,"network, trained",12,0.4,0,0.30843
+best_so_far,0,"network, trained",12,0.4,1,0.31233
+best_so_far,0,"network, trained",12,0.4,2,0.3602
+best_so_far,0,"network, trained",12,0.6,0,0.34596
+best_so_far,0,"network, trained",12,0.6,1,0.27436
+best_so_far,0,"network, trained",12,0.6,2,0.31016
+best_so_far,0,"network, trained",12,0.9,0,1.0
+best_so_far,0,"network, trained",12,0.9,1,1.0
+best_so_far,0,"network, trained",12,0.9,2,1.0
+best_so_far,0,"network, trained",13,0.1,0,0.78542
+best_so_far,0,"network, trained",13,0.1,1,0.7902
+best_so_far,0,"network, trained",13,0.1,2,0.81941
+best_so_far,0,"network, trained",13,0.3,0,0.46012
+best_so_far,0,"network, trained",13,0.3,1,0.47533
+best_so_far,0,"network, trained",13,0.3,2,0.54902
+best_so_far,0,"network, trained",13,0.4,0,0.34765
+best_so_far,0,"network, trained",13,0.4,1,0.31142
+best_so_far,0,"network, trained",13,0.4,2,0.40422
+best_so_far,0,"network, trained",13,0.6,0,0.3337
+best_so_far,0,"network, trained",13,0.6,1,0.3214
+best_so_far,0,"network, trained",13,0.6,2,0.30663
+best_so_far,0,"network, trained",13,0.9,0,1.0
+best_so_far,0,"network, trained",13,0.9,1,1.0
+best_so_far,0,"network, trained",13,0.9,2,1.0
+best_so_far,0,"network, trained, best choice",0,0.1,0,0.60006
+best_so_far,0,"network, trained, best choice",0,0.3,0,0.3001
+best_so_far,0,"network, trained, best choice",0,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",0,0.6,0,1.0
+best_so_far,0,"network, trained, best choice",0,0.9,0,1.0
+best_so_far,0,"network, trained, best choice",1,0.1,0,0.58428
+best_so_far,0,"network, trained, best choice",1,0.3,0,1.0
+best_so_far,0,"network, trained, best choice",1,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",1,0.6,0,0.64328
+best_so_far,0,"network, trained, best choice",1,0.9,0,0.53997
+best_so_far,0,"network, trained, best choice",2,0.1,0,0.62153
+best_so_far,0,"network, trained, best choice",2,0.3,0,1.0
+best_so_far,0,"network, trained, best choice",2,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",2,0.6,0,0.72398
+best_so_far,0,"network, trained, best choice",2,0.9,0,0.72398
+best_so_far,0,"network, trained, best choice",3,0.1,0,1.0
+best_so_far,0,"network, trained, best choice",3,0.3,0,1.0
+best_so_far,0,"network, trained, best choice",3,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",3,0.6,0,1.0
+best_so_far,0,"network, trained, best choice",3,0.9,0,1.0
+best_so_far,0,"network, trained, best choice",4,0.1,0,0.62424
+best_so_far,0,"network, trained, best choice",4,0.3,0,0.68227
+best_so_far,0,"network, trained, best choice",4,0.4,0,0.63443
+best_so_far,0,"network, trained, best choice",4,0.6,0,0.27998
+best_so_far,0,"network, trained, best choice",4,0.9,0,0.27998
+best_so_far,0,"network, trained, best choice",5,0.1,0,0.62056
+best_so_far,0,"network, trained, best choice",5,0.3,0,1.0
+best_so_far,0,"network, trained, best choice",5,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",5,0.6,0,0.72469
+best_so_far,0,"network, trained, best choice",5,0.9,0,0.72469
+best_so_far,0,"network, trained, best choice",6,0.1,0,0.37086
+best_so_far,0,"network, trained, best choice",6,0.3,0,0.77993
+best_so_far,0,"network, trained, best choice",6,0.4,0,0.67865
+best_so_far,0,"network, trained, best choice",6,0.6,0,0.67865
+best_so_far,0,"network, trained, best choice",6,0.9,0,0.67235
+best_so_far,0,"network, trained, best choice",7,0.1,0,0.43811
+best_so_far,0,"network, trained, best choice",7,0.3,0,0.29118
+best_so_far,0,"network, trained, best choice",7,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",7,0.6,0,0.74247
+best_so_far,0,"network, trained, best choice",7,0.9,0,0.71181
+best_so_far,0,"network, trained, best choice",8,0.1,0,0.44405
+best_so_far,0,"network, trained, best choice",8,0.3,0,0.34352
+best_so_far,0,"network, trained, best choice",8,0.4,0,1.0
+best_so_far,0,"network, trained, best choice",8,0.6,0,0.34849
+best_so_far,0,"network, trained, best choice",8,0.9,0,0.34849
+best_so_far,0,"network, trained, best choice",9,0.1,0,0.70016
+best_so_far,0,"network, trained, best choice",9,0.3,0,0.35337
+best_so_far,0,"network, trained, best choice",9,0.4,0,0.26073
+best_so_far,0,"network, trained, best choice",9,0.6,0,0.20815
+best_so_far,0,"network, trained, best choice",9,0.9,0,1.0
+best_so_far,0,"network, trained, best choice",10,0.1,0,0.76433
+best_so_far,0,"network, trained, best choice",10,0.3,0,0.53453
+best_so_far,0,"network, trained, best choice",10,0.4,0,0.47789
+best_so_far,0,"network, trained, best choice",10,0.6,0,0.23571
+best_so_far,0,"network, trained, best choice",10,0.9,0,1.0
+best_so_far,0,"network, trained, best choice",11,0.1,0,0.74496
+best_so_far,0,"network, trained, best choice",11,0.3,0,0.52315
+best_so_far,0,"network, trained, best choice",11,0.4,0,0.476
+best_so_far,0,"network, trained, best choice",11,0.6,0,0.23489
+best_so_far,0,"network, trained, best choice",11,0.9,0,1.0
+best_so_far,0,"network, trained, best choice",12,0.1,0,0.75153
+best_so_far,0,"network, trained, best choice",12,0.3,0,0.6273
+best_so_far,0,"network, trained, best choice",12,0.4,0,0.50106
+best_so_far,0,"network, trained, best choice",12,0.6,0,0.2566
+best_so_far,0,"network, trained, best choice",12,0.9,0,1.0
+best_so_far,0,"network, trained, best choice",13,0.1,0,0.76036
+best_so_far,0,"network, trained, best choice",13,0.3,0,0.62774
+best_so_far,0,"network, trained, best choice",13,0.4,0,0.57522
+best_so_far,0,"network, trained, best choice",13,0.6,0,0.24761
+best_so_far,0,"network, trained, best choice",13,0.9,0,1.0
