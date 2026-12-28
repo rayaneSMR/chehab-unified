@@ -432,3 +432,50 @@ def test_reward_a_judges_the_delivered_program(env):
         assert episode("last")[0] == pytest.approx(0, abs=1e-3)
     finally:
         env.judge = "delivered"
+
+
+def test_a_program_that_grows_without_end_is_refused(env):
+    """Each limit makes the action fail: the program stays, and the episode goes on."""
+    env.reset(options=dict(expression=ROTATIONS, budget_share=0.9))
+    before, action = state(env), (REWRITE, *map(int, np.argwhere(env.rewrite_mask())[0]))
+    chars, operations = env.max_chars, env.estimator.max_ops
+    try:
+        for limits in ((10, operations), (chars, 2)):
+            env.max_chars, env.estimator.max_ops = limits
+            env.forget()
+            env.failed = {}
+            _, reward, finished, _, info = env.step(action)
+            assert info["undone"] and reward == -1 and not finished and state(env) == before
+    finally:
+        env.max_chars, env.estimator.max_ops = chars, operations
+        env.forget()
+    env.failed = {}
+    assert not env.step(action)[4]["undone"]
+
+
+def test_a_compiler_that_does_not_answer_is_stopped(env, monkeypatch):
+    import threading
+    from fhe_rl.compiled_memory import CompileError
+    killed = threading.Event()
+
+    class Process:
+        def kill(self):
+            killed.set()
+
+        def poll(self):
+            return None
+
+    class Server:                       # as CompilerServer when its process dies
+        proc = Process()
+
+        def compile(self, run_dir, export):
+            assert killed.wait(20), "the compiler was not stopped"
+            raise CompileError("the compiler server stopped")
+    with monkeypatch.context() as m:
+        m.setattr(env.estimator, "server", Server())
+        m.setattr(env.estimator, "max_seconds", 0.3)
+        env.forget()
+        with pytest.raises(EstimateError):
+            env._compile(ROTATIONS)
+    env.forget()
+    env._compile(ROTATIONS)             # the next program compiles

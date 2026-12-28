@@ -48,7 +48,7 @@ an option to remove it:
     short_only   OFFLOAD only if memory is short: the plan is over the budget, or some data that is out cannot be
                  kept. Else everything can still be kept, one after the other until memory is short. And REORDER
                  only if some data is out or the plan is over the budget: else no order can be faster.
-    hide_failed  a rewrite that failed (does not compile, too large, too long) is not offered again for this
+    hide_failed  a rewrite that failed (does not compile, over max_ops, max_chars or max_seconds) is not offered again for this
                  program in the episode.
 
 ``phases``: which kinds of decisions can follow each other, for the comparisons. Only the masks differ.
@@ -60,6 +60,7 @@ Tests: tests/test_agent_plan.py, tests/test_env_agent.py. The current agent (env
 from __future__ import annotations
 
 import os
+import threading
 from collections import deque
 
 import gymnasium as gym
@@ -138,21 +139,36 @@ def derotate(tree, rule):
 # ------------------------------------------------------------------------------------------ the environment
 
 class AgentEstimator(CompiledMemoryEstimator):
-    """The memory estimator as it is, which also gives the compiled program of each expression."""
+    """The memory estimator as it is, which also gives the compiled program of each expression. The compiler is stopped
+    after ``max_seconds``: the program then counts as one that does not compile."""
 
-    def __init__(self, *args, repeated: bool = True, cache_size: int = 4_000, **kwargs):
+    def __init__(self, *args, repeated: bool = True, cache_size: int = 4_000, max_ops: int = 512, max_seconds: float = 60, **kwargs):
         super().__init__(*args, cache_size=cache_size, **kwargs)
-        self.repeated = repeated
+        self.repeated, self.max_ops, self.max_seconds, self.compilations = repeated, max_ops, max_seconds, 0
+
+    def _stop(self):
+        process = self.server.proc
+        if process is not None:
+            process.kill()              # its reader gets an end of file: CompileError, and a new process for the next program
 
     def program(self, expr):
-        self.compilations = getattr(self, "compilations", 0) + 1        # the effort of a method
-        self._last = super().program(expr)
+        self.compilations += 1          # the effort of a method
+        timer = threading.Timer(self.max_seconds, self._stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            self._last = super().program(expr)
+        finally:
+            timer.cancel()
         return self._last
 
     def details(self, expr) -> dict:
         found = super().details(expr)       # raises CompileError; compiles only if not cached
         if "agent" not in found:
             try:
+                operations = sum(t["role"] == "op" for t in self._last["terms"])
+                if operations > self.max_ops:       # before the rest, which would take long
+                    raise UnsupportedProgram(f"too large: {operations} operations")
                 found["agent"] = CompiledProgram(self._last, self.repeated)
             except Exception as e:          # kept: self._last is only this program's now
                 found["agent"] = e
@@ -169,7 +185,7 @@ class fheEnvAgent(fheEnvUnified):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
                  max_intervals=512, max_keys=32, memory_backend=None, record_states=False,
                  useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, short_only=True, hide_failed=True, max_embedded=4_000,
-                 max_cached=300, phases="interleaved", low_share=None, judge="delivered", **kwargs):
+                 max_cached=300, max_chars=200_000, max_seconds=60, phases="interleaved", low_share=None, judge="delivered", **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
@@ -189,7 +205,9 @@ class fheEnvAgent(fheEnvUnified):
                          memory_backend=memory_backend, **kwargs)
         self.estimator.close()
         self.estimator = self.noise_estimator = AgentEstimator(
-            backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated, cache_size=max_cached)
+            backend=memory_backend or os.environ.get("FHE_RL_MEMORY_BACKEND", "lattigo"), repeated=repeated, cache_size=max_cached,
+            max_ops=max_ops, max_seconds=max_seconds)
+        self.max_chars = max_chars
         # What is kept to go faster, per environment. The sizes of env_unified filled 6 GB with the networks.
         self._MASK_CACHE_MAX, self._EMB_CACHE_MAX = 2_000, 5_000
         self.max_steps, self.max_ops, self.max_intervals, self.max_keys = max_steps, max_ops, max_intervals, max_keys
@@ -556,6 +574,8 @@ class fheEnvAgent(fheEnvUnified):
             steps = self.key_steps()
             tree = split_rotations(self._tree(), steps[a], steps[b])
         expr = expr_to_str(tree)
+        if len(expr) > self.max_chars:      # a rule that copies its operands can double the expression, again and again
+            raise UnsupportedProgram(f"too long: {len(expr):,} characters")
         return expr, self.plan.carry(self._compile(expr))
 
     def step(self, action):

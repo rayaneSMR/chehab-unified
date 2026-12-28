@@ -26,7 +26,7 @@ cd "$PROJ_ROOT"
 source scripts/agent_env.sh
 
 echo "=================== tests of the environment and of the network"
-python3 -m pytest -p no:cacheprovider -q -rs tests/test_env_agent.py tests/test_policy_agent.py || { echo "THE TESTS FAILED: no training"; exit 1; }
+python3 -m pytest -p no:cacheprovider -q -rs tests/test_env_agent.py tests/test_policy_agent.py tests/test_train_agent_small.py || { echo "THE TESTS FAILED: no training"; exit 1; }
 echo "TESTS PASSED"
 
 echo "=================== small training"

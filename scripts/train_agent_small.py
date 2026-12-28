@@ -82,6 +82,8 @@ def make_env(rank, reward, backend, max_steps, seed, exprs, phases="interleaved"
 METHODS = {"random actions": "random", "network, not trained": "untrained", "simple rule, no rewriting": "",
            "rewrites, then simple rule": "", "guided rewrites, then rule": "", "network, trained": "trained", "network, trained, best choice": "trained_best_choice"}
 _own = {}                           # what a process of the evaluation keeps between two tasks
+EPISODE_SECONDS = 900               # an episode of the tests stops there and delivers its best program: 6 to 25 s are usual
+ANSWER_SECONDS = 3600               # no answer for so long: a process of the tests is blocked or dead
 
 
 def start_process(reward, backend, max_steps, seed, exprs, rewrites, phases, judge):
@@ -128,20 +130,32 @@ def one_episode(task) -> tuple:
         (lambda obs: policy.predict(obs, deterministic="best choice" in method)[0])
     obs, _ = env.reset(options=dict(expression=expr, budget_share=share))
     steps, finished = [], False
-    while not finished:
+    while not finished and time.time() - began < EPISODE_SECONDS:
         obs, reward, finished, _, info = env.step(act(obs))
         steps.append((info, reward, finished))
+    if not finished:
+        obs, reward, finished, _, info = env.step((5, 0, 0))        # END
+        steps.append((info, reward, finished))
+        print(f"note: {method}, program {p} at {share:.0%}: stopped after {EPISODE_SECONDS} s and {len(steps)} actions", flush=True)
     return p, share, info["best"] and info["best"]["time_ms"] / info["start_time_ms"], steps, effort()
 
 
 def evaluate(pool, method, programs, shares, episodes, log=None, weights=None) -> tuple:
     """(program, share) -> per episode, time of the delivered program / of the starting plan (None: nothing fits), and
-    the same for the effort."""
+    the same for the effort. If a process does not answer any more, the cases without a result stay empty."""
     start, found = time.time(), {(p, share): [] for p in range(programs) for share in shares}
     efforts = {case: [] for case in found}
     # The last programs, the longest, first: no process waits for one of them at the end.
     tasks = [(method, weights, p, share, i) for p in reversed(range(programs)) for share in shares for i in range(episodes)]
-    for p, share, value, steps, effort in pool.imap(one_episode, tasks):
+    answers = pool.imap(one_episode, tasks)
+    for _ in tasks:
+        try:
+            p, share, value, steps, effort = answers.next(timeout=ANSWER_SECONDS)
+        except multiprocessing.TimeoutError:
+            print(f"WARNING: {method}: no answer for {ANSWER_SECONDS} s, the test stops with {sum(map(len, found.values()))} "
+                  f"episodes of {len(tasks)}", flush=True)
+            pool.terminate()
+            break
         found[p, share].append(value)
         efforts[p, share].append(effort)
         for info, reward, finished in steps:
@@ -167,11 +181,15 @@ def save(results: dict, efforts: dict, a, name: str):
 def report(title: str, results: dict, efforts: dict, named: list):
     """The two tables: the mean of each method, then each program and limit."""
     # Compared only where every method always delivers something that fits.
-    common = [c for c in results["random actions"] if all(None not in found[c] for found in results.values())]
+    whole = {m: found for m, found in results.items() if all(found.values())}      # a blocked test has cases without a result
+    common = [c for c in results["random actions"] if all(None not in found[c] for found in whole.values())]
     print(f"\n{title} | time of the delivered program / of the starting plan (below 1: faster), mean over "
           f"{len(common)} cases (program x budget) where all the methods always fit")
     print(f"{'method':32s} {'time':>6s} {'worst case':>10s} {'compiled':>8s} {'seconds':>7s}   episodes that deliver nothing, all {len(results['random actions'])} cases")
     for method, found in [("starting plan", None), *results.items()]:
+        if found and method not in whole:
+            print(f"{method:32s} incomplete: {sum(map(bool, found.values()))} cases of {len(found)}, see CASES")
+            continue
         case = [np.mean(found[c]) for c in common] if found else [1.0]
         nothing = f"{np.mean([t is None for x in found.values() for t in x]):.0%}" if found else ""
         n, s = np.mean([x for e in efforts[method].values() for x in e], 0) if found else (0, 0)       # per episode
@@ -244,6 +262,8 @@ def main():
             for m, n in names.items():
                 results[m], efforts[m] = evaluate(p, m, len(exprs), shares, n, saved(m), str(weights))
                 save(results, efforts, a, name)          # now: a job can be stopped before its end
+                if not all(results[m].values()):         # its processes were stopped
+                    break
         p.join()
 
     results, efforts = {}, {}
