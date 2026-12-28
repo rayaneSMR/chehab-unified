@@ -13,11 +13,14 @@ Which model of each run (--step):
 Each model is evaluated by its own process (eval_budget_grid.py, --workers at a time) into
 <out>/<label>_<job>.csv, then the seeds are put together. A file that is complete is not computed again.
 
-Budgets: --points values from --range, evenly spaced in log r, as training samples them.
+Budgets: --points values from --range, evenly spaced in log r, as training samples them; or --budgets, amounts
+of memory such as 48MB,64MB,2GB, the same for every program.
 
 What is reported, per budget r and over all of them:
   within     share of the reachable programs (r >= M_min / M0, payoff table) whose final program meets the
              budget, averaged over the seeds; [lowest, highest seed]
+  too big    the same share among the reachable programs whose starting program does not fit the budget:
+             those the policy has to shrink, where a policy that does nothing scores 0
   violation  mean (M - B) / B over the programs that exceed their budget
   time       C_exec of the final program over C_exec of the starting program: the geometric mean over the
              cases where every seed of every method meets the budget, so all are compared on the same ones.
@@ -42,6 +45,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+
+try:
+    from .payoff import budget_amount
+except ImportError:  # loaded as a plain module by scripts/e2e_budget_methods.py
+    from payoff import budget_amount
 
 RL_DIR = Path(__file__).resolve().parent.parent
 STEP_RE = re.compile(r"rl_model_(\d+)_steps\.zip$")
@@ -118,7 +126,7 @@ def load(paths: dict[str, list[Path]]):
     raw = {m: [{(r["program"], r["ratio"]): r for r in csv.DictReader(open(p, newline=""))} for p in ps]
            for m, ps in paths.items()}
     runs = [t for ts in raw.values() for t in ts]
-    ratios = sorted({k[1] for k in runs[0] if k[1] != "none"}, key=float)
+    ratios = sorted({k[1] for k in runs[0] if k[1] != "none"}, key=lambda r: budget_amount(r)[0])
     everywhere = set.intersection(*({p for p, _ in t} for t in runs))
     programs = sorted(p for p in everywhere if all((p, r) in t for t in runs for r in ratios + ["none"]))
     dropped = len(set.union(*({p for p, _ in t} for t in runs))) - len(programs)
@@ -145,7 +153,9 @@ def load(paths: dict[str, list[Path]]):
                 "time": grid(ts, ratios, time),
                 "free": grid(ts, ["none"], time)}
             for m, ts in raw.items()}
-    return programs, [float(r) for r in ratios], reachable, data
+    # The starting program fits or not: the same for every run, up to the noise of a measurement.
+    too_big = np.array([[float(first[(p, r)]["m0"]) > float(first[(p, r)]["budget"]) for r in ratios] for p in programs])
+    return programs, ratios, reachable, too_big, data
 
 
 def gmean(x) -> float:
@@ -175,31 +185,35 @@ def compare(x: dict, y: dict, reachable, both, draws: int, rng):
 
 
 def report(paths: dict[str, list[Path]], out: Path, draws: int) -> None:
-    programs, ratios, reachable, data = load(paths)
+    programs, ratios, reachable, too_big, data = load(paths)
     # Cases where every run meets the budget; a ratio of 0 or undefined has no logarithm.
     both = np.all([d["within"].all(axis=0) & (d["time"] > 0).all(axis=0) for d in data.values()], axis=0)
     free_ok = np.all([(d["free"] > 0).all(axis=0) for d in data.values()], axis=0)
     rows = []
     print(f"\n{len(programs)} programs; reachable budgets {reachable.sum()} of {reachable.size}; "
-          f"cases every run meets {both.sum()}")
-    print(f"\n{'budget r':<13} {'reachable':>9} {'method':>7} {'within [seeds]':>25} {'violation':>10} {'cases':>6} {'time':>7}")
+          f"of them {(reachable & too_big).sum()} "
+          f"where the starting program is too big; cases every run meets {both.sum()}")
+    print(f"\n{'budget':<13} {'reachable':>9} {'method':>7} {'within [seeds]':>25} {'too big: met':>14} {'violation':>10} {'cases':>6} {'time':>7}")
     for j, r in [*enumerate(ratios), (slice(None), "all")]:
         for m, d in data.items():
             reach, ok, v = reachable[:, j], both[:, j], d["violation"][:, :, j]
             seeds = [w[:, j][reach].mean() if reach.any() else np.nan for w in d["within"]]
-            row = {"r": r, "reachable": int(reach.sum()), "method": m, "within": np.mean(seeds),
+            shrink = reach & too_big[:, j]
+            met = np.mean([w[:, j][shrink].mean() for w in d["within"]]) if shrink.any() else np.nan
+            row = {"budget": r, "reachable": int(reach.sum()), "method": m, "within": np.mean(seeds),
                    "within_low": min(seeds), "within_high": max(seeds),
+                   "too_big": int(shrink.sum()), "too_big_met": met,
                    "violation": v[v > 1e-9].mean() if (v > 1e-9).any() else 0.0,
                    "cases": int(ok.sum()), "time": gmean(d["time"][:, :, j][:, ok].ravel())}
             rows.append(row)
-            name = r if r == "all" else f"{r:.3f}"
-            print(f"{name:<13} {row['reachable']:>9} {m:>7} {row['within']:>9.1%} "
-                  f"[{row['within_low']:>5.1%}, {row['within_high']:>5.1%}] {row['violation']:>10.1%} "
+            print(f"{r:<13} {row['reachable']:>9} {m:>7} {row['within']:>9.1%} "
+                  f"[{row['within_low']:>5.1%}, {row['within_high']:>5.1%}] "
+                  f"{(f'{met:.0%}' if shrink.any() else '-') + f' of {shrink.sum()}':>14} {row['violation']:>10.1%} "
                   f"{row['cases']:>6} {row['time']:>7.3f}")
     for m, d in data.items():
         t = gmean(d["free"][:, free_ok].ravel())
-        rows.append({"r": "unconstrained", "method": m, "cases": int(free_ok.sum()), "time": t})
-        print(f"{'unconstrained':<13} {'':>9} {m:>7} {'':>25} {'':>10} {int(free_ok.sum()):>6} {t:>7.3f}")
+        rows.append({"budget": "unconstrained", "method": m, "cases": int(free_ok.sum()), "time": t})
+        print(f"{'unconstrained':<13} {'':>9} {m:>7} {'':>25} {'':>14} {'':>10} {int(free_ok.sum()):>6} {t:>7.3f}")
     with open(out / "summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
@@ -232,6 +246,7 @@ def main():
     p.add_argument("--step", default="auto", help="auto, final, common or a training step")
     p.add_argument("--range", default="0.357,1.116", help="lowest and highest budget r")
     p.add_argument("--points", type=int, default=8)
+    p.add_argument("--budgets", help="amounts of memory instead of --range, e.g. 48MB,64MB,2GB")
     p.add_argument("--dataset", default="./fhe_rl/datasets/benchmarks.txt")
     p.add_argument("--payoff", default="./fhe_rl/datasets/payoff_depth/bench.csv")
     p.add_argument("--preference", default="1,0", help="w = [speed, keys] the policies run at")
@@ -255,11 +270,16 @@ def main():
         sys.exit(f"no payoff table {args.payoff} (scripts/payoff_table.sbatch makes it)")
     lo, hi = (float(x) for x in args.range.split(","))
     ratios = ",".join(f"{r:.3f}" for r in np.geomspace(lo, hi, args.points))
+    if args.budgets:
+        budgets = [b for b in re.split(r"[,\s:]+", args.budgets) if b]
+        if not all(budget_amount(b)[1] for b in budgets):
+            p.error("--budgets: amounts of memory with their unit, e.g. 48MB,64MB,2GB")
+        ratios = ",".join(budgets)
     args.env_key = " ".join(f"{k}={os.environ.get(k, '')}" for k in
                             ("FHE_RL_EXTRA_RULES", "FHE_RL_EXEC_COST", "FHE_RL_NO_REVISIT"))
 
     models = choose_models(jobs, args.step)
-    print(f"budgets r: {ratios} and unconstrained | {args.env_key}")
+    print(f"budgets: {ratios} and unconstrained | {args.env_key}")
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     paths, tasks = {}, []

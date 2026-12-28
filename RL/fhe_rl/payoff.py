@@ -10,6 +10,15 @@ import csv
 from pathlib import Path
 
 
+def budget_amount(budget) -> tuple[float, bool]:
+    """(amount, is it memory) of a budget: "64MB" is (64.0, True), "2GB" (2048.0, True), "0.5" (0.5, False)."""
+    text = str(budget).strip().upper()
+    for unit, mb in (("MB", 1), ("GB", 1024)):
+        if text.endswith(unit):
+            return float(text[:-2]) * mb, True
+    return float(text), False
+
+
 def min_memory_ratios(csv_path: str, dataset: str) -> dict[str, float]:
     """{expression: M_min / M0} for the programs of the dataset that the table covers without error."""
     names = {}

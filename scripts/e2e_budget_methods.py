@@ -13,8 +13,8 @@ Every reduction is measured against the starting program, compiled by the same c
 node: 1 - (geometric mean over the benchmarks of final / start), so 50% means half. The rotation keys are
 given as their mean number, start -> final: a benchmark as written has no rotation, so no key, and a
 reduction from 0 does not exist. A budget is met when the
-largest peak RAM of the runs is within it; the budget is r times the starting peak the estimator predicts,
-the number the policy was given. The times are medians of the runs.
+largest peak RAM of the runs is within it; a budget given as r is r times the starting
+peak the estimator predicts, the number the policy was given. The times are medians of the runs.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "RL" / "fhe_rl"))
 import compare_budget_methods  # noqa: E402
+from payoff import budget_amount  # noqa: E402
 
 
 def models(out: Path) -> dict[str, list[Path]]:
@@ -102,7 +103,7 @@ def report(out: Path, draws: int) -> None:
                 lines.append({"program": name, "ratio": r["ratio"], "budget": r["budget"], "m0": s["ram"], "m": f["ram"],
                               "c0": s["exec"], "c": f["exec"], "reachable": r["reachable"], "within": within})
                 table.append({"method": label, "job": path.stem.rsplit("_", 1)[1], "benchmark": name,
-                              "budget_ratio": r["ratio"], "budget_MB": "" if free else round(float(r["budget"]), 1),
+                              "budget": r["ratio"], "budget_MB": "" if free else round(float(r["budget"]), 1),
                               "reachable": r["reachable"], "within": within,
                               **{f"{k}_{w}": round(v[c], 3) for k, c in (("exec_ms", "exec"), ("peak_ram_MB", "ram"),
                                                                          ("rotation_keys", "keys"), ("keygen_ms", "keygen"))
@@ -125,11 +126,11 @@ def report(out: Path, draws: int) -> None:
     # Only the benchmarks measured for every model at every budget, so that every line compares the same ones.
     cases = defaultdict(set)
     for r in table:
-        cases[r["benchmark"]].add((r["method"], r["job"], r["budget_ratio"]))
+        cases[r["benchmark"]].add((r["method"], r["job"], r["budget"]))
     full = max(len(c) for c in cases.values())
     kept = {b for b, c in cases.items() if len(c) == full}
     print(f"\nReductions against the starting program, {len(kept)} benchmarks, whether or not the budget is met")
-    print(f"{'budget r':<13} {'method':>7} {'exec time':>10} {'peak RAM':>10} {'C_exec':>8}   {'rotation keys':>17}")
+    print(f"{'budget':<13} {'method':>7} {'exec time':>10} {'peak RAM':>10} {'C_exec':>8}   {'rotation keys':>17}")
 
     def reduction(rs, key):
         pairs = [(float(r[f"{key}_start"]), float(r[f"{key}_final"])) for r in rs]
@@ -139,8 +140,8 @@ def report(out: Path, draws: int) -> None:
     groups = defaultdict(list)
     for r in table:
         if r["benchmark"] in kept:
-            groups[(r["budget_ratio"], r["method"])].append(r)
-    order = sorted({k[0] for k in groups}, key=lambda r: (r == "none", 0 if r == "none" else float(r)))
+            groups[(r["budget"], r["method"])].append(r)
+    order = sorted({k[0] for k in groups}, key=lambda r: (r == "none", 0 if r == "none" else budget_amount(r)[0]))
     for ratio in order:
         for label in paths:
             rs = groups[(ratio, label)]

@@ -19,7 +19,10 @@
 #
 #   sbatch --export=ALL,A=<job>[:<job>...],D=<job>[:<job>...] scripts/e2e_budget_methods.sbatch
 #
-# A, B, C, D, STEP, RANGE, POINTS, PAYOFF, FHE_RL_*: as in scripts/compare_budget_multipliers.sbatch.
+# A, B, C, D, STEP, PAYOFF, FHE_RL_*: as in scripts/compare_budget_multipliers.sbatch.
+#   BUDGETS=<b>:<b>...  amounts of memory, with their unit. Default 48MB:64MB:80MB:96MB:112MB: the multiples of
+#                       16 MB at which at least one benchmark starts too big and can be rewritten to fit
+#   RANGE="lo hi" POINTS=<n>  budgets relative to each program's starting peak instead
 #   DATASET=<file>      other programs, with their payoff table in PAYOFF (made if it does not exist)
 #   PREF="speed keys"   the preference the policies run at (default "1 0", speed only)
 #   OUT=<directory>     of an interrupted run: the policies' results in it are kept, the measurements redone
@@ -54,7 +57,9 @@ for m in A B C D; do
     if [ -n "${!m:-}" ]; then METHODS+=(--method "$m=${!m}"); fi
 done
 [ ${#METHODS[@]} -gt 0 ] || { echo "set A, B, C or D to the jobs of that method" >&2; exit 1; }
-RANGE=${RANGE:-"0.357 1.116"}; PREF=${PREF:-"1 0"}
+PREF=${PREF:-"1 0"}
+if [ -n "${RANGE:-}" ]; then GRID=(--range "${RANGE/ /,}" --points "${POINTS:-8}")
+else GRID=(--budgets "${BUDGETS:-48MB:64MB:80MB:96MB:112MB}"); fi
 CPUS=${SLURM_CPUS_PER_TASK:-4}
 OUT=${OUT:-RL/eval/budget_e2e_${SLURM_JOB_ID:-local}}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
@@ -73,7 +78,7 @@ fi
 
 echo "== 1. the policies =="
 ( cd RL && OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -u -m fhe_rl.compare_budget_methods "${METHODS[@]}" \
-    --step "${STEP:-auto}" --range "${RANGE/ /,}" --points "${POINTS:-8}" --preference "${PREF/ /,}" \
+    --step "${STEP:-auto}" "${GRID[@]}" --preference "${PREF/ /,}" \
     --dataset "$DATASET" --payoff "$PAYOFF" \
     --workers "$CPUS" --out "$OUT" )
 
