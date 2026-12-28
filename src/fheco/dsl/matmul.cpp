@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -19,22 +20,26 @@ namespace fheco
 {
 namespace
 {
-int best_bsgs_base(const vector<int> &diagonals, int slots)
+// The baby-step size giving the fewest rotations: each input ciphertext by its baby steps, each output
+// ciphertext's sums by its giant steps. With one of each, the fewest rotation keys.
+int best_bsgs_base(const PlaintextMatrix &matrix, int slots)
 {
   int best = 1;
-  size_t fewest_keys = numeric_limits<size_t>::max();
+  size_t fewest = numeric_limits<size_t>::max();
   for (int n1 = 1; n1 <= min(slots, 256); n1 <<= 1)
   {
-    unordered_set<int> keys;
-    for (int diagonal : diagonals)
-    {
-      const int rotation = ((diagonal % slots) + slots) % slots;
-      const int baby = n1 > 1 ? rotation & (n1 - 1) : 0;
-      const int giant = n1 > 1 ? ((rotation / n1) * n1) & (slots - 1) : rotation;
-      if (baby) keys.insert(baby);
-      if (giant) keys.insert(giant);
-    }
-    if (keys.size() < fewest_keys) { fewest_keys = keys.size(); best = n1; }
+    set<pair<size_t, int>> babies, giants;
+    for (size_t out = 0; out < matrix.blocks().size(); ++out)
+      for (size_t in = 0; in < matrix.blocks()[out].size(); ++in)
+        for (const auto &[diagonal, values] : matrix.blocks()[out][in])
+        {
+          const int rotation = ((diagonal % slots) + slots) % slots;
+          const int baby = n1 > 1 ? rotation & (n1 - 1) : 0;
+          const int giant = n1 > 1 ? ((rotation / n1) * n1) & (slots - 1) : rotation;
+          if (baby) babies.emplace(in, baby);
+          if (giant) giants.emplace(out, giant);
+        }
+    if (babies.size() + giants.size() < fewest) { fewest = babies.size() + giants.size(); best = n1; }
   }
   return best;
 }
@@ -45,111 +50,131 @@ Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix)
   const int slots = static_cast<int>(Compiler::active_func()->slot_count());
   if (matrix.total_slots() != slots)
     throw invalid_argument("matrix slot count must match active function slot count");
-  const auto &diagonals = matrix.diagonals();
-  if (diagonals.empty()) throw invalid_argument("matmul: matrix has no non-zero diagonals");
-  LayerScope layer(ir::Func::LayerKind::linear);
+  const auto &blocks = matrix.blocks();
+  if (blocks.at(0).size() != input.ciphertexts().size())
+    throw invalid_argument("matmul: the matrix and the input have different numbers of ciphertexts");
+  if (matrix.non_zero_diagonal_count() == 0) throw invalid_argument("matmul: matrix has no non-zero diagonals");
+  LayerScope layer(ir::Func::LayerKind::linear, blocks.size());
 
   vector<int> indices;
-  indices.reserve(diagonals.size());
-  for (const auto &[index, values] : diagonals) indices.push_back(index);
+  unordered_set<int> known;
+  for (const auto &row : blocks)
+    for (const auto &block : row)
+      for (const auto &[index, values] : block)
+        if (known.insert(index).second) indices.push_back(index);
   Compiler::register_layer_diags(indices);
 
   int n1 = Compiler::canonical_bsgs_base();
-  if (n1 <= 0) n1 = best_bsgs_base(indices, slots);
+  if (n1 <= 0) n1 = best_bsgs_base(matrix, slots);
   n1 = min(n1, slots);
 
-  struct Diagonal { int index; int baby; };
-  map<int, vector<Diagonal>> giant_groups;
-  for (int index : indices)
-  {
-    const int rotation = ((index % slots) + slots) % slots;
-    const int baby = n1 > 1 ? rotation & (n1 - 1) : 0;
-    const int giant = n1 > 1 ? ((rotation / n1) * n1) & (slots - 1) : rotation;
-    giant_groups[giant].push_back({index, baby});
-  }
-
-  const Ciphertext x = input.ciphertext();
-  unordered_map<int, Ciphertext> baby_steps;
-  for (const auto &[giant, group] : giant_groups)
-    for (const auto &diagonal : group)
-      if (baby_steps.find(diagonal.baby) == baby_steps.end())
-        baby_steps.emplace(diagonal.baby, diagonal.baby == 0 ? x : x << diagonal.baby);
-
-  Ciphertext accumulator;
-  bool first_group = true;
-  for (const auto &[giant, group] : giant_groups)
-  {
-    Ciphertext inner_sum;
-    bool first_entry = true;
-    for (const auto &diagonal : group)
+  // An input ciphertext's baby steps serve every output ciphertext; an output ciphertext's giant step rotates
+  // the sum over every input ciphertext.
+  map<pair<size_t, int>, Ciphertext> baby_steps;
+  const auto product_of = [&](size_t in, int baby, const vector<double> &values, int giant) {
+    vector<double> double_vals(slots, 0.0);
+    PackedVal packed(slots, 0);
+    for (int slot = 0; slot < slots; ++slot)
     {
-      const auto &values = diagonals.at(diagonal.index);
-      vector<double> double_vals(slots, 0.0);
-      PackedVal packed(slots, 0);
-      for (int slot = 0; slot < slots; ++slot)
-      {
-        const int source = ((slot - giant) % slots + slots) % slots;
-        const double value = source < static_cast<int>(values.size()) ? values[source] : 0.0;
-        double_vals[slot] = value;
-        packed[slot] = value != 0.0 && round(value) == 0.0
-          ? (value > 0.0 ? 1 : -1)
-          : static_cast<integer>(round(value));
-      }
-      const Ciphertext product = baby_steps.at(diagonal.baby) * Plaintext(double_vals, packed);
-      if (first_entry) { inner_sum = product; first_entry = false; }
-      else inner_sum = inner_sum + product;
+      const int source = ((slot - giant) % slots + slots) % slots;
+      const double value = source < static_cast<int>(values.size()) ? values[source] : 0.0;
+      double_vals[slot] = value;
+      packed[slot] = value != 0.0 && round(value) == 0.0
+        ? (value > 0.0 ? 1 : -1)
+        : static_cast<integer>(round(value));
     }
-    const Ciphertext result = giant == 0 ? inner_sum : inner_sum << giant;
-    if (first_group) { accumulator = result; first_group = false; }
-    else accumulator = accumulator + result;
-  }
-  if (matrix.fold_count() > 0)
+    return baby_steps.at({in, baby}) * Plaintext(double_vals, packed);
+  };
+
+  struct Diagonal { size_t in; int index; int baby; };
+  vector<map<int, vector<Diagonal>>> giant_groups(blocks.size());
+  for (size_t out = 0; out < blocks.size(); ++out)
+    for (size_t in = 0; in < blocks[out].size(); ++in)
+      for (const auto &[index, values] : blocks[out][in])
+      {
+        const int rotation = ((index % slots) + slots) % slots;
+        const int baby = n1 > 1 ? rotation & (n1 - 1) : 0;
+        const int giant = n1 > 1 ? ((rotation / n1) * n1) & (slots - 1) : rotation;
+        giant_groups[out][giant].push_back({in, index, baby});
+      }
+  for (const auto &groups : giant_groups)
+    for (const auto &[giant, group] : groups)
+      for (const auto &diagonal : group)
+        if (const pair<size_t, int> key{diagonal.in, diagonal.baby}; baby_steps.find(key) == baby_steps.end())
+        {
+          const Ciphertext &x = input.ciphertexts()[diagonal.in];
+          baby_steps.emplace(key, diagonal.baby == 0 ? x : x << diagonal.baby);
+        }
+
+  vector<Ciphertext> outputs;
+  for (size_t out = 0; out < blocks.size(); ++out)
   {
-    int block_height = slots >> matrix.fold_count();
-    for (int step = block_height; step < slots; step <<= 1)
-      accumulator = accumulator + (accumulator << step);
+    if (giant_groups[out].empty()) throw invalid_argument("matmul: an output ciphertext reads no input");
+    Ciphertext accumulator;
+    bool first_group = true;
+    for (const auto &[giant, group] : giant_groups[out])
+    {
+      Ciphertext inner_sum;
+      bool first_entry = true;
+      for (const auto &diagonal : group)
+      {
+        const Ciphertext product =
+          product_of(diagonal.in, diagonal.baby, blocks[out][diagonal.in].at(diagonal.index), giant);
+        if (first_entry) { inner_sum = product; first_entry = false; }
+        else inner_sum = inner_sum + product;
+      }
+      const Ciphertext result = giant == 0 ? inner_sum : inner_sum << giant;
+      if (first_group) { accumulator = result; first_group = false; }
+      else accumulator = accumulator + result;
+    }
+    if (matrix.fold_count() > 0)
+    {
+      int block_height = slots >> matrix.fold_count();
+      for (int step = block_height; step < slots; step <<= 1)
+        accumulator = accumulator + (accumulator << step);
+    }
+    outputs.push_back(rescale(accumulator));
   }
-  accumulator = rescale(accumulator);
-  return Tensor(accumulator, matrix.output_shape(), matrix.layout(), static_cast<size_t>(matrix.output_gap()));
+  return Tensor(outputs, matrix.output_shape(), matrix.layout(), static_cast<size_t>(matrix.output_gap()));
 }
 
 Tensor poly_activate(const Tensor &input, const vector<double> &coefficients)
 {
   if (coefficients.empty()) throw invalid_argument("poly_activate: coefficients must not be empty");
-  LayerScope layer(ir::Func::LayerKind::activation);
+  const auto &xs = input.ciphertexts();
+  LayerScope layer(ir::Func::LayerKind::activation, xs.size());
+  const auto on_each = [&](const function<Ciphertext(const Ciphertext &)> &f) {
+    return Tensor(each_ciphertext(xs.size(), [&](size_t k) { return f(xs[k]); }), input.shape(), input.layout(),
+                  input.gap());
+  };
   if (coefficients.size() == 3 && coefficients[0] == 0.0 && coefficients[1] == 0.0 && coefficients[2] == 1.0)
-  {
-    const Ciphertext x = input.ciphertext();
-    return Tensor(x * x, input.shape(), input.layout(), input.gap());
-  }
+    return on_each([](const Ciphertext &x) { return x * x; });
   // x^2 + x (the SiLU approximation of the ResNets) with ciphertext operations only, as the
   // ResNets with x^2 run. Built by the generic path below (x * 1 + 1, then * x, with plaintext
   // scalars), the Lattigo programs of the SiLU ResNets failed at their first bootstrap, the
   // ciphertext reaching it with a scale larger than its modulus ("initial Q/Scale = 0").
   if (coefficients.size() == 3 && coefficients[0] == 0.0 && coefficients[1] == 1.0 && coefficients[2] == 1.0)
-  {
-    const Ciphertext x = input.ciphertext();
-    return Tensor(x * x + x, input.shape(), input.layout(), input.gap());
-  }
+    return on_each([](const Ciphertext &x) { return x * x + x; });
   const auto scalar = [](double value) { return Plaintext(static_cast<integer>(round(value))); };
-  const Ciphertext x = input.ciphertext();
   if (coefficients.size() == 1)
-    return Tensor(x * scalar(0.0) + scalar(coefficients[0]), input.shape(), input.layout(), input.gap());
-  Ciphertext result = x * scalar(coefficients.back());
-  for (int degree = static_cast<int>(coefficients.size()) - 2; degree >= 0; --degree)
-  {
-    if (coefficients[degree] != 0.0) result = result + scalar(coefficients[degree]);
-    if (degree > 0) result = result * x;
-  }
-  return Tensor(result, input.shape(), input.layout(), input.gap());
+    return on_each([&](const Ciphertext &x) { return x * scalar(0.0) + scalar(coefficients[0]); });
+  return on_each([&](const Ciphertext &x) {
+    Ciphertext result = x * scalar(coefficients.back());
+    for (int degree = static_cast<int>(coefficients.size()) - 2; degree >= 0; --degree)
+    {
+      if (coefficients[degree] != 0.0) result = result + scalar(coefficients[degree]);
+      if (degree > 0) result = result * x;
+    }
+    return result;
+  });
 }
 
 namespace
 {
-// A plaintext holding value(channel) on the slots of `like`'s values and zero elsewhere. The packed
-// (integer) form mirrors matmul's: rounded, with the sign kept for values that round to zero.
-// value(k) for the k-th value of `like` in (channel, row, column) order.
-Plaintext on_slots(const Tensor &like, const function<double(size_t)> &value)
+// For ciphertext `part` of `like`: a plaintext holding value(k) on the slot of the k-th value of `like` in
+// (channel, row, column) order, and zero elsewhere. The packed (integer) form mirrors matmul's: rounded,
+// with the sign kept for values that round to zero.
+Plaintext on_slots(const Tensor &like, size_t part, const function<double(size_t)> &value)
 {
   const size_t slots = Compiler::active_func()->slot_count();
   vector<double> values(slots, 0.0);
@@ -157,7 +182,8 @@ Plaintext on_slots(const Tensor &like, const function<double(size_t)> &value)
   size_t k = 0;
   for (size_t c = 0; c < s.channels; ++c)
     for (size_t h = 0; h < s.height; ++h)
-      for (size_t w = 0; w < s.width; ++w) values[like.slot_index(c, h, w)] = value(k++);
+      for (size_t w = 0; w < s.width; ++w, ++k)
+        if (const size_t slot = like.slot_index(c, h, w); slot / slots == part) values[slot % slots] = value(k);
   PackedVal packed(slots, 0);
   for (size_t i = 0; i < slots; ++i)
     packed[i] = values[i] != 0.0 && round(values[i]) == 0.0 ? (values[i] > 0.0 ? 1 : -1)
@@ -165,9 +191,9 @@ Plaintext on_slots(const Tensor &like, const function<double(size_t)> &value)
   return Plaintext(values, packed);
 }
 
-Plaintext constant_on(const Tensor &like, double value)
+Plaintext constant_on(const Tensor &like, size_t part, double value)
 {
-  return on_slots(like, [value](size_t) { return value; });
+  return on_slots(like, part, [value](size_t) { return value; });
 }
 
 // A polynomial's value: a ciphertext, or a constant when the polynomial has degree 0.
@@ -240,12 +266,13 @@ SplitCost split_cost(const vector<double> &coefficients, int baby)
   return cost;
 }
 
+// The polynomial of ciphertext `part` of x.
 class ChebyshevEvaluator
 {
 public:
   // The baby-step bound: among the powers of two up to the degree, the one that evaluates the polynomial in
   // the fewest levels, then the fewest ciphertext products, then the fewest plaintext products.
-  ChebyshevEvaluator(const Tensor &x, const vector<double> &coefficients) : x_(x)
+  ChebyshevEvaluator(const Tensor &x, size_t part, const vector<double> &coefficients) : x_(x), part_(part)
   {
     const int degree = static_cast<int>(coefficients.size()) - 1;
     baby_ = 2;
@@ -256,7 +283,7 @@ public:
         best = c;
         baby_ = b;
       }
-    T_.emplace(1, x.ciphertext());
+    T_.emplace(1, x.ciphertexts()[part]);
   }
 
   Value eval(vector<double> p)
@@ -277,8 +304,8 @@ public:
     }
     const Value qv = eval(q), rv = eval(r);
     const Ciphertext &tn = T(n);
-    Ciphertext prod = qv.constant ? rescale(tn * constant_on(x_, qv.c)) : *qv.ct * tn;
-    if (rv.constant) return {false, 0.0, rv.c != 0.0 ? prod + constant_on(x_, rv.c) : prod};
+    Ciphertext prod = qv.constant ? rescale(tn * constant_on(x_, part_, qv.c)) : *qv.ct * tn;
+    if (rv.constant) return {false, 0.0, rv.c != 0.0 ? prod + constant_on(x_, part_, rv.c) : prod};
     return {false, 0.0, prod + *rv.ct};
   }
 
@@ -292,7 +319,7 @@ private:
     const int a = (k + 1) / 2, b = k / 2;
     const Ciphertext prod = T(a) * T(b);
     const Ciphertext twice = prod + prod;
-    Ciphertext tk = a == b ? twice - constant_on(x_, 1.0) : twice - T(1);
+    Ciphertext tk = a == b ? twice - constant_on(x_, part_, 1.0) : twice - T(1);
     return T_.emplace(k, tk).first->second;
   }
 
@@ -303,16 +330,17 @@ private:
     for (int i = 1; i < static_cast<int>(p.size()); ++i)
     {
       if (p[i] == 0.0) continue;
-      const Ciphertext term = rescale(T(i) * constant_on(x_, p[i]));
+      const Ciphertext term = rescale(T(i) * constant_on(x_, part_, p[i]));
       sum = first ? term : sum + term;
       first = false;
     }
     if (first) return {true, p[0], nullopt};
-    if (p[0] != 0.0) sum = sum + constant_on(x_, p[0]);
+    if (p[0] != 0.0) sum = sum + constant_on(x_, part_, p[0]);
     return {false, 0.0, sum};
   }
 
   const Tensor &x_;
+  size_t part_;
   int baby_;
   map<int, Ciphertext> T_;
 };
@@ -324,27 +352,38 @@ Tensor add_bias(const Tensor &input, const vector<double> &bias)
   const size_t per_channel = s.height * s.width;
   if (bias.size() != s.channels && bias.size() != s.numel())
     throw invalid_argument("add_bias: one bias per channel or per value");
-  LayerScope layer(ir::Func::LayerKind::add);
+  const auto &xs = input.ciphertexts();
+  LayerScope layer(ir::Func::LayerKind::add, xs.size());
   const bool by_channel = bias.size() == s.channels;
-  return Tensor(input.ciphertext() +
-                  on_slots(input, [&](size_t k) { return by_channel ? bias[k / per_channel] : bias[k]; }),
+  return Tensor(each_ciphertext(xs.size(), [&](size_t part) {
+                  return xs[part] +
+                    on_slots(input, part, [&](size_t k) { return by_channel ? bias[k / per_channel] : bias[k]; });
+                }),
                 input.shape(), input.layout(), input.gap());
 }
 
 Tensor scale(const Tensor &input, double factor)
 {
-  LayerScope layer(ir::Func::LayerKind::activation);
-  return Tensor(rescale(input.ciphertext() * constant_on(input, factor)), input.shape(), input.layout(), input.gap());
+  const auto &xs = input.ciphertexts();
+  LayerScope layer(ir::Func::LayerKind::activation, xs.size());
+  return Tensor(each_ciphertext(xs.size(), [&](size_t part) {
+                  return rescale(xs[part] * constant_on(input, part, factor));
+                }),
+                input.shape(), input.layout(), input.gap());
 }
 
 Tensor chebyshev(const Tensor &input, const vector<double> &coefficients)
 {
   if (coefficients.empty()) throw invalid_argument("chebyshev: no coefficients");
-  LayerScope layer(ir::Func::LayerKind::activation);
-  ChebyshevEvaluator evaluator(input, coefficients);
-  const Value v = evaluator.eval(coefficients);
-  if (v.constant) throw invalid_argument("chebyshev: constant polynomial");
-  return Tensor(*v.ct, input.shape(), input.layout(), input.gap());
+  const size_t count = input.ciphertexts().size();
+  LayerScope layer(ir::Func::LayerKind::activation, count);
+  return Tensor(each_ciphertext(count, [&](size_t part) {
+                  ChebyshevEvaluator evaluator(input, part, coefficients);
+                  const Value v = evaluator.eval(coefficients);
+                  if (v.constant) throw invalid_argument("chebyshev: constant polynomial");
+                  return *v.ct;
+                }),
+                input.shape(), input.layout(), input.gap());
 }
 
 Tensor orion_relu(const Tensor &input, int scale_bound, const vector<vector<double>> &sign)
@@ -353,20 +392,24 @@ Tensor orion_relu(const Tensor &input, int scale_bound, const vector<vector<doub
   const Tensor x = scale_bound == 1 ? input : scale(input, 1.0 / scale_bound);
   Tensor s = x;
   for (const auto &coefficients : sign) s = chebyshev(s, coefficients);
-  LayerScope layer(ir::Func::LayerKind::activation);
-  const Ciphertext y = x.ciphertext() * s.ciphertext();
-  // y * scale_bound by doubling and adding (binary method), additions only.
-  Ciphertext result, power = y;
-  bool first = true;
-  for (int k = scale_bound; k > 0; k >>= 1)
-  {
-    if (k & 1)
-    {
-      result = first ? power : result + power;
-      first = false;
-    }
-    if (k > 1) power = power + power;
-  }
-  return Tensor(result, input.shape(), input.layout(), input.gap());
+  const size_t count = input.ciphertexts().size();
+  LayerScope layer(ir::Func::LayerKind::activation, count);
+  return Tensor(each_ciphertext(count, [&](size_t part) {
+                  const Ciphertext y = x.ciphertexts()[part] * s.ciphertexts()[part];
+                  // y * scale_bound by doubling and adding (binary method), additions only.
+                  Ciphertext result, power = y;
+                  bool first = true;
+                  for (int k = scale_bound; k > 0; k >>= 1)
+                  {
+                    if (k & 1)
+                    {
+                      result = first ? power : result + power;
+                      first = false;
+                    }
+                    if (k > 1) power = power + power;
+                  }
+                  return result;
+                }),
+                input.shape(), input.layout(), input.gap());
 }
 } // namespace fheco

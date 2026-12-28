@@ -25,6 +25,8 @@ enum class PackingLayout
 // convolutional neural networks on fully homomorphic encryption using multiplexed parallel convolutions"):
 // neighbouring pixels of a channel are g slots apart and g * g channels fill the slots between them. Gap 1 is
 // row-major. A layer of stride s multiplies the gap by s, so that it moves values by few distinct rotations.
+// A tensor with more of these slots than a ciphertext has takes several: value slot i is slot i mod S of
+// ciphertext i / S, S the slots of a ciphertext.
 inline std::size_t multiplexed_slot(
   std::size_t height, std::size_t width, std::size_t gap, std::size_t ch, std::size_t row, std::size_t col)
 {
@@ -61,29 +63,49 @@ struct TensorShape
 class Tensor
 {
 public:
+  // Slots the packing spreads the values over, empty ones between them included.
+  static std::size_t extent(const TensorShape &shape, std::size_t gap)
+  {
+    if (gap <= 1) return shape.numel();
+    const std::size_t block = gap * gap;
+    return (shape.channels + block - 1) / block * block * shape.height * shape.width;
+  }
+
   explicit Tensor(const std::string &label, TensorShape shape,
                   PackingLayout layout = PackingLayout::ROW_MAJOR)
     : shape_(shape), layout_(layout)
   {
+    cts_.emplace_back(label, std::vector<std::size_t>{Compiler::active_func()->slot_count()});
     validate_simd_capacity();
-    ct_ = Ciphertext(label, std::vector<std::size_t>{Compiler::active_func()->slot_count()});
   }
 
   Tensor(Ciphertext ct, TensorShape shape, PackingLayout layout = PackingLayout::ROW_MAJOR, std::size_t gap = 1)
-    : ct_(std::move(ct)), shape_(shape), layout_(layout), gap_(gap)
+    : Tensor(std::vector<Ciphertext>{std::move(ct)}, shape, layout, gap)
+  {
+  }
+
+  Tensor(std::vector<Ciphertext> cts, TensorShape shape, PackingLayout layout, std::size_t gap)
+    : cts_(std::move(cts)), shape_(shape), layout_(layout), gap_(gap)
   {
     validate_simd_capacity();
   }
 
-  Ciphertext &ciphertext() { return ct_; }
-  const Ciphertext &ciphertext() const { return ct_; }
+  const std::vector<Ciphertext> &ciphertexts() const { return cts_; }
+  // The ciphertext of a tensor that has one.
+  Ciphertext &ciphertext() { return const_cast<Ciphertext &>(static_cast<const Tensor &>(*this).ciphertext()); }
+  const Ciphertext &ciphertext() const
+  {
+    if (cts_.size() != 1) throw std::logic_error("Tensor: a single ciphertext is asked of a tensor that has several");
+    return cts_.front();
+  }
   const TensorShape &shape() const { return shape_; }
   PackingLayout layout() const { return layout_; }
   // MULTIPLEXED: the gap; 0 when the layer that made the tensor does not say (from_conv2d and from_pool).
   std::size_t gap() const { return gap_; }
-  std::size_t id() const { return ct_.id(); }
-  const Tensor &set_output(const std::string &label) const { ct_.set_output(label); return *this; }
+  std::size_t id() const { return ciphertext().id(); }
+  const Tensor &set_output(const std::string &label) const { ciphertext().set_output(label); return *this; }
 
+  // Over all the ciphertexts: the value is in ciphertext index / S, slot index mod S.
   std::size_t slot_index(std::size_t ch, std::size_t row, std::size_t col) const
   {
     if (ch >= shape_.channels || row >= shape_.height || col >= shape_.width)
@@ -103,14 +125,11 @@ private:
   {
     shape_.validate();
     const std::size_t slots = Compiler::active_func()->slot_count();
-    const std::size_t block = gap_ * gap_;
-    const std::size_t extent = gap_ <= 1 ? shape_.numel()
-      : (shape_.channels + block - 1) / block * block * shape_.height * shape_.width;
-    if (extent > slots)
+    if (extent(shape_, gap_) > slots * cts_.size())
       throw std::invalid_argument("Tensor numel exceeds available FHE SIMD slot capacity");
   }
 
-  Ciphertext ct_;
+  std::vector<Ciphertext> cts_;
   TensorShape shape_;
   PackingLayout layout_;
   std::size_t gap_ = 1;
@@ -121,7 +140,10 @@ private:
 class LayerScope
 {
 public:
-  explicit LayerScope(ir::Func::LayerKind kind) : func_{Compiler::active_func()} { func_->begin_layer(kind); }
+  explicit LayerScope(ir::Func::LayerKind kind, std::size_t outputs = 1) : func_{Compiler::active_func()}
+  {
+    func_->begin_layer(kind, static_cast<int>(outputs));
+  }
 
   ~LayerScope() { func_->end_layer(); }
 
@@ -133,13 +155,24 @@ private:
   std::shared_ptr<ir::Func> func_;
 };
 
+// f(k-th ciphertext of the result) for each of the ciphertexts.
+template <typename F>
+std::vector<Ciphertext> each_ciphertext(std::size_t count, F f)
+{
+  std::vector<Ciphertext> result;
+  for (std::size_t k = 0; k < count; ++k) result.push_back(f(k));
+  return result;
+}
+
 inline Tensor operator+(const Tensor &lhs, const Tensor &rhs)
 {
   if (lhs.shape().numel() != rhs.shape().numel())
     throw std::invalid_argument("Tensor dimensions must match for addition");
   if (lhs.gap() != rhs.gap()) throw std::invalid_argument("Tensor gaps must match for addition");
-  LayerScope layer(ir::Func::LayerKind::add);
-  return Tensor(lhs.ciphertext() + rhs.ciphertext(), lhs.shape(), lhs.layout(), lhs.gap());
+  const std::size_t count = lhs.ciphertexts().size();
+  LayerScope layer(ir::Func::LayerKind::add, count);
+  return Tensor(each_ciphertext(count, [&](std::size_t k) { return lhs.ciphertexts()[k] + rhs.ciphertexts().at(k); }),
+                lhs.shape(), lhs.layout(), lhs.gap());
 }
 
 inline Tensor operator-(const Tensor &lhs, const Tensor &rhs)
@@ -147,7 +180,9 @@ inline Tensor operator-(const Tensor &lhs, const Tensor &rhs)
   if (lhs.shape().numel() != rhs.shape().numel())
     throw std::invalid_argument("Tensor dimensions must match for subtraction");
   if (lhs.gap() != rhs.gap()) throw std::invalid_argument("Tensor gaps must match for subtraction");
-  LayerScope layer(ir::Func::LayerKind::add);
-  return Tensor(lhs.ciphertext() - rhs.ciphertext(), lhs.shape(), lhs.layout(), lhs.gap());
+  const std::size_t count = lhs.ciphertexts().size();
+  LayerScope layer(ir::Func::LayerKind::add, count);
+  return Tensor(each_ciphertext(count, [&](std::size_t k) { return lhs.ciphertexts()[k] - rhs.ciphertexts().at(k); }),
+                lhs.shape(), lhs.layout(), lhs.gap());
 }
 } // namespace fheco

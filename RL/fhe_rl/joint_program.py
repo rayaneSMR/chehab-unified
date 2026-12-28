@@ -5,11 +5,23 @@ network function that holds the FHE operations, and nothing else: parameters, ke
 timing and the check against the plaintext reference stay those of the generated program, so that the
 two programs differ by the placement only.
 
-    python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go> [--plan export]
+    python -m fhe_rl.joint_program <export.json> <program.go> <latency.tsv> <out.go> [--plan export] [--export <x.json>]
 
 --plan export applies the plan the compiler computed (dnn_tensor_benchmarks_runner_bin --joint-plan
 <latency.tsv>, src/fheco/ckks/joint_placement.cpp: the same plans as joint_dp, faster) instead of
 solving here; it is replayed and checked all the same.
+
+--export writes the export of the new program: its rescales and bootstraps as terms, the level and the
+ciphertext of every term, for the peak-memory model (unified_memory) and the plan of the weights
+(weight_plan).
+
+--budget 32GB --encode <latency.tsv with encode rows> places the bootstraps, the rescales and the weights
+together: which weights stay encoded depends on the levels they are used at, and the best levels on what the
+weights cost there. Lagrangian relaxation of the budget: at a price per polynomial of RAM, each product by a
+weight pays the cheaper of encoding it and of the room to keep it, and the joint placement is solved with that
+cost; the knapsack of weight_plan then gives the price the budget has at that placement, and so on until a
+price comes back. Every placement met is judged by its circuit plus the encoding its best weight plan leaves
+in it, and the best is kept: it is at most that of the placement made without the weights.
 
 Each term runs at the level the plan gives it: its result is written to a ciphertext resized to that
 level, at which Lattigo evaluates it (an operation runs at the lowest level among its operands and its
@@ -19,9 +31,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from collections import Counter
 
+from . import weight_plan
 from .bootstrap_dp import load
 from .joint_dp import PRODUCTS, NONE, Plan, Table, as_compiled, check, lazy, place, term_costs, trace
 
@@ -57,8 +71,8 @@ func must(err error, term int) {
 '''
 
 
-def operations(data, prog, tr, plan) -> list[str]:
-    """The Go statements of the plan."""
+def operations(data, prog, tr, plan, exported: list | None = None) -> list[str]:
+    """The Go statements of the plan. ``exported``, if a list, receives the terms of the new program."""
     source: dict[int, int] = {}
     for i in prog.order:
         skip = prog.op[i] in ("rescale", "relin", "mod_switch")
@@ -92,6 +106,16 @@ def operations(data, prog, tr, plan) -> list[str]:
     name: dict[tuple, str] = {}
     inputs = {t for t in order if tr.kind[t] == "input"}
     free, made = [], 0
+    new_id = max(terms) + 1
+    ids: dict[tuple, int] = {}  # the exported term of each version
+    rows: list[dict] = [dict(t) for t in data["terms"] if t["role"] != "op"]
+
+    def record(v, op, operands, level, **more):
+        nonlocal new_id
+        ids[v] = v[0] if v[1] == "computed" else new_id
+        new_id += v[1] != "computed"
+        rows.append({"id": ids[v], "role": "op", "type": "cipher", "op": op, "operands": operands,
+                     "level": level, "object": name[v], **more})
 
     def take():
         nonlocal made
@@ -107,10 +131,12 @@ def operations(data, prog, tr, plan) -> list[str]:
 
     rotations = Counter(tr.operands[t][0] for t in order if tr.kind[t] == "rotate")
     decomposed = None
+    hoisted_terms: set[int] = set()
     for t in order:
         kind, level = tr.kind[t], plan.level[t]
         if kind == "input":
             name[t, "computed"] = f"c{t}"
+            ids[t, "computed"] = t
             continue
         out.append(f"\t// term {t}")
         versions = reads(t)
@@ -131,14 +157,17 @@ def operations(data, prog, tr, plan) -> list[str]:
             z = name[target]
         else:
             z = take()
-        ops = []
+        ops, read = [], []
         for o in terms[t].get("operands", []):
             if o in cipher or o in source:
                 ops.append((True, operand[source[o]]))
+                read.append(ids[versions[tr.operands[t].index(source[o])]])
             elif terms[o].get("type") == "cipher":  # a bootstrap of the exported program
                 ops.append((True, operand[source[boot_source(terms, o)]]))
+                read.append(ids[versions[tr.operands[t].index(source[boot_source(terms, o)])]])
             else:
                 ops.append((False, f"p{o}"))
+                read.append(o)
         x = ops[0][1]
         op = terms[t]["op"]
         to = f"fit(&{z}, params, {level})"
@@ -167,6 +196,10 @@ def operations(data, prog, tr, plan) -> list[str]:
                 release(v)
         name[t, "computed"] = z
         latest = t, "computed"
+        more = {"steps": steps} if kind == "rotate" else {}
+        record(latest, op, read, level, **more)
+        if hoisted:
+            hoisted_terms.add(read[0])
         if t in plan.rescales:
             r = plan.rescales[t]
             y = z if left[latest] == 1 and r == level else take()
@@ -179,18 +212,57 @@ def operations(data, prog, tr, plan) -> list[str]:
                 release(latest)
             latest = t, "rescaled"
             name[latest] = y
+            record(latest, "rescale", [t], r - 1)
         if t in boots:
             y = take()
             out.append(f"\t{y} = bootstrap({name[latest]}, params, {t})")  # the helper the compiler generates
-            release(latest)
             name[t, "bootstrapped"] = y
+            record((t, "bootstrapped"), "bootstrap", [ids[latest]], tr.levels)
+            release(latest)
     body = ["\tbuffDecompQP := make([]ringqp.Poly, params.BaseRNSDecompositionVectorSize(params.MaxLevelQ(), 0))",
             "\tfor i := range buffDecompQP {", "\t\tbuffDecompQP[i] = params.RingQP().NewPoly()", "\t}"]
     body += [f"\tvar x{k} *rlwe.Ciphertext" for k in range(1, made + 1)]
     body += out + ["", "\t// Store outputs"]
     for t, names in labels.items():
         body += [f'\tencryptedOutputs["{label}"] = {name[version(t, 1)]}' for label in names]
+    if exported is not None:
+        output = {ids[version(t, 1)]: names for t, names in labels.items()}
+        for row in rows:
+            row.pop("output", None)
+            row.pop("hoisted", None)
+            if row["id"] in output:
+                row["output"] = output[row["id"]]
+            if row["id"] in hoisted_terms:
+                row["hoisted"] = True
+        exported += rows
     return body
+
+
+def exported_program(data, terms) -> dict:
+    return {k: v for k, v in data.items() if k not in ("terms", "joint_plan")} | {"terms": terms}
+
+
+def place_with_weights(data, prog, tr, cost, costs, plan, encode, budget_mb, beam, rounds=8, report=print) -> Plan:
+    """The best placement met for this budget, starting from one made without the weights."""
+    best, met, price = None, set(), None
+    while True:
+        exported: list[dict] = []
+        operations(data, prog, tr, plan, exported)
+        weights = weight_plan.plan(exported_program(data, exported), encode, budget_mb)
+        circuit = check(tr, plan, cost, costs)
+        # A plan over the budget comes after all those within it, the least memory first.
+        rank = (0, circuit + weights["added_ms"]) if weights["fits"] else (1, weights["peak_mb"])
+        report(f"  price {price if price is None else round(price, 4)}: {len(plan.bootstraps)} bootstraps, circuit "
+               f"{circuit / 1e3:.1f} s + encoding {weights['added_ms'] / 1e3:.1f} s, {len(weights['kept'])} weights kept, "
+               f"peak {weights['peak_mb']:.0f} MB{'' if weights['fits'] else ', over the budget'}")
+        if best is None or rank < best[0]:
+            best = rank, plan
+        price = weights["price"]
+        if price == 0.0 or round(price, 6) in met or len(met) == rounds:
+            return best[1]
+        met.add(round(price, 6))
+        with_weights = weight_plan.priced(cost, encode, price)
+        plan = place(tr, with_weights, math.inf, beam, 4 * beam, term_costs(tr, with_weights), steps=4)
 
 
 def boot_source(terms, i):
@@ -219,7 +291,12 @@ def main(argv=None):
     ap.add_argument("--beam", type=int, default=16)
     ap.add_argument("--plan", choices=["solve", "export"], default="solve",
                     help="solve here (default) or apply the export's joint_plan, computed by the compiler")
+    ap.add_argument("--export", dest="new_export", help="write the new program's export here")
+    ap.add_argument("--budget", type=weight_plan.megabytes, help="place for this peak RAM, weights included")
+    ap.add_argument("--encode", help="with --budget: the latency table with the encode rows")
     args = ap.parse_args(argv)
+    if args.budget and not args.encode:
+        ap.error("--budget needs --encode")
     with open(args.export) as f:
         data = json.load(f)
     prog = load(args.export)
@@ -238,13 +315,23 @@ def main(argv=None):
     replayed = check(tr, plan, cost, costs)
     if abs(replayed - plan.cost) > 1e-9 * max(1.0, abs(plan.cost)):
         raise SystemExit(f"{args.export}: the plan costs {replayed} replayed, {plan.cost} as given")
+    if args.budget:
+        plan = place_with_weights(data, prog, tr, cost, costs, plan, weight_plan.encode_times(args.encode, prog.l_eff),
+                                  args.budget, args.beam)
+        plan.cost = check(tr, plan, cost, costs)
     with open(args.program) as f:
         text = f.read()
-    body = operations(data, prog, tr, plan)
+    exported: list[dict] = []
+    body = operations(data, prog, tr, plan, exported)
+    if args.new_export:
+        new = exported_program(data, exported)
+        with open(args.new_export, "w") as f:
+            json.dump(new, f)
     with open(args.out, "w", newline="\n") as f:
         f.write(rewrite(text, body, len(plan.bootstraps)))
     print(f"{args.out}: {len(plan.bootstraps)} bootstraps, {len(plan.rescales)} rescales, "
-          f"modelled {plan.cost / 1e3:.1f} s, at least {plan.lower / 1e3:.1f} s")
+          f"modelled {plan.cost / 1e3:.1f} s"
+          + ("" if args.budget else f", at least {plan.lower / 1e3:.1f} s"))
 
 
 if __name__ == "__main__":

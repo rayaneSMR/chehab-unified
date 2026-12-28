@@ -5,6 +5,7 @@
 #include "fheco/util/common.hpp"
 #ifdef FHECO_LOGGING
 #include "fheco/util/expr_printer.hpp"
+#include <algorithm>
 #include <iostream>
 #endif
 #include <stack>
@@ -150,9 +151,10 @@ Term *Func::insert_op_term(OpCode op_code, vector<Term *> operands, bool &insert
   return term;
 }
 
-int Func::begin_layer(LayerKind kind)
+int Func::begin_layer(LayerKind kind, int outputs)
 {
   layer_kinds_.push_back(kind);
+  layer_outputs_.push_back(outputs);
   open_layers_.push_back(static_cast<int>(layer_kinds_.size()) - 1);
   return open_layers_.back();
 }
@@ -190,7 +192,10 @@ Term *Func::insert_const_term(PackedVal packed_val, bool &inserted)
 
 Term *Func::insert_const_term(PackedVal packed_val, vector<double> float_val, bool &inserted)
 {
-  return data_flow_.insert_const({util::is_scalar(packed_val), move(packed_val), move(float_val)}, inserted);
+  // The real values decide: weights that differ may all round to the same integer.
+  const bool scalar = util::is_scalar(packed_val) &&
+    all_of(float_val.begin(), float_val.end(), [&](double v) { return v == float_val.front(); });
+  return data_flow_.insert_const({scalar, move(packed_val), move(float_val)}, inserted);
 }
 
 void Func::replace_term_with(Term *term1, Term *term2)

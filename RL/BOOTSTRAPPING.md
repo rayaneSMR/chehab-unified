@@ -296,7 +296,7 @@ The FHE-DNN-Bench repository gives the 13 networks of Orion's Table 2 with train
 
 ### 7.2 From weights to a compiled program
 
-1. `benchmarks/dnn_tensor/real_nets/orion_export.py <model.npz> <out.txt> [--sign <orion_sign_coeffs.json>] [--silu]` recognises the network from its weight names (ResNet20, MLP, LeNet-5, LoLa) and:
+1. `benchmarks/dnn_tensor/real_nets/orion_export.py <model.npz> <out.txt> [--sign <orion_sign_coeffs.json>] [--silu]` recognises the network from its weight names (ResNet20, MLP, LeNet-5, LoLa; more in 7.6) and:
    - folds each BatchNorm into the convolution or linear layer before it: w·s and β + s·(b − μ), s = g/√(v+ε), b the layer's own bias, ε = 1e-5;
    - runs the network on the stored input with the exact activation and checks the stored outputs (largest difference: ResNet20 ReLU 3.7e-6, ResNet20 SiLU 3.4e-6, MLP 3.0e-6, LoLa 1.1e-6, LeNet-5 6.9e-7);
    - fits each activation on the range seen in that run, as Orion does. ReLU: the scale P = ⌈2·max|x|⌉ (`ReLU.fit`, margin 2 of `configs/resnet.yml`; P from 3 to 14). SiLU: one Chebyshev series of degree 127 interpolating SiLU at the 128 Chebyshev nodes of the range widened by the margin 2 (`Chebyshev.fit`), after x·prescale + constant maps it onto [−1, 1]. x² needs no fit;
@@ -350,6 +350,42 @@ One encrypted run each on the stored test image, on a laptop (WSL, 8 cores, Latt
 
 The levels equal the depths Orion publishes (5, 5, 7). The precision here is that of the largest error on one image; Orion publishes mean precisions (4.6, 4.81 and 10.4 bits) with other parameters (26-bit scales for MLP and LoLa, 30 here), so the two do not compare directly. Its latencies (0.29, 0.23 and 2.93 s) are on another machine. Accuracy on the whole test set is not measured.
 
-### 7.6 Remaining networks
+### 7.6 Layers over several ciphertexts
 
-ResNet20 with ReLU and SiLU: encrypted runs with the Orion and joint placements (`scripts/run_real_networks.sbatch`). AlexNet, VGG-16, MobileNet and the ImageNet ResNets have layers larger than one ciphertext (e.g. 3×224×224), which the DSL's one-ciphertext tensors do not hold; MobileNet also needs grouped convolutions.
+A tensor with more multiplexed slots than a ciphertext has S takes several: value slot i is slot i mod S of ciphertext ⌊i/S⌋ (`Tensor::ciphertexts`). At S = 32,768, AlexNet and VGG-16 need 2 for their largest layers, MobileNet and ResNet18 (64×64 images) 8.
+
+- A linear layer is one matrix per pair (output ciphertext, input ciphertext), `PlaintextMatrix::blocks`. The baby-step rotations of an input ciphertext serve every output ciphertext, and the products of all input ciphertexts are added before an output ciphertext's giant-step rotation, so the rotations are (inputs × baby steps) + (outputs × giant steps), not one set per pair. The baby-step size is the power of two with the fewest of them, which for one ciphertext is the fewest rotation keys, as before.
+- Activations, biases and sums work ciphertext by ciphertext. Grouped convolutions (MobileNet's depthwise ones) read the channels of their group only; pooling takes a kernel size.
+- Orion's placement (2.2) counts one bootstrap per ciphertext of a layer's result, as Orion does (`get_num_output_cts`). The other placements work on operations and needed no change.
+- Networks read: AlexNet, VGG-16 (CIFAR-10), MobileNet, ResNet18 (Tiny ImageNet), besides those of 7.2. The first and third reproduce their stored outputs (2.1e-5 and 3.2e-6). VGG-16 and ResNet18 are stored without an input (`.pt` files): they run on the image stored with ResNet20 and with MobileNet, and give the same class as those. The ImageNet networks (25 ciphertexts, 490,000 weight plaintexts and more) are left out.
+
+A fix this needed: the compiler took a constant whose rounded values are all equal for one repeated number, and used its first value everywhere. Weights below 1/2 that fill every slot with one sign were affected; the networks of 7.2 leave slots empty and were not.
+
+Check: `python tests/test_multi_ciphertext.py` (random networks on 2 and 4 ciphertexts, grouped and strided convolutions, sums, pooling, both activations, three placements) matches the networks to 5e-8 in plain arithmetic. Encrypted, the network on 2 ciphertexts gives an error of 9e-6 and the one on 4 an error of 2e-6. The first half of AlexNet with its trained weights (two convolutions, two series of degree 127, two poolings) matches to 3e-7; Orion's placement gives it 3 bootstraps, the joint one 1, proved optimal under its cost model.
+
+### 7.7 Weights under a RAM budget
+
+The compiler encodes every weight before the circuit, at the top level, and keeps them all: 87 GB for ResNet20. `python -m fhe_rl.weight_plan <export.json> <program.go> <latency.tsv> <out.go> [--budget 32GB]` rewrites the program in two ways.
+
+1. **Each weight at the level it is used at.** A plaintext multiplied by a ciphertext of level l is read on l + 1 primes only; encoded there, it holds the same numbers on fewer primes. The results are the same and nothing is slower.
+2. **Within a budget, some weights stay encoded and the others are encoded just before each use**, into one reused buffer. Keeping weight k takes (l_k + 1)·N words and saves its encoding time e_k. With the peak of everything else given by the memory model (`unified_memory`), choosing the kept weights is a 0/1 knapsack, solved exactly by dynamic programming (Bellman, 1957). The programs collect their garbage when memory is 1% above the live data (`SetGCPercent(1)`), so the plan aims at the budget less 1%.
+
+Measured, encrypted, on a laptop (same machine as 7.5):
+
+| | budget | weights kept | peak RAM | circuit |
+|---|---|---|---|---|
+| LoLa | none, as compiled | 253 | 472 MB | 0.65 s |
+| | none, own levels | 253 | 384 MB | 0.65 s |
+| | 340 MB | 138 | 325 MB | 1.26 s |
+| MLP | none, as compiled | 396 | 582 MB | 1.04 s |
+| | none, own levels | 396 | 479 MB | 1.00 s |
+| | 340 MB | 152 | 325 MB | 2.29 s |
+| random network, 4 ciphertexts | 3,072 MB (as compiled: 11,069 MB, predicted) | 2,584 of 9,001 | 3,067 MB | 43 s |
+
+The encoding times come from `benchmarks/memory_costs/oplatency` (rows `encode`). On these small programs encoding costs up to twice as much in the circuit as in that table: Lattigo allocates one object per coefficient, and a collection comes every few megabytes of garbage. The 1% is of the memory in use, so collections should be much rarer on a large network; this is not measured yet.
+
+**Together with the joint placement.** The kept weights depend on the levels, and the best levels on what the weights cost there. `joint_program --budget 32GB --encode <latency.tsv>` relaxes the budget with a price per polynomial of RAM (Lagrangian relaxation): each product by a weight also pays the cheaper of encoding it and of the room to keep it, the joint placement is solved with that cost, the knapsack gives the price the budget has at that placement, and so on until a price comes back. Every placement met is judged by its circuit plus the encoding its best plan leaves in it, and the best is kept, so it is never modelled slower than the joint placement followed by the knapsack. On the small networks tried so far the two are equal.
+
+### 7.8 Next runs
+
+`scripts/run_real_networks.sbatch` takes the new networks and `BUDGETS`, and the placement `together` for the last paragraph. To run on the cluster: ResNet20 at several budgets, then AlexNet, VGG-16, MobileNet and ResNet18. Compiling them is expected to take about 18 to 55 GB for their constants (16 bytes per slot).

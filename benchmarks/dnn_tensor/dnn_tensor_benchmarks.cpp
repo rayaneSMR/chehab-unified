@@ -298,8 +298,8 @@ void build_alexnet(int slots)
 
 
 // A network exported by real_nets/orion_export.py (--network <file>): one line per tensor,
-//   <name> input C H W | conv <src> Co Ci k stride pad (then a line of weights, a line of biases)
-//   | relu <src> P | add <a> <b> | avgpool <src> | linear <src> out in (then weights, biases),
+//   <name> input C H W | conv <src> Co Ci/groups k stride pad [groups] (then a line of weights, a line of biases)
+//   | relu <src> P | add <a> <b> | avgpool <src> [k, kernel and stride; default the whole image] | linear <src> out in (then weights, biases),
 // "sign" lines for the coefficients of Orion's ReLU, and "output <name>".
 string network_path;
 
@@ -360,8 +360,13 @@ void build_from_file(int slots, bool bootstraps)
     else if (op == "conv")
     {
       string src;
-      int co, ci, k, stride, pad;
+      int co, ci, k, stride, pad, groups;
       ss >> src >> co >> ci >> k >> stride >> pad;
+      if (!(ss >> groups))
+      {
+        groups = 1;
+        ss.clear();
+      }
       const Tensor &x = tensors.at(src);
       const vector<double> w = read_numbers(in), b = read_numbers(in);
       if (w.size() != static_cast<size_t>(co * ci * k * k) || b.size() != static_cast<size_t>(co))
@@ -374,7 +379,8 @@ void build_from_file(int slots, bool bootstraps)
           for (auto &r : c)
             for (auto &v : r) v = w[i++];
       PlaintextMatrix::Conv2dParams params{static_cast<int>(x.shape().height), static_cast<int>(x.shape().width),
-                                           k, stride, pad, ci, co};
+                                           k, stride, pad, ci * groups, co};
+      params.groups = groups;
       tensors.emplace(name, add_bias(matmul(x, PlaintextMatrix::from_conv2d_multiplexed(
                                                    kernel, params, static_cast<int>(x.gap()), slots, unfolded(name))), b));
     }
@@ -415,7 +421,14 @@ void build_from_file(int slots, bool bootstraps)
       ss >> src;
       const Tensor &x = tensors.at(src);
       const int h = static_cast<int>(x.shape().height), w = static_cast<int>(x.shape().width);
-      PlaintextMatrix::PoolParams params{h, w, h, w, static_cast<int>(x.shape().channels)};
+      int k;
+      if (!(ss >> k))
+      {
+        if (h != w) throw runtime_error("network file: avgpool of a whole image that is not square");
+        k = h;
+        ss.clear();
+      }
+      PlaintextMatrix::PoolParams params{h, w, k, k, static_cast<int>(x.shape().channels)};
       tensors.emplace(name, matmul(x, PlaintextMatrix::from_pool_multiplexed(
                                        params, static_cast<int>(x.gap()), slots, unfolded(name))));
     }
@@ -442,7 +455,8 @@ void build_from_file(int slots, bool bootstraps)
   }
 }
 
-// A trained network read from --network: <name>_orion, its parameters and slots those of <name>.
+// A trained network read from --network: <name>_orion, its parameters and slots those of <name>. AlexNet, VGG-16
+// and MobileNet take those of the ResNets, whose bootstrapping refreshes any depth.
 bool is_from_file(const string &benchmark)
 {
   const string suffix = "_orion";
@@ -452,7 +466,9 @@ bool is_from_file(const string &benchmark)
 
 string parameters_of(const string &benchmark)
 {
-  return is_from_file(benchmark) ? benchmark.substr(0, benchmark.size() - 6) : benchmark;
+  if (!is_from_file(benchmark)) return benchmark;
+  const string name = benchmark.substr(0, benchmark.size() - 6);
+  return name == "alexnet" || name == "vgg16" || name == "mobilenet" ? "resnet" : name;
 }
 
 ckks::CKKSParams get_orion_ckks_params(const string &name);
@@ -487,7 +503,7 @@ void build(const string &benchmark, int slots)
   else throw invalid_argument("--benchmark must be conv2d, full_dnn, cryptonets, lola, mlp, lenet, "
                               "resnet20_relu, resnet20_silu, resnet20_cifar_relu, resnet20_cifar_silu, resnet34_relu, resnet34_silu, "
                               "resnet50_relu, resnet50_silu, alexnet, or <name>_orion (mlp, lenet, lola, resnet20, "
-                              "with --network)");
+                              "resnet18, alexnet, vgg16, mobilenet, with --network)");
 }
 
 int get_default_slots(const string &name)

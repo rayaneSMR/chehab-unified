@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"os"
 	"sort"
 	"strconv"
@@ -97,6 +98,13 @@ func main() {
 	for i := range values {
 		values[i] = float64(i%17+1) / 17.0
 	}
+	// Weights have no period, unlike values: a periodic vector encodes to mostly zero coefficients, which are
+	// faster to convert.
+	weights := make([]float64, params.MaxSlots())
+	random := rand.New(rand.NewSource(1))
+	for i := range weights {
+		weights[i] = 2*random.Float64() - 1
+	}
 	encrypt := func(level int) (*rlwe.Plaintext, *rlwe.Ciphertext) {
 		pt := hefloat.NewPlaintext(params, level)
 		check(encoder.Encode(values, pt))
@@ -123,6 +131,9 @@ func main() {
 
 		add("add", level, func() error { return eval.Add(a, b, sum) })
 		add("mul_plain", level, func() error { return eval.Mul(a, pt, scaled) })
+		// A weight encoded just before its product (fhe_rl.weight_plan), into a buffer that is reused.
+		encoded := hefloat.NewPlaintext(params, level)
+		add("encode", level, func() error { return encoder.Encode(weights, encoded) })
 		add("rotate", level, func() error { return eval.Rotate(a, 1, rotated) })
 		// A hoisted group of rotations decomposes its source once, then applies each rotation.
 		add("decompose", level, func() error {

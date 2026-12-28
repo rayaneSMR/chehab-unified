@@ -560,6 +560,9 @@ def term_levels(program: dict, r: Ring, profile: Profile) -> dict[int, int]:
             continue
         if t["role"] != "op":
             continue
+        if "level" in t:  # a program whose levels are placed term by term (joint_program)
+            level[t["id"]] = t["level"]
+            continue
         if t["op"] == "bootstrap":
             level[t["id"]] = r.max_level
             continue
@@ -571,6 +574,24 @@ def term_levels(program: dict, r: Ring, profile: Profile) -> dict[int, int]:
             unrescaled.add(t["id"])
         level[t["id"]] = lv - drop
     return level
+
+
+def plaintext_words(program: dict, r: Ring) -> int:
+    """Words of the encoded plaintexts, alive during the whole circuit: each at the top level, or as the
+    program's plan of its weights says (weight_plan): {"kept": {constant: level}, "buffer": level or None},
+    the constants kept encoded, each at its level, and the one plaintext into which the others are encoded
+    just before each use. A plan's constants are read through buffers of one constant: the slot numbers
+    (4 bytes), the values (8 bytes) and the vector to encode (8 bytes), per slot."""
+    n_plain = sum(1 for t in program["terms"] if t["role"] == "const") + len(
+        {t["label"] for t in program["terms"] if t["role"] == "input" and t["type"] == "plain"})
+    weights = program.get("weights")
+    if weights is None:
+        return n_plain * r.plaintext()
+    stored = sum(1 for t in program["terms"] if t["role"] == "const" and not t["scalar"])
+    words = (n_plain - stored) * r.plaintext() + sum(r.plaintext(level) for level in weights["kept"].values())
+    if weights["buffer"] is not None:
+        words += r.plaintext(weights["buffer"])
+    return words + math.ceil(20 * int(program["slot_count"]) / WORD)
 
 
 def peak_memory(program: dict, profile: Profile | None = None, curve: list | None = None) -> Peak:
@@ -589,11 +610,9 @@ def peak_memory(program: dict, profile: Profile | None = None, curve: list | Non
     # Objects alive for the whole circuit.
     setup = profile.setup(program, r)
     pending = set(profile.lazy) if profile.residency == "written" else set()  # not written yet
-    n_plain = sum(1 for t in terms if t["role"] == "const") + len(
-        {t["label"] for t in terms if t["role"] == "input" and t["type"] == "plain"})
     inputs = [t for t in terms if t["role"] == "input" and t["type"] == "cipher"]
     fixed = dict(setup)
-    fixed["plaintexts"] = n_plain * r.plaintext()
+    fixed["plaintexts"] = plaintext_words(program, r)
 
     # Buffer lifetimes: first write to last use, or to the end of the circuit if the library frees
     # them only then; inputs and outputs are pinned.

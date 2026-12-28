@@ -1,14 +1,16 @@
-"""Export one of Orion's trained networks (FHE-DNN-Bench, data/models/<id>-<hash>.npz) to the text form
-the dnn_tensor benchmark reads (--network <file>).
+"""Export one of Orion's trained networks (FHE-DNN-Bench, data/models/<id>-<hash>.npz, or data/weights/<id>.pt
+for those without a stored input) to the text form the dnn_tensor benchmark reads (--network <file>).
 
 What it does, in order:
-1. Recognises the network from its weight names: ResNet-20 (CIFAR-10, BasicBlock), MLP, LeNet-5 or LoLa
-   (MNIST), as defined in Orion's orion/models (resnet.py, mlp.py, lenet.py, lola.py).
+1. Recognises the network from its weight names: ResNet-20, AlexNet, VGG-16 (CIFAR-10), MobileNet, ResNet-18
+   (Tiny ImageNet), MLP, LeNet-5 or LoLa (MNIST), as defined in Orion's orion/models (resnet.py, alexnet.py,
+   vgg.py, mobilenet.py, mlp.py, lenet.py, lola.py).
 2. Folds each BatchNorm into the convolution or linear layer before it: w' = w * s and
    b' = beta + s * (b - mu), s = g / sqrt(v + eps), b the layer's own bias (0 if it has none),
    eps = 1e-5 (PyTorch's default).
 3. Runs the network in cleartext on the stored input with the exact activation, and checks that it gives
-   the stored outputs (the reference of the benchmark). This run also gives each activation the range of
+   the stored outputs (the reference of the benchmark). A .pt file has no input: --image takes the one of
+   another network of the same data set, and there is no stored output to compare with. This run also gives each activation the range of
    its inputs, which Orion's fit takes from data (here: the one stored input):
    - ReLU: P = ceil(margin * max|x|) (orion/nn/activation.py ReLU.fit, margin 2 from configs/resnet.yml);
      Orion's ReLU is x * step(x / P), step the composite of the three Chebyshev polynomials of
@@ -23,9 +25,11 @@ What it does, in order:
    compiled program must give.
 5. Writes the network: one line per tensor, then the weights.
 
-    python orion_export.py <model.npz> <out.txt> [--sign <orion_sign_coeffs.json>] [--silu]
+    python orion_export.py <model.npz | weights.pt> <out.txt> [--sign <orion_sign_coeffs.json>] [--silu]
+                           [--image <model.npz>]
 
---sign is needed for ReLU networks; --silu makes a ResNet-20 use SiLU (the weights do not say which).
+--sign is needed for ReLU networks; --silu makes a network that is not one of the MNIST ones use SiLU (the
+weights do not say which).
 """
 from __future__ import annotations
 
@@ -40,8 +44,10 @@ MARGIN = 2  # Orion configs/resnet.yml, configs/mlp.yml, configs/lola.yml
 SILU_DEGREE = 127  # Orion Table 2, SiLU networks
 
 
-def conv2d(x, w, stride, pad):
-    """x (Ci, H, W), w (Co, Ci, k, k) -> (Co, Ho, Wo), cross-correlation as in PyTorch."""
+def conv2d(x, w, stride, pad, groups=1):
+    """x (Ci, H, W), w (Co, Ci / groups, k, k) -> (Co, Ho, Wo), cross-correlation as in PyTorch."""
+    if groups > 1:
+        return np.concatenate([conv2d(xg, wg, stride, pad) for xg, wg in zip(np.split(x, groups), np.split(w, groups))])
     ci, h, wd = x.shape
     co, _, k, _ = w.shape
     xp = np.pad(x, ((0, 0), (pad, pad), (pad, pad)))
@@ -68,15 +74,46 @@ def fold(z, layer, bn):
 
 def architecture(z):
     k = set(z.files)
-    if "w/layers.0.0.conv1.weight" in k:
-        return "resnet20"
+    if "w/layers.0.0.conv1.weight" in k and "w/layers.0.0.conv3.weight" not in k:
+        shape = z["w/conv1.weight"].shape
+        if shape == (16, 3, 3, 3):
+            return "resnet20"
+        if shape == (64, 3, 7, 7) and z["w/linear.weight"].shape == (200, 512):
+            return "resnet18"
+    if "w/layers.0.conv2.weight" in k:
+        return "mobilenet"
+    if "w/features.0.conv.0.weight" in k:
+        return "alexnet"
+    if "w/features.0.weight" in k and "w/classifier.weight" in k:
+        return "vgg"
     if "w/fc3.weight" in k:
         return "mlp"
     if "w/conv2.weight" in k and "w/fc1.weight" in k:
         return "lenet"
     if "w/conv1.weight" in k and "w/fc1.weight" in k:
         return "lola"
-    raise SystemExit("unknown network: not ResNet-20, MLP, LeNet-5 or LoLa")
+    raise SystemExit("unknown network: not ResNet-20, ResNet-18 (Tiny ImageNet), AlexNet, VGG, MobileNet, MLP, "
+                     "LeNet-5 or LoLa")
+
+
+class Weights(dict):
+    """A .pt state dict under the names of the .npz files."""
+
+    @property
+    def files(self):
+        return list(self)
+
+
+def load(path):
+    if not path.endswith(".pt"):
+        return np.load(path, allow_pickle=False)
+    import torch
+
+    # Tensors only, and the version label these files carry (a string).
+    with torch.serialization.safe_globals([torch.torch_version.TorchVersion]):
+        state = torch.load(path, map_location="cpu", weights_only=True)
+    state = state.get("state_dict", state)
+    return Weights({f"w/{k}": v.numpy() for k, v in state.items()})
 
 
 class Net:
@@ -87,11 +124,17 @@ class Net:
         getattr(self, arch)()
 
     def resnet20(self):
-        x = self.node("input", [], shape=(3, 32, 32))
-        x = self.act(self.conv(x, "conv1", "bn1", 1, 1))
-        chans = 16
-        for stage, co in enumerate((16, 32, 64)):
-            for block in range(3):
+        self.resnet((3, 32, 32), 1, (16, 32, 64), 3)
+
+    def resnet18(self):  # ResNet18('tiny')
+        self.resnet((3, 64, 64), 3, (64, 128, 256, 512), 2)
+
+    def resnet(self, shape, pad, channels, blocks):
+        x = self.node("input", [], shape=shape)
+        x = self.act(self.conv(x, "conv1", "bn1", 1, pad))
+        chans = channels[0]
+        for stage, co in enumerate(channels):
+            for block in range(blocks):
                 stride = 2 if stage > 0 and block == 0 else 1
                 p = f"layers.{stage}.{block}"
                 out = self.act(self.conv(x, f"{p}.conv1", f"{p}.bn1", stride, 1))
@@ -103,6 +146,39 @@ class Net:
                 chans = co
         x = self.node("avgpool", [x])
         self.output = self.linear(x, "linear", None)
+
+    def alexnet(self):  # orion/models/alexnet.py
+        x = self.node("input", [], shape=(3, 32, 32))
+        for i, layer in enumerate((64, "M", 192, "M", 384, 256, 256, "A")):
+            if layer == "M":
+                x = self.node("avgpool", [x], k=2)
+            elif layer == "A":  # AdaptiveAvgPool2d((2, 2)) of an 8 x 8 image
+                x = self.node("avgpool", [x], k=4)
+            else:
+                x = self.act(self.conv(x, f"features.{i}.conv.0", f"features.{i}.conv.1", 1, 1))
+        for i in range(2):
+            x = self.act(self.linear(x, f"classifier.{i}.linear.0", f"classifier.{i}.linear.1"))
+        self.output = self.linear(x, "classifier.2", None)
+
+    def vgg(self):  # orion/models/vgg.py, VGG16: a pool is one module, a convolution three
+        x, i = self.node("input", [], shape=(3, 32, 32)), 0
+        for channels, convs in ((64, 2), (128, 2), (256, 3), (512, 3), (512, 3)):
+            for _ in range(convs):
+                x = self.act(self.conv(x, f"features.{i}", f"features.{i + 1}", 1, 1))
+                i += 3
+            x, i = self.node("avgpool", [x], k=2), i + 1
+        self.output = self.linear(x, "classifier", None)
+
+    def mobilenet(self):  # orion/models/mobilenet.py
+        x = self.node("input", [], shape=(3, 64, 64))
+        x = self.act(self.conv(x, "conv1", "bn1", 1, 1))
+        channels = 32
+        for i, (out, stride) in enumerate(((64, 1), (128, 2), (128, 1), (256, 2), (256, 1), (512, 2), (512, 1), (512, 1),
+                                           (512, 1), (512, 1), (512, 1), (1024, 2), (1024, 1))):
+            x = self.act(self.conv(x, f"layers.{i}.conv1", f"layers.{i}.bn1", stride, 1, groups=channels))
+            x = self.act(self.conv(x, f"layers.{i}.conv2", f"layers.{i}.bn2", 1, 0))
+            channels = out
+        self.output = self.linear(self.node("avgpool", [x]), "linear", None)
 
     def mlp(self):  # orion/models/mlp.py
         x = self.node("input", [], shape=(1, 28, 28))
@@ -128,9 +204,9 @@ class Net:
         self.nodes.append((name, op, inputs, attrs))
         return name
 
-    def conv(self, x, conv, bn, stride, pad):
+    def conv(self, x, conv, bn, stride, pad, groups=1):
         w, b = fold(self.z, conv, bn)
-        return self.node("conv", [x], weight=w, bias=b, stride=stride, pad=pad)
+        return self.node("conv", [x], weight=w, bias=b, stride=stride, pad=pad, groups=groups)
 
     def linear(self, x, layer, bn):
         w, b = fold(self.z, layer, bn)
@@ -147,13 +223,15 @@ class Net:
             if op == "input":
                 v = image
             elif op == "conv":
-                v = conv2d(args[0], a["weight"], a["stride"], a["pad"]) + a["bias"][:, None, None]
+                v = conv2d(args[0], a["weight"], a["stride"], a["pad"], a["groups"]) + a["bias"][:, None, None]
             elif op in ("relu", "silu", "quad"):
                 v = act(name, args[0])
             elif op == "add":
                 v = args[0] + args[1]
             elif op == "avgpool":
-                v = args[0].mean(axis=(1, 2))
+                c, h, w = args[0].shape
+                k = a.get("k", h)  # the whole image by default
+                v = args[0].reshape(c, h // k, k, w // k, k).mean(axis=(2, 4))
             elif op == "linear":
                 v = a["weight"] @ args[0].ravel() + a["bias"]  # ravel: PyTorch's flatten, (c, h, w) order
             val[name] = v
@@ -193,20 +271,28 @@ def main():
     ap.add_argument("npz")
     ap.add_argument("out")
     ap.add_argument("--sign", help="orion_sign_coeffs.json (ReLU networks)")
-    ap.add_argument("--silu", action="store_true", help="ResNet-20 with SiLU")
+    ap.add_argument("--silu", action="store_true", help="the network uses SiLU")
+    ap.add_argument("--image", help="for a .pt file: the .npz whose stored input is the test image")
     args = ap.parse_args()
-    z = np.load(args.npz, allow_pickle=False)
+    z = load(args.npz)
     arch = architecture(z)
-    act = "quad" if arch != "resnet20" else ("silu" if args.silu else "relu")
+    act = "quad" if arch in ("mlp", "lenet", "lola") else ("silu" if args.silu else "relu")
     coeffs = []
     if act == "relu":
         if not args.sign:
             raise SystemExit("a ReLU network needs --sign <orion_sign_coeffs.json>")
         with open(args.sign) as f:
             coeffs = [np.array([float(c) for c in cs]) for cs in json.load(f)["coeffs"]]
-    image, reference = z["inputs"][0].astype(np.float64), z["outputs"][0].astype(np.float64)
-    net = Net(z, arch, act)
+    if "inputs" in z.files:
+        image, reference = z["inputs"][0].astype(np.float64), z["outputs"][0].astype(np.float64)
+    elif args.image:
+        image, reference = np.load(args.image, allow_pickle=False)["inputs"][0].astype(np.float64), None
+    else:
+        raise SystemExit("this file has no stored input: give one with --image")
+    export(Net(z, arch, act), arch, act, coeffs, image, reference, args.out)
 
+
+def export(net, arch, act, coeffs, image, reference, out):
     lo, hi = {}, {}
 
     def exact(name, x):
@@ -216,11 +302,14 @@ def main():
         return silu(x) if act == "silu" else x * x
 
     clear = net.run(image, exact)[net.output]
-    err = float(np.abs(clear - reference).max())
-    print(f"{arch} {act}, exact activation vs stored outputs: max |diff| = {err:.3g} "
-          f"(outputs up to {np.abs(reference).max():.3g})")
-    if err > 1e-3 * max(1.0, float(np.abs(reference).max())):
-        raise SystemExit("the cleartext network does not reproduce the stored outputs")
+    if reference is None:
+        print(f"{arch} {act}: no stored outputs to compare with")
+    else:
+        err = float(np.abs(clear - reference).max())
+        print(f"{arch} {act}, exact activation vs stored outputs: max |diff| = {err:.3g} "
+              f"(outputs up to {np.abs(reference).max():.3g})")
+        if err > 1e-3 * max(1.0, float(np.abs(reference).max())):
+            raise SystemExit("the cleartext network does not reproduce the stored outputs")
 
     scale = {n: (math.ceil(MARGIN * max(-lo[n], hi[n])) if MARGIN * max(-lo[n], hi[n]) > 1 else 1) for n in lo}
     fits = {n: fit_silu(lo[n], hi[n]) for n in lo} if act == "silu" else {}
@@ -236,9 +325,9 @@ def main():
 
     approx = net.run(image, compiled)[net.output]
     print(f"activation as compiled vs exact: max |diff| = {float(np.abs(approx - clear).max()):.3g}; "
-          f"class {int(approx.argmax())} vs {int(reference.argmax())}")
+          f"class {int(approx.argmax())} vs {int(clear.argmax())}")
 
-    with open(args.out, "w", newline="\n") as f:
+    with open(out, "w", newline="\n") as f:
         f.write("# network exported by orion_export.py\n")
         for cs in coeffs:
             f.write("sign " + numbers(cs) + "\n")
@@ -247,7 +336,8 @@ def main():
                 f.write(f"{name} input {' '.join(map(str, a['shape']))}\n")
             elif op == "conv":
                 w = a["weight"]
-                f.write(f"{name} conv {inputs[0]} {w.shape[0]} {w.shape[1]} {w.shape[2]} {a['stride']} {a['pad']}\n")
+                f.write(f"{name} conv {inputs[0]} {w.shape[0]} {w.shape[1]} {w.shape[2]} {a['stride']} {a['pad']}"
+                        + (f" {a['groups']}" if a["groups"] > 1 else "") + "\n")
                 f.write(numbers(w) + "\n" + numbers(a["bias"]) + "\n")
             elif op == "relu":
                 f.write(f"{name} relu {inputs[0]} {scale[name]}\n")
@@ -259,7 +349,7 @@ def main():
             elif op == "add":
                 f.write(f"{name} add {inputs[0]} {inputs[1]}\n")
             elif op == "avgpool":
-                f.write(f"{name} avgpool {inputs[0]}\n")
+                f.write(f"{name} avgpool {inputs[0]}" + (f" {a['k']}" if "k" in a else "") + "\n")
             elif op == "linear":
                 w = a["weight"]
                 f.write(f"{name} linear {inputs[0]} {w.shape[0]} {w.shape[1]}\n")
@@ -270,7 +360,7 @@ def main():
     extra = f", ReLU scales {sorted(set(scale.values()))}" if act == "relu" else ""
     if act == "silu":
         extra = ", SiLU prescales " + " ".join(f"{fits[n][0]:.3g}" for n in fits)
-    print(f"wrote {args.out}: {len(net.nodes)} nodes{extra}")
+    print(f"wrote {out}: {len(net.nodes)} nodes{extra}")
 
 
 if __name__ == "__main__":

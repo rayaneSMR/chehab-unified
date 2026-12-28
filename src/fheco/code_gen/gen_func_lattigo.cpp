@@ -44,39 +44,47 @@ void gen_file_readers_go(ostream &os)
   {
     os << "const constantsPath = " << quoted(filesystem::absolute(constants_file).string()) << "\n";
     os << R"(
-// constant k encoded at the highest level. Its values were written by CHEHAB to constantsPath: the count K, K + 1
-// offsets (uint64) into the nonzero slots, the slots (uint32), the values (float64).
+// constant k encoded at the highest level.
 func encodeConstant(params hefloat.Parameters, encoder *hefloat.Encoder, k int) *rlwe.Plaintext {
+	pt := hefloat.NewPlaintext(params, params.MaxLevel())
+	encodeConstantInto(params, encoder, k, pt)
+	return pt
+}
+
+// encodeConstantInto encodes constant k at pt's level. Its values were written by CHEHAB to constantsPath: the
+// count K, K + 1 offsets (uint64) into the nonzero slots, the slots (uint32), the values (float64).
+func encodeConstantInto(params hefloat.Parameters, encoder *hefloat.Encoder, k int, pt *rlwe.Plaintext) {
 	if constants == nil {
 		f, err := os.Open(constantsPath)
 		if err != nil { panic(err) }
 		constants = f
-		constantsCount = int64(binary.LittleEndian.Uint64(readConstants(0, 8)))
-		constantsTotal = int64(binary.LittleEndian.Uint64(readConstants(8+8*constantsCount, 8)))
+		constantsCount = int64(binary.LittleEndian.Uint64(readConstants(&slotBytes, 0, 8)))
+		constantsTotal = int64(binary.LittleEndian.Uint64(readConstants(&slotBytes, 8+8*constantsCount, 8)))
 		constantValues = make([]float64, params.MaxSlots())
 	}
-	bounds := readConstants(8+8*int64(k), 16)
+	bounds := readConstants(&slotBytes, 8+8*int64(k), 16)
 	start, end := int64(binary.LittleEndian.Uint64(bounds)), int64(binary.LittleEndian.Uint64(bounds[8:]))
 	base := 8 + 8*(constantsCount+1)
-	slots := readConstants(base+4*start, 4*(end-start))
-	values := readConstants(base+4*constantsTotal+8*start, 8*(end-start))
+	slots := readConstants(&slotBytes, base+4*start, 4*(end-start))
+	values := readConstants(&valueBytes, base+4*constantsTotal+8*start, 8*(end-start))
 	clear(constantValues)
 	for i := 0; i < int(end-start); i++ {
 		constantValues[binary.LittleEndian.Uint32(slots[4*i:])] = math.Float64frombits(binary.LittleEndian.Uint64(values[8*i:]))
 	}
-	pt := hefloat.NewPlaintext(params, params.MaxLevel())
 	if err := encoder.Encode(constantValues, pt); err != nil { panic(err) }
-	return pt
 }
 
 var (
 	constants                      *os.File
 	constantsCount, constantsTotal int64
 	constantValues                 []float64
+	slotBytes, valueBytes          []byte
 )
 
-func readConstants(at, size int64) []byte {
-	data := make([]byte, size)
+// readConstants reads into *buffer, which it grows when needed.
+func readConstants(buffer *[]byte, at, size int64) []byte {
+	if int64(cap(*buffer)) < size { *buffer = make([]byte, size) }
+	data := (*buffer)[:size]
 	if _, err := constants.ReadAt(data, at); err != nil { panic(err) }
 	return data
 }

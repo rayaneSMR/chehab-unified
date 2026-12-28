@@ -66,7 +66,8 @@ public:
     add
   };
 
-  int begin_layer(LayerKind kind);
+  // outputs: the ciphertexts of the layer's result.
+  int begin_layer(LayerKind kind, int outputs = 1);
 
   void end_layer();
 
@@ -74,6 +75,8 @@ public:
   int layer_of(std::size_t term_id) const;
 
   inline LayerKind layer_kind(int layer) const { return layer_kinds_[layer]; }
+
+  inline int layer_outputs(int layer) const { return layer_outputs_[layer]; }
 
   inline std::size_t layer_count() const { return layer_kinds_.size(); }
 
@@ -146,6 +149,8 @@ private:
   Expr data_flow_{};
 
   std::vector<LayerKind> layer_kinds_{};
+
+  std::vector<int> layer_outputs_{};
 
   std::vector<int> open_layers_{};
 

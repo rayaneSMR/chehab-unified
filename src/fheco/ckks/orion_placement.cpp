@@ -104,13 +104,13 @@ OrionPlacement::Result OrionPlacement::solve()
   const int layer_count = static_cast<int>(func_->layer_count());
   std::vector<int> depth(layer_count, 0);
   std::vector<int> diagonals(layer_count, 0);
-  std::vector<const ir::Term *> output(layer_count, nullptr);
+  std::vector<std::vector<const ir::Term *>> outputs(layer_count);
   std::vector<std::set<int>> producers(layer_count);
   std::vector<bool> used(layer_count, false);
   std::vector<bool> is_network_output(layer_count, false);
   bool input_read = false;
 
-  // A layer's output is its one ciphertext that no term of the layer reads.
+  // A layer's outputs are its ciphertexts that no term of the layer reads: as many as its tensor takes.
   for (auto *term : cipher_terms)
   {
     const int x = layer.at(term->id());
@@ -130,22 +130,23 @@ OrionPlacement::Result OrionPlacement::solve()
       is_network_output[x] = true;
     if (!read_outside || (read_inside && !flow.is_output(term)))
       continue;
-    if (output[x] != nullptr)
+    outputs[x].push_back(term);
+    if (static_cast<int>(outputs[x].size()) > func_->layer_outputs(x))
       throw std::runtime_error(
-        "Orion placement: layer " + std::to_string(x) + " has two outputs ($" + std::to_string(output[x]->id()) +
-        " " + output[x]->op_code().str_repr() + ", $" + std::to_string(term->id()) + " " +
-        term->op_code().str_repr() + "); Orion's layer graph needs one ciphertext per layer");
-    output[x] = term;
+        "Orion placement: layer " + std::to_string(x) + " has more outputs than its tensor has ciphertexts (" +
+        std::to_string(func_->layer_outputs(x)) + "): $" + std::to_string(outputs[x].front()->id()) + " " +
+        outputs[x].front()->op_code().str_repr() + ", $" + std::to_string(term->id()) + " " +
+        term->op_code().str_repr());
   }
 
   // The IR merges equal terms, so layers that compute the same thing on the same input (a block's
   // convolution and its shortcut rotate it alike, and multiply it alike where their diagonals are
   // equal) share a term, tagged to the first of them. Orion's layers share nothing but outputs: a term
   // inside one layer that another layer reads is counted in both, as before the merge. So each layer
-  // is the set of terms its output is computed from, up to the outputs of other layers.
+  // is the set of terms its outputs are computed from, up to the outputs of other layers.
   for (int x = 0; x < layer_count; ++x)
   {
-    if (!used[x] || output[x] == nullptr)
+    if (!used[x] || outputs[x].empty())
       continue;
     std::unordered_map<std::size_t, int> depth_in;  // levels consumed from the layer's input to the term
     std::function<int(const ir::Term *)> visit = [&](const ir::Term *term) -> int {
@@ -167,14 +168,15 @@ OrionPlacement::Result OrionPlacement::solve()
           producers[x].insert(INPUT);
           input_read = true;
         }
-        else if (p != x && operand == output[p])
+        else if (p != x && std::find(outputs[p].begin(), outputs[p].end(), operand) != outputs[p].end())
           producers[x].insert(p);
         else
           d = std::max(d, visit(operand));
       }
       return depth_in[term->id()] = d + levels_model.estimate_term_depth(term);
     };
-    depth[x] = visit(output[x]);
+    for (auto *term : outputs[x])
+      depth[x] = std::max(depth[x], visit(term));
   }
 
   // ---- Orion's cost model -------------------------------------------------------------------
@@ -188,8 +190,10 @@ OrionPlacement::Result OrionPlacement::solve()
   auto bootstrappable = [&](int x) {
     if (func_->layer_kind(x) == ir::Func::LayerKind::add)
       return false;
-    auto it = scales.find(output[x]->id());
-    return it == scales.end() || it->second <= 1;
+    return std::all_of(outputs[x].begin(), outputs[x].end(), [&](const ir::Term *term) {
+      auto it = scales.find(term->id());
+      return it == scales.end() || it->second <= 1;
+    });
   };
   std::vector<bool> has_readers(layer_count, false);
   for (int x = 0; x < layer_count; ++x)
@@ -224,7 +228,7 @@ OrionPlacement::Result OrionPlacement::solve()
   int layers = 0;
   for (int x = 0; x < layer_count; ++x)
   {
-    if (!used[x] || output[x] == nullptr)
+    if (!used[x] || outputs[x].empty())
       continue;
     ++layers;
     if (depth[x] > l_eff_)
@@ -244,7 +248,7 @@ OrionPlacement::Result OrionPlacement::solve()
         if (j <= left)
           inner.cost[i * n + j] = 0;
         else if (bootstrappable(x) && left >= 1)
-          inner.cost[i * n + j] = t_boot;
+          inner.cost[i * n + j] = t_boot * outputs[x].size();  // one bootstrap per ciphertext
       }
     }
     add_edge(std::move(inner));
@@ -390,7 +394,8 @@ OrionPlacement::Result OrionPlacement::solve()
   assign(remaining[0], l_eff_, best);
   for (int x = 0; x < layer_count; ++x)
     if (bootstrapped[x])
-      result.bootstrap_locations.push_back(output[x]->id());
+      for (auto *term : outputs[x])
+        result.bootstrap_locations.push_back(term->id());
 
   // ---- Levels of the program with these bootstraps ----------------------------------------------
   // The same simulation as the lazy placement: an operation runs at its lowest operand's level and
