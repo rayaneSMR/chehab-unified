@@ -718,7 +718,8 @@ void gen_op_terms_go(
       const auto input_object_id = operands_ctxt_objects_ids[0];
       if (hoisted_inputs.count(input_id) && steps != 0)
       {
-        os << "\tif lastDecompID != " << input_object_id << " {\n";
+        // The term, not its object: a rotation may write its result over the object it reads.
+        os << "\tif lastDecompID != " << input_id << " {\n";
         os << "\t\teval.DecomposeNTT(";
         gen_cipher_var_id_go(input_object_id, os);
         os << ".Level(), params.MaxLevelP(), params.PCount(), ";
@@ -726,7 +727,7 @@ void gen_op_terms_go(
         os << ".Value[1], ";
         gen_cipher_var_id_go(input_object_id, os);
         os << ".IsNTT, buffDecompQP)\n";
-        os << "\t\tlastDecompID = " << input_object_id << "\n\t}\n";
+        os << "\t\tlastDecompID = " << input_id << "\n\t}\n";
         os << "\tif ";
         gen_cipher_var_id_go(term_object_id, os);
         os << " == nil { ";
