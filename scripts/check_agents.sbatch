@@ -31,7 +31,7 @@ new() {
 }
 before() {
     local run="python3 -u scripts/train_agent_small.py $SMALL --actions rewrites"
-    local few="--n_steps 128 --eval_benchmarks 0 --budget_ratios 0.357,1.000"
+    local few="--n_steps 128 --eval_benchmarks 0"
     {   $run --steps 512 --old-args="$few" --out "$OUT/before"
         # train.py saves every 40,000 actions: here, its final model stands for a checkpoint
         cp "$OUT"/before/model_*_film_a_gnn.zip "$OUT/before/checkpoints/rl_model_512_steps.zip"

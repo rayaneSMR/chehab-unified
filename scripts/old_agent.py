@@ -1,17 +1,18 @@
 """The agent of before (branch unified-ram-film), for the comparison: scripts/train_agent_small.py --actions rewrites.
 
-It is NOT env_agent.py with fewer actions. The training is the command of scripts/train_budget_multiplier.sbatch, unchanged:
-its environment (env_unified.py), network (policy.py, film_a), reward, preferences, limits relative to the memory of the first
-program, 75 actions per episode. Only the list of its programs is given: the one of the single agent (training_programs.py).
-Its own reading of final_llm_dataset.txt would keep 5 benchmarks and refuse almost all the networks. Its methods for the memory limit (--old-method):
-    lagrangian_pid          (default) A, one multiplier for all the limits: "the current method" of that branch
-    lagrangian_conditioned  B;   ppo_lagrangian  C;   feasibility_first  D, no multiplier (RL/MEMORY_BUDGETS.md 8)
-Three settings are given by variables of that branch: the memory of a GPU (FHE_RL_MEMORY_BACKEND=heongpu, there Lattigo by
-default), the cost of the compiled program (FHE_RL_EXEC_COST=compiled) and the rule reduce-depth (FHE_RL_EXTRA_RULES), as in the
-comparisons of that branch.
+It is NOT env_agent.py with fewer actions. It is the agent that scripts/train_unified_ram_film.sbatch trains, with the same
+command: its environment (env_unified.py), network (policy.py, film_a), preferences, 75 actions per episode, 5,000,000 actions, and
+    reward              A: the relative gain in time of each action, and 100 x the total gain at the end
+    memory limit        method nato_sc: - 50 x (excess / limit)^2 at the end; and the multiplier of lagrangian_pid
+    limits              0.751 to 1.116 x the memory of the first program, 25% of the episodes without limit: the default of
+                        env_unified.py. The limits in MB written in that script (1500, 2000, 2600) are ignored there since 14 December
+The same as for the single agent, to compare them: the list of programs (training_programs.py; its own reading of
+final_llm_dataset.txt would keep 5 benchmarks and refuse almost all the networks), the memory of a GPU
+(FHE_RL_MEMORY_BACKEND=heongpu, there Lattigo by default), the cost of the compiled program (FHE_RL_EXEC_COST=compiled) and the
+rule reduce-depth (FHE_RL_EXTRA_RULES).
 
-The models of this agent are on the HPC, in RL/ (jobs in RL/MEMORY_BUDGETS.md: 19902024, 19975856, 19975921...). Those of the
-repository (trained_models/unified_joint_noise_*.zip) were trained with a limit on the noise: another agent, refused here.
+No trained model of this agent with a memory limit was found. Those of the repository (trained_models/unified_joint_noise_*.zip)
+were trained with a limit on the noise: refused here.
 
 The test is ours: the same programs and limits (MB) as the single agent, preference "time only", most probable action, and
     network, trained                    the last program, what this agent delivers
@@ -29,9 +30,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-METHODS = {"lagrangian_pid": ("lagrangian_pid", "none"), "lagrangian_conditioned": ("lagrangian_conditioned", "none"),
-           "ppo_lagrangian": ("ppo_lagrangian", "none"), "feasibility_first": ("ppo", "feasibility_first")}       # --algo, --method
-STEPS, ENVS = 1_500_000, 8                              # of train_budget_multiplier.sbatch; --steps: 5,000,000 for all our agents
+ALGO, METHOD = "lagrangian_pid", "nato_sc"              # of train_unified_ram_film.sbatch
 LAST, BEST = "network, trained", "network, trained, best that fits"
 
 
@@ -42,10 +41,9 @@ def settings(backend: str):
 
 
 def command(a, dataset: Path, checkpoint: Path | None = None) -> list:
-    algo, method = METHODS[a.old_method]
     return [sys.executable, "-u", str(Path(__file__).resolve()), "--framework", "unified", "train", "--dataset", str(dataset), "--constraint", "mem",
-            "--unconstrained_share", "0.25", "--timesteps", str(a.steps), "--eval_freq", "300000", "--num_envs", str(a.envs),
-            "--method", method, "--algo", algo, "--budget_encoding", "film", "--policy_variant", "film_a", "--embedder", "gnn",
+            "--timesteps", str(a.steps), "--eval_freq", "300000", "--num_envs", str(a.envs),
+            "--method", METHOD, "--algo", ALGO, "--budget_encoding", "film", "--policy_variant", "film_a", "--embedder", "gnn",
             *(["--checkpoint", str(checkpoint)] if checkpoint else ["--fresh_start"]), "--seed", str(a.seed), *shlex.split(a.old_args)]
 
 
@@ -66,7 +64,7 @@ def train(a, tests: list) -> Path:
     print("the training of the old agent:\n  " + " ".join(line[1:]), flush=True)
     start = time.time()
     subprocess.run(line, cwd=a.out, env=env, check=True)
-    model = a.out / f"model_{env['SLURM_JOB_ID']}_{METHODS[a.old_method][1]}_film_a_gnn.zip"
+    model = a.out / f"model_{env['SLURM_JOB_ID']}_{METHOD}_film_a_gnn.zip"
     if not model.exists():
         raise SystemExit(f"the training ended without {model}")
     print(f"trained in {time.time() - start:.0f} s: {model}", flush=True)
@@ -139,7 +137,7 @@ def test(a, weights: Path, named: list, name: str):
     model = load_model(str(weights), None)
     if "budget_condition" not in model.observation_space.spaces:
         raise SystemExit(f"{weights} was not trained with the memory limit (its inputs: {', '.join(model.observation_space.spaces)})")
-    env = old_env(exprs, METHODS[a.old_method][1], rules_of(model))
+    env = old_env(exprs, METHOD, rules_of(model))
     if model.observation_space != env.observation_space:
         raise SystemExit(f"{weights} was trained with other inputs: {model.observation_space}")
     ours = T.make_env(0, "best_so_far", a.backend, 1, 0, exprs[:1])().unwrapped
@@ -176,7 +174,7 @@ def test(a, weights: Path, named: list, name: str):
 def run(a, named: list):
     settings(a.backend)
     a.reward = "old agent"                              # the column of the results: it has its own reward
-    name = f"old_agent_{a.weights.stem if a.weights else f'{a.old_method}_seed{a.seed}'}"
+    name = f"old_agent_{a.weights.stem if a.weights else f'seed{a.seed}'}"
     weights = a.weights.resolve() if a.weights else train(a, [e for _, e in named])
     test(a, weights, named, name)
 

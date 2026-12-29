@@ -14,21 +14,30 @@ import train_agent_small  # noqa: E402
 
 
 def options(**more):
-    return argparse.Namespace(**dict(old_method="lagrangian_pid", steps=old_agent.STEPS, envs=old_agent.ENVS, seed=42, old_args="") | more)
+    return argparse.Namespace(**dict(steps=5_000_000, envs=8, seed=42, old_args="") | more)
 
 
 def test_the_training_is_the_command_of_before():
-    """The same arguments and default values as scripts/train_budget_multiplier.sbatch, for its four methods."""
-    text = (ROOT / "scripts/train_budget_multiplier.sbatch").read_text(encoding="utf8")
-    default = dict(re.findall(r"^(\w+)=\$\{\w+:-([^}]*)\}", text, re.M))
+    """Every argument of scripts/train_unified_ram_film.sbatch, with its value."""
+    text = (ROOT / "scripts/train_unified_ram_film.sbatch").read_text(encoding="utf8")
+    values = dict(re.findall(r'^([A-Z_]+)="?([^"\n]*)"?$', text, re.M))
     line = re.search(r"-m fhe_rl(.*?)\"\$@\"", text, re.S)[1].replace("\\\n", " ")
-    for ours, (algo, method) in old_agent.METHODS.items():
-        values = default | {"ALGO": algo, "METHOD": method}
-        before = shlex.split(re.sub(r"\$(\w+)", lambda m: values[m[1]], line))
-        now = old_agent.command(options(old_method=ours), Path("ours.txt"))[3:]
-        assert now[now.index("--dataset") + 1] == "ours.txt"                 # the only difference: the list of programs
-        now[now.index("--dataset") + 1] = "./fhe_rl/datasets/final_llm_dataset.txt"
-        assert now == before
+    before = shlex.split(re.sub(r"\$(\w+)", lambda m: values[m[1]], line))
+    now = old_agent.command(options(), Path("ours.txt"))[3:]
+    pairs = lambda x: {k: v for k, v in zip(x, x[1:]) if k.startswith("--")}
+    assert before[:3] == now[:3] == ["--framework", "unified", "train"]
+    before, now = pairs(before), pairs(now)
+    # the list of programs; the limits in MB, ignored for the memory; how often it tests itself; what the script leaves to chance
+    assert {k for k in before if before[k] != now.get(k)} == {"--dataset", "--budgets", "--eval_freq"}
+    assert set(now) - set(before) == {"--fresh_start", "--seed"}
+
+
+def test_only_two_agents(monkeypatch, tmp_path):
+    monkeypatch.setattr(old_agent, "run", lambda a, named: pytest.fail("not refused"))
+    for wrong in (["--actions", "other"], ["--actions", "rewrites", "--old-method", "feasibility_first"]):
+        monkeypatch.setattr(sys, "argv", ["x", "--out", str(tmp_path), *wrong])
+        with pytest.raises(SystemExit):
+            train_agent_small.main()
 
 
 def test_it_refuses_the_settings_of_the_single_agent(monkeypatch, tmp_path):
@@ -91,7 +100,7 @@ def test_an_agent_trained_with_the_noise_limit_is_refused(tmp_path):
     train_agent_small.use_unified()
     old_agent.settings("heongpu")
     model = ROOT / "RL/fhe_rl/trained_models/unified_joint_noise_19038296_best_4.6M.zip"
-    a = argparse.Namespace(shares="0.4", old_method="lagrangian_pid", backend="heongpu", out=tmp_path)
+    a = argparse.Namespace(shares="0.4", backend="heongpu", out=tmp_path)
     with pytest.raises(SystemExit, match="not trained with the memory limit"):
         old_agent.test(a, model, [("x", "(Vec (+ a b))")], "x")
 

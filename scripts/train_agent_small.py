@@ -286,8 +286,6 @@ def main():
     a.add_argument("--actions", default="rewrites_plan", choices=("rewrites_plan", "rewrites"),
                    help="rewrites_plan: the single agent, it rewrites and plans the memory; rewrites: the agent of before, of the branch "
                    "unified-ram-film, with its own environment, network, reward and training (old_agent.py)")
-    a.add_argument("--old-method", default="lagrangian_pid", choices=("lagrangian_pid", "lagrangian_conditioned", "ppo_lagrangian", "feasibility_first"),
-                   help="with --actions rewrites: how the agent of before respects the memory limit")
     a.add_argument("--old-args", default="", help="with --actions rewrites: more arguments for its training command, after those of before")
     a.add_argument("--limits", default="balanced", choices=("tight", "balanced"), help="memory limits of the training. balanced: half of them below "
                    "the memory with everything kept; with tight, 83% of the programs of final_llm_dataset.txt have nothing to plan at the start")
