@@ -111,6 +111,16 @@ def test_every_weight_learns(env, policy):
         assert p.grad.abs().sum() > 0, name
 
 
+def test_small_gradients_still_teach(policy):
+    """The optimizer does not ignore the small gradients of the choices: the epsilon of the agent of before."""
+    from fhe_rl.agent_log import kept_steps
+    assert {g["eps"] for g in policy.optimizer.param_groups} == {1e-8}
+    adam = torch.optim.Adam([weight := torch.nn.Parameter(torch.zeros(3))], eps=policy.optimizer.param_groups[0]["eps"])
+    weight.grad = torch.full((3,), 5e-7)            # the usual size for the choice of the key, in the trainings of December
+    adam.step()
+    assert kept_steps(adam, [("key_head.0.weight", weight)])["key_head"] > 0.95
+
+
 def test_untrained_agent_rarely_stops(env, policy):
     stop = []
     for obs, _ in states(env):

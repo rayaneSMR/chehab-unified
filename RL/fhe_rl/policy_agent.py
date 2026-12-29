@@ -116,7 +116,9 @@ class AgentPolicy(nn.Module):
             last.weight *= 0.01
             last.bias.zero_()
             last.bias[END] = math.log(end_probability * (len(ACTIONS) - 1) / (1 - end_probability))
-        self.optimizer = torch.optim.Adam(self.parameters(), lr=lr_schedule(1), eps=1e-5)
+        # The epsilon of the agent of before (policy.py: the default of Adam). With 1e-5, the usual value for PPO, the small
+        # gradients of the choices were treated as zero: 3% to 9% of a normal step for the keys (agent_log.kept_steps).
+        self.optimizer = torch.optim.Adam(self.parameters(), lr=lr_schedule(1), eps=1e-8)
 
     # ------------------------------------------------------------------------------------------- encoder
 
