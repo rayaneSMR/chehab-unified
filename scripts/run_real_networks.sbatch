@@ -27,7 +27,8 @@
 # together: joint, with the kept weights and the bootstraps chosen together for each budget in GB or MB.
 # ROTATIONS: "fixed" is the compiler's own baby-step/giant-step products; "chained" and "direct" take each layer's
 # rotations from a search over the whole network (fhe_rl.rotation_plan, its --small option), for networks whose
-# tensors fit in one ciphertext. The placement column then reads joint+chained, for example.
+# tensors fit in one ciphertext; "agent" takes the choices of a trained agent (fhe_rl.rotation_agent), whose model
+# is AGENT. The placement column then reads joint+chained, for example.
 #
 # Results: one row per run in $WORK/summary.tsv; programs and logs in $WORK/<network>/<placement>/, the runs in
 # <budget>/ below it.
@@ -49,6 +50,7 @@ NETWORKS=${NETWORKS:-"mlp lola lenet resnet20_silu resnet20_relu"}
 PLACEMENTS=${PLACEMENTS:-"orion joint"}
 BUDGETS=${BUDGETS:-all}
 ROTATIONS=${ROTATIONS:-fixed}
+case " $ROTATIONS " in *" agent "*) AGENT=$(realpath "${AGENT:?set AGENT to the model of fhe_rl.rotation_agent}");; esac
 RUN=${RUN:-1}
 WORK=${WORK:-"$PROJ_ROOT/build/real_nets"}
 MODELS=${MODELS:-"$WORK/models"}
@@ -81,8 +83,10 @@ compile_one() {  # network, placement[+rotations]
     status=rotations_failed
     case $net in mlp|lola|lenet) slots=8192 fold=all;; esac  # no bootstrap: the unused slots need not stay zero
     "$RUNNER" --benchmark "$bench" --network "$file" --optimizer none --plain-layers layers.txt > rotations.log 2>&1 || return
-    ( cd "$PROJ_ROOT/RL" && "$PY" -m fhe_rl.rotation_plan "$dir/layers.txt" "$dir/plan.txt" --slots $slots --fold $fold \
-        --small "${2#*+}" --jobs "${SLURM_CPUS_PER_TASK:-4}" ) >> rotations.log 2>&1 || return
+    local planner=(rotation_plan --small "${2#*+}" --jobs "${SLURM_CPUS_PER_TASK:-4}")
+    [ "${2#*+}" = agent ] && planner=(rotation_agent plan "$AGENT")
+    ( cd "$PROJ_ROOT/RL" && "$PY" -m "fhe_rl.${planner[0]}" "${planner[@]:1}" "$dir/layers.txt" "$dir/plan.txt" \
+        --slots $slots --fold $fold ) >> rotations.log 2>&1 || return
     tail -n 1 rotations.log
     args+=(--rotation-plan plan.txt)
   fi
