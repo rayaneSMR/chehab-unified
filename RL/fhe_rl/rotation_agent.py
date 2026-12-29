@@ -147,6 +147,13 @@ def slot(channel, gap, width):
     return channel // (gap * gap) * width * width + inside // gap * width + inside % gap
 
 
+def convolution_diagonals(n, image, gap, kernel, stride, inputs, outputs, padding):
+    width, inside = image * gap, np.arange(kernel) - padding
+    channels = np.subtract.outer(slot(np.arange(inputs), gap, width), slot(np.arange(outputs), gap * stride, width))
+    pixels = np.add.outer(inside * gap * width, inside * gap)
+    return set(signed(np.unique(np.add.outer(np.unique(channels), pixels) % n), n).tolist())
+
+
 def convolution(rng):
     n, image = 1 << rng.randint(12, 15), rng.choice([4, 7, 8, 14, 16, 28, 32, 56, 64])
     gap, kernel, stride = rng.choice([1, 1, 2, 4]), rng.choice([1, 2, 3, 3, 3, 5, 5, 7]), rng.choice([1, 1, 2])
@@ -155,9 +162,7 @@ def convolution(rng):
     used = -(-outputs // gap_out ** 2) * width * width
     if image % stride or image < kernel or max(used, -(-inputs // gap ** 2) * width * width) > n:
         return None
-    channels = {slot(i, gap, width) - slot(o, gap_out, width) for i in range(inputs) for o in range(outputs)}
-    return tuple(sorted({signed((c + (y - padding) * gap * width + (x - padding) * gap) % n, n)
-                         for c in channels for y in range(kernel) for x in range(kernel)})), used, n
+    return tuple(sorted(convolution_diagonals(n, image, gap, kernel, stride, inputs, outputs, padding))), used, n
 
 
 def matrix(rng):

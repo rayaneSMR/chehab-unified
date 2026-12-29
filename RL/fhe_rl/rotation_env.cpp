@@ -133,6 +133,15 @@ static void observe(Layer &l, float *f, float *mask)
   mask[ACTIONS - 1] = 1;
 }
 
+static void plain_form(Layer &l, const int *diagonals, int count, int used, int n, int may_fold)
+{
+  l.small.assign(diagonals, diagonals + count);
+  sort(l.small.begin(), l.small.end());
+  l.big = {0};
+  l.used = used; l.n = n; l.may_fold = may_fold; l.block = l.folds = l.low = 0;
+  l.plain = max(1, rotations(l.small));
+}
+
 // An action other than the last one, on the layer whose actions were just observed.
 static void apply(Layer &l, int action)
 {
@@ -157,12 +166,7 @@ void create(int count) { layers.assign(count, Layer()); }
 
 void reset(int i, const int *diagonals, int count, int used, int n, int may_fold)
 {
-  Layer &l = layers[i];
-  l.small.assign(diagonals, diagonals + count);
-  sort(l.small.begin(), l.small.end());
-  l.big = {0};
-  l.used = used; l.n = n; l.may_fold = may_fold; l.block = l.folds = l.low = 0;
-  l.plain = max(1, rotations(l.small));
+  plain_form(layers[i], diagonals, count, used, n, may_fold);
 }
 
 void observe_all(int count, float *f, float *mask)

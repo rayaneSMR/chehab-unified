@@ -1,20 +1,25 @@
 """One agent for the arithmetic programs and the linear layers of networks, within a peak-RAM budget.
 
-    python -m fhe_rl.merged_agent train net --steps 1500000 --programs 8 --layers 56
+    python -m fhe_rl.merged_agent train net --steps 1500000 --programs 8 --networks 56
     python -m fhe_rl.merged_agent test  net.zip
+    python -m fhe_rl.merged_agent plan  net.zip layers.txt plan.txt --slots 8192 --primes 6 --special 2 --budget 200
 
 Every step of the training advances both kinds of program: `programs` environments hold an arithmetic program
-(env_unified, the dataset and the rules of the main agent) and `layers` hold a linear layer in its plain form (one
-rotation per non-zero diagonal). One policy acts on both. It chooses a rule, then where to apply it:
+(env_unified, the dataset and the rules of the main agent) and `networks` hold the linear layers of a network, in their
+plain form (one rotation per non-zero diagonal). One policy acts on both. It chooses a rule, then where to apply it:
 
   * the rules of the arithmetic programs, at one of 16 positions;
   * share(b): take the rotation by b out of the terms and merge them (pytrs/rotation_sharing.py);
   * fold(block): add up the blocks of an unused part of the slots (the same file);
-  * key(s): create the rotation key of s and compute with it every rotation whose distance is s away from another
-    one of the layer; those no longer need a key of their own, which serves for one distance only;
-  * END.
+  * key(s): create the rotation key of s and compute with it, in every layer of the network, the rotations whose distance
+    is s away from another one of their layer; those no longer need a key of their own. A distance that still has a
+    key in one layer uses it in the others;
+  * END: the arithmetic program is final; on a network, go to the next layer, and after the last one back to the first.
+    The network is final once the agent has gone through all its layers without changing any.
 
-The peak RAM of an arithmetic program is that of the program it compiles to, and so is that of a layer
+A network has one budget, and its layers share their rotation keys: a key that one layer creates serves the others.
+
+The peak RAM of an arithmetic program is that of the program it compiles to, and so is that of the layers
 (layer_env.cpp). Its time is counted in modular multiplications for both. The constraint is handled as in
 feasibility_first (method D), with one score for both kinds of program:
 
@@ -22,8 +27,8 @@ feasibility_first (method D), with one score for both kinds of program:
     over it              - ln(peak / budget)                       < 0
 
 so that a program within the budget always ranks above one over it. An action's reward is 100 x the change of the
-score. The start of a layer needs tens of times the RAM and the time of a good form: the logarithms keep its
-rewards on the scale of those of the arithmetic programs.
+score. The start of a layer needs several times the RAM and the time of a good form: the logarithms keep its
+rewards on the scale of those of the arithmetic programs. RL/MERGED_AGENT.md describes the rules and the data.
 """
 from __future__ import annotations
 
@@ -44,8 +49,8 @@ from torch.distributions import Categorical
 
 from . import rotation_agent
 from .policy import HierarchicalMaskablePolicy
-from .rotation_agent import LONGEST, compile_layers, read_layers, real_networks, training_layers
-from .rotation_plan import split
+from .rotation_agent import LONGEST, compile_layers, convolution_diagonals, read_layers, real_networks, slot
+from .rotation_plan import layer_lines, signed, split
 from .unified_memory import MB, WORD, Lattigo
 from .utils import mlp
 
@@ -88,123 +93,211 @@ class Context:
 SECURE_BITS = {13: 218, 14: 438, 15: 881, 16: 1772}
 
 
-def context(rng, slots):
-    """As the compiler chooses them: a first prime of 55 bits, one of 40 per level, two special ones of 50."""
-    most = (SECURE_BITS[slots.bit_length()] - 100 - 55) // 40 + 1
-    q = rng.randint(2, max(2, most))
-    return Context(slots, q, 2, rng.randint(1, q - 1))
+def contexts(rng, slots, layers):
+    """One per layer of a network, as the compiler chooses them: a first prime of 55 bits, one of 40 per level, two or
+    three special ones of at most 60. Each layer runs at a level of its own."""
+    p = rng.randint(2, 3)
+    q = rng.randint(2, max(2, (SECURE_BITS[slots.bit_length()] - 60 * p - 55) // 40 + 1))
+    return [Context(slots, q, p, rng.randint(1, q - 1)) for _ in range(layers)]
 
 
-class LayerBatch:
-    """`count` layers rewritten side by side (layer_env.cpp). One at a time: a new one replaces the last."""
+# Of the compiled networks (get_orion_ckks_params, dnn_tensor_benchmarks.cpp): the primes of Q and of P.
+REAL_PRIMES = {"lola": (6, 2), "mlp": (6, 2), "lenet": (8, 2), "resnet20": (11, 3)}
+
+
+# A network: [(layer, whether it may fold, its Context)], a layer being (diagonals, output slots used, slots).
+
+class Networks:
+    """`count` networks rewritten side by side (layer_env.cpp). One at a time: a new one replaces the last."""
     lib = None
 
     def __init__(self, count):
-        if LayerBatch.lib is None:
-            LayerBatch.lib = compile_layers("layer_env.cpp")
-            LayerBatch.lib.set_budget.argtypes = [ctypes.c_int, ctypes.c_double]
+        if Networks.lib is None:
+            Networks.lib = compile_layers("layer_env.cpp")
         sizes = np.zeros(5, np.int32)
-        self.lib.layer_sizes(self.ints(sizes))
+        self.lib.network_sizes(self.ints(sizes))
         self.shares, self.folds, self.keys, self.width, self.state = map(int, sizes)
         self.choices, self.count = self.shares + self.folds + self.keys, count
-        self.lib.create_layers(count)
+        self.next = self.choices  # the action that goes to the next layer
+        self.lib.create_networks(count)
 
     ints = staticmethod(lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_int)))
     floats = staticmethod(lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
     doubles = staticmethod(lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_double)))
 
-    def reset(self, i, layer, may_fold, ctx, budget=None):
+    def reset(self, i, network, budget=None):
         """budget: MB, None for no limit."""
-        diagonals, used, n = layer
-        d = np.array(diagonals, np.int32)
-        self.lib.reset_layer(int(i), self.ints(d), len(d), used, n, int(may_fold), self.doubles(ctx.sizes))
-        self.lib.set_budget(int(i), 0.0 if budget is None else budget * MB / WORD)
+        about = np.array([(len(layer[0]), layer[1], fold) for layer, fold, _ in network], np.int32)
+        diagonals = np.concatenate([np.array(layer[0], np.int32) for layer, _, _ in network])
+        sizes = np.array([ctx.sizes for _, _, ctx in network], np.float64)
+        self.lib.reset_network(int(i), len(network), self.ints(about), self.ints(diagonals), network[0][0][2], self.doubles(sizes),
+                               ctypes.c_double(0.0 if budget is None else budget * MB / WORD))
 
     def observe(self):
         f = np.empty((self.count, self.choices, self.width), np.float32)
         mask, state = np.empty((self.count, self.choices), np.float32), np.empty((self.count, self.state), np.float32)
-        self.lib.observe_layers(self.count, self.floats(f), self.floats(mask), self.floats(state))
+        self.lib.observe_networks(self.count, self.floats(f), self.floats(mask), self.floats(state))
         return f, mask, state
 
     def step(self, actions):
-        reward, a = np.empty(self.count, np.float32), np.array(actions, np.int32)
-        self.lib.step_layers(self.count, self.ints(a), self.floats(reward))
-        return reward
+        """(rewards, whether each network is final). -1 does nothing."""
+        reward, done, a = np.empty(self.count, np.float32), np.empty(self.count, np.int32), np.array(actions, np.int32)
+        self.lib.step_networks(self.count, self.ints(a), self.floats(reward), self.ints(done))
+        return reward, done > 0
 
     def program(self, i):
-        counts, costs = np.zeros(6, np.int32), np.zeros(2)
-        self.lib.program_now(int(i), self.ints(counts), self.doubles(costs))
-        names = ("keys", "rotations", "decompositions", "products", "live", "hoisted")
-        return {**dict(zip(names, counts.tolist())), "time": costs[0], "ram": costs[1] * WORD / MB}
+        counts, costs = np.zeros(4, np.int32), np.zeros(2)
+        self.lib.network_now(int(i), self.ints(counts), self.doubles(costs))
+        return {**dict(zip(("keys", "rotations", "decompositions", "products"), counts.tolist())),
+                "time": costs[0], "ram": costs[1] * WORD / MB}
 
-    def form(self, i):
-        """(block, folds, low, small rotations, big rotations)"""
-        fold, sets = np.zeros(3, np.int32), []
-        self.lib.fold_of(int(i), self.ints(fold))
-        for big in (0, 1):
-            v = np.zeros(self.lib.distances(int(i), big, None), np.int32)
-            self.lib.distances(int(i), big, self.ints(v))
-            sets.append(frozenset(v.tolist()))
-        return (*fold.tolist(), *sets)
-
-    def used(self, i, layer):
-        """The small and the big rotations that a diagonal needs, 0 included."""
-        block, folds, low, small, big = self.form(i)
-        small, order = small | {0}, sorted(big, key=lambda g: (abs(g), g))
+    def form(self, i, j, layer):
+        """Layer j of network i as rotation_plan.layer_lines takes it, without the rotations no diagonal needs: its form,
+        the chosen keys, usable from every rotation, and the other keys, which only make the rotation by their distance."""
+        fold, lists = np.zeros(3, np.int32), []
+        for what in range(4):
+            v = np.zeros(self.lib.layer_now(int(i), j, what, self.ints(fold), None), np.int32)
+            self.lib.layer_now(int(i), j, what, None, self.ints(v))
+            lists.append(frozenset(v.tolist()))
+        block, folds, low = fold.tolist()
+        small, order = lists[0] | {0}, sorted(lists[1], key=lambda g: (abs(g), g))
         pairs = [next((r - g, g) for g in order if r - g in small) for _, r in split(layer[0], block, folds, low).values()]
-        return frozenset({0, *(a for a, _ in pairs)}), frozenset({0, *(g for _, g in pairs)})
-
-    def key_steps(self, i):
-        """(the keys usable from every rotation: chosen, or of the fold; those that only make their own rotation)"""
-        out = []
-        for own in (0, 1):
-            keys = np.zeros(self.lib.keys_now(int(i), own, None), np.int32)
-            self.lib.keys_now(int(i), own, self.ints(keys))
-            out.append(set(keys.tolist()))
-        return out
+        return (0, block, folds, low, frozenset({0, *(a for a, _ in pairs)}), frozenset({0, *(g for _, g in pairs)})), lists[2], lists[3]
 
 
-def simple_methods(batch, jobs):
-    """For each (layer, may_fold, context): the programs of two simple methods, both starting with the action that
-    removes the most rotations until none does; then (first) every rotation keeps its own key, or (second) the
-    key that saves the most keys is chosen until none does. The budgets of the training lie between their peaks."""
-    out = []
-    for start in range(0, len(jobs), batch.count):
-        some = jobs[start:start + batch.count]
-        for i, job in enumerate(some):
-            batch.reset(i, *job)
-        ends = []
-        for column, first, last in ((7, 0, batch.shares + batch.folds), (19, batch.shares + batch.folds, batch.choices)):
-            going = np.arange(batch.count) < len(some)
-            for _ in range(LONGEST):
+def simple_methods(networks, count=64):
+    """For each network: the programs of two simple methods. On every layer both take the action that removes the most
+    rotations until none does; then (first) every distance keeps its own key, or (second) the key that saves the
+    network the most keys is chosen until none does. The budgets of the training lie between their peaks."""
+    out, order = [None] * len(networks), sorted(range(len(networks)), key=lambda i: len(networks[i]))
+    for start in range(0, len(order), count):
+        some = order[start:start + count]
+        batch, ends = Networks(len(some)), []
+        for i, which in enumerate(some):
+            batch.reset(i, networks[which])
+        layers = batch.shares + batch.folds
+        for column, first, last in ((7, 0, layers), (19, layers, batch.choices)):
+            going = np.ones(len(some), bool)
+            for i in range(len(some)):
+                batch.lib.again(i)
+            while going.any():
                 f, mask, _ = batch.observe()
                 gain = np.where(mask[:, first:last] > 0, -f[:, first:last, column], 0.0)
-                a = gain.argmax(1)
-                going &= gain[np.arange(batch.count), a] > 1e-6
-                if not going.any():
-                    break
-                batch.step(np.where(going, a + first, -1))
+                a = np.where(gain.max(1) > 1e-6, gain.argmax(1) + first, batch.next)
+                going &= ~batch.step(np.where(going, a, -1))[1]
             ends.append([batch.program(i) for i in range(len(some))])
-        out += list(zip(*ends))
+        for which, pair in zip(some, zip(*ends)):
+            out[which] = pair
     return out
 
 
-class TrainingLayers:
-    """Random layers, half of them allowed to fold, each with its encryption parameters and its range of budgets."""
+CHANNELS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64]
 
-    def __init__(self, count, seed, batch):
-        rng = random.Random(seed)
-        self.jobs = [(layer, rng.random() < 0.5, context(rng, layer[2])) for layer in training_layers(count, seed)]
-        rng.shuffle(self.jobs)
-        ends = simple_methods(batch, self.jobs)
+
+def pooling_diagonals(n, image, gap, kernel, channels):
+    """Average pooling: each channel by itself."""
+    width = image * gap
+    return {signed((slot(c, gap, width) - slot(c, gap * kernel, width) + (y * width + x) * gap) % n, n)
+            for c in range(channels) for y in range(kernel) for x in range(kernel)}
+
+
+def used_slots(image, gap, channels):
+    """The end of the last slot that holds a value."""
+    width = image * gap
+    return max(slot(c, gap, width) for c in range(channels)) + (image - 1) * gap * (width + 1) + 1
+
+
+def random_network(rng, smallest=2, largest=2000):
+    """The linear layers of a random network, 1 to 24, log-uniform. A quarter of the networks are fully connected. The others
+    chain convolutions, repeated half of the time, and poolings, then, if they have several layers, a full matrix
+    (after a pooling of the whole image if it would have too many inputs). A layer that cannot exist, does not fit in
+    one ciphertext or has too few or too many diagonals is drawn again."""
+    n, count = 1 << rng.randint(12, 15), round(2 ** rng.uniform(0, np.log2(24)))
+    out = []
+
+    def add(diagonals, used):
+        if not smallest <= len(diagonals) <= largest or used > n:
+            return False
+        out.append((tuple(sorted(diagonals)), used, n))
+        return True
+
+    if rng.random() < 0.25:
+        columns = int(2 ** rng.uniform(2, 10))  # with fewer than `largest` diagonals for some number of rows
+        while len(out) < count:
+            rows = int(2 ** rng.uniform(2, 10))
+            if rows + columns <= n and add(range(1 - rows, columns), rows):
+                columns = rows
+        return out
+    image, channels, gap, again = 0, 0, 1, False
+    while not image or used_slots(image, gap, channels) > n:
+        image, channels = rng.choice([4, 7, 8, 14, 16, 28, 32, 56, 64]), rng.choice([1, 3])
+
+    def pool(kernel):
+        nonlocal image, gap, again
+        if image % kernel or not add(pooling_diagonals(n, image, gap, kernel, channels), used_slots(image // kernel, gap * kernel, channels)):
+            return False
+        image, gap, again = image // kernel, gap * kernel, False
+        return True
+
+    while len(out) < max(1, count - 1):
+        if again and rng.random() < 0.5:
+            out.append(out[-1])
+        elif out and image > 1 and rng.random() < 0.15:
+            pool(rng.choice([2, image]))
+        else:
+            kernel, stride, outputs = rng.choice([1, 3, 3, 3, 5, 5, 7]), rng.choice([1, 1, 2]), rng.choice(CHANNELS)
+            if image % stride or image < kernel or used_slots(image // stride, gap * stride, outputs) > n or \
+                    not add(convolution_diagonals(n, image, gap, kernel, stride, channels, outputs, kernel // 2),
+                            used_slots(image // stride, gap * stride, outputs)):
+                continue
+            again = stride == 1 and channels == outputs
+            image, gap, channels = image // stride, gap * stride, outputs
+    if count > 1:
+        if channels * image * image > largest // 2:
+            pool(image)
+        width = image * gap
+        pixels = np.add.outer(np.arange(image) * width, np.arange(image)) * gap
+        inputs = np.unique(np.add.outer(slot(np.arange(channels), gap, width), pixels))
+        for _ in range(100):
+            rows = int(2 ** rng.uniform(1, 10))
+            if len(inputs) + rows <= largest and inputs[-1] + rows <= n and \
+                    add(np.unique(np.subtract.outer(inputs, np.arange(rows))).tolist(), rows):
+                break
+    return out
+
+
+def random_networks(count, seed):
+    """Random networks without any layer of the real ones, each with its encryption parameters; half may fold in
+    every layer (as networks that do not bootstrap), the others in the last one only."""
+    rng, real, out = random.Random(seed), {layer[0] for layers, _ in real_networks().values() for layer in layers}, []
+    while len(out) < count:
+        layers = random_network(rng)
+        if not any(layer[0] in real for layer in layers):
+            fold = rng.random() < 0.5
+            out.append([(layer, fold or i == len(layers) - 1, ctx)
+                        for i, (layer, ctx) in enumerate(zip(layers, contexts(rng, layers[0][2], len(layers))))])
+    return out
+
+
+def real_network(name):
+    layers, fold = real_networks()[name]
+    q, p = REAL_PRIMES[name]
+    ctx = Context(layers[0][2], q, p, q - 1)
+    return [(layer, fold == "all" or i == len(layers) - 1, ctx) for i, layer in enumerate(layers)]
+
+
+class TrainingNetworks:
+    def __init__(self, count, seed):
+        self.networks = random_networks(count, seed)
+        ends = simple_methods(self.networks)
         self.peaks = [tuple(sorted(p["ram"] for p in pair)) for pair in ends]
         self.own_time = [own["time"] for own, _ in ends]
 
     def draw(self, rng):
-        i = rng.randrange(len(self.jobs))
+        i = rng.randrange(len(self.networks))
         low, high = self.peaks[i]
         budget = None if rng.random() < UNCONSTRAINED else float(np.exp(rng.uniform(np.log(low), np.log(high))))
-        return self.jobs[i], budget, self.own_time[i]
+        return self.networks[i], budget, self.own_time[i]
 
 
 # --------------------------------------------------------------------------- both kinds of program together
@@ -240,27 +333,27 @@ def rules():
 
 
 class Both(VecEnv):
-    """`programs` arithmetic programs (one process each) and `layers` layers (one batch), as one VecEnv."""
+    """`programs` arithmetic programs (one process each) and `networks` networks (one batch), as one VecEnv."""
 
-    def __init__(self, programs, layers, seed, dataset, count):
+    def __init__(self, programs, networks, seed, dataset, count):
         self.arithmetic = SubprocVecEnv([arithmetic_env(i, seed, dataset) for i in range(programs)], "spawn") if programs else None
-        self.batch, self.rng = LayerBatch(layers), random.Random(seed)
-        self.data = TrainingLayers(count, seed, self.batch)
+        self.data, self.rng = TrainingNetworks(count, seed), random.Random(seed)
+        self.batch = Networks(networks)
         self.programs, self.names = programs, list(rules())
         self.end, self.sites = self.names.index("END") * POSITIONS, len(self.names) * POSITIONS
-        self.age, self.goal = np.zeros(layers, int), [None] * layers  # the budget and the time of the simple method
+        self.left, self.goal = np.zeros(networks, int), [None] * networks  # actions left; the budget and the simple method's time
         box = lambda *shape: spaces.Box(-np.inf, np.inf, shape, np.float32)  # noqa: E731
-        super().__init__(programs + layers, spaces.Dict({
+        super().__init__(programs + networks, spaces.Dict({
             "observation": box(EMBEDDING), "budget_condition": box(2), "noise_ratio": box(1),
             "action_mask": box(self.sites + self.batch.choices),
             "choices": box(self.batch.choices, self.batch.width), "layer": box(self.batch.state)}),
             spaces.Discrete(self.sites + self.batch.choices))
 
     def start(self, i):
-        job, budget, own_time = self.data.draw(self.rng)
+        network, budget, own_time = self.data.draw(self.rng)
         self.goal[i] = budget or float("inf"), own_time
-        self.batch.reset(i, *job, budget)
-        self.age[i] = 0
+        self.batch.reset(i, network, budget)
+        self.left[i] = LONGEST * len(network)
 
     def together(self, arithmetic):
         out = {k: np.zeros((self.num_envs, *s.shape), np.float32) for k, s in self.observation_space.spaces.items()}
@@ -285,13 +378,14 @@ class Both(VecEnv):
 
     def step_wait(self):
         a = self.actions[self.programs:]
-        reward = 100 * self.batch.step(np.where(a >= self.sites, a - self.sites, -1))  # layers first: they do not wait
-        self.age += 1
-        done = (a < self.sites) | (self.age >= LONGEST)
+        reward, done = self.batch.step(np.where(a >= self.sites, a - self.sites, self.batch.next))  # first: they do not wait
+        reward *= 100
+        self.left -= 1
+        done |= self.left <= 0
         infos = [{} for _ in a]
         for i in np.nonzero(done)[0]:
             p, (budget, own_time) = self.batch.program(i), self.goal[i]
-            infos[i] = {"layer_end": (p["ram"] <= budget * (1 + 1e-9), p["time"] / own_time)}
+            infos[i] = {"network_end": (p["ram"] <= budget * (1 + 1e-9), p["time"] / own_time)}
             self.start(i)
         obs = None
         if self.arithmetic:
@@ -394,29 +488,28 @@ class MergedPolicy(HierarchicalMaskablePolicy):
 
 # ---------------------------------------------------------------------------------------- training and test
 
-def greedy(policy, batch, sites, end, jobs, budgets):
-    """The programs the policy ends with, always taking its best action."""
-    n = batch.count
-    for i, (job, budget) in enumerate(zip(jobs, budgets, strict=True)):
-        batch.reset(i, *job, budget)
-    going = np.ones(n, bool)
-    for _ in range(LONGEST):
+def greedy(policy, networks, budgets):
+    """The batch of networks as the policy leaves them, always taking its best action."""
+    names, n, batch = list(rules()), len(networks), Networks(len(networks))
+    sites, end = len(names) * POSITIONS, names.index("END") * POSITIONS
+    for i, (network, budget) in enumerate(zip(networks, budgets, strict=True)):
+        batch.reset(i, network, budget)
+    left = np.array([LONGEST * len(network) for network in networks])
+    while (left > 0).any():
         f, mask, state = batch.observe()
         obs = {"observation": np.zeros((n, EMBEDDING)), "budget_condition": np.zeros((n, 2)), "noise_ratio": np.zeros((n, 1)),
                "choices": f, "layer": state, "action_mask": np.concatenate([np.zeros((n, sites)), mask], 1)}
         obs["action_mask"][:, end] = 1
         with torch.no_grad():
             a = policy({k: torch.as_tensor(v, dtype=torch.float32) for k, v in obs.items()}, deterministic=True)[0].numpy()
-        going &= a >= sites
-        if not going.any():
-            break
-        batch.step(np.where(going, a - sites, -1))
-    return [batch.program(i) for i in range(n)]
+        done = batch.step(np.where(left <= 0, -1, np.where(a >= sites, a - sites, batch.next)))[1]
+        left = np.where(done, 0, left - 1)
+    return batch
 
 
 class Report(BaseCallback):
     """Every rollout, for each kind of program: the share of the episodes that end within their budget, and their time
-    relative to the start (programs) or to the simple method without a budget (layers). Saves the model."""
+    relative to the start (programs) or to the simple method without a budget (networks). Saves the model."""
 
     def __init__(self, path):
         super().__init__()
@@ -433,12 +526,12 @@ class Report(BaseCallback):
             kind, info = int(i >= p), self.locals["infos"][i]
             self.returns[kind].append(self.sums[i])
             self.sums[i] = 0
-            self.ends[kind].append(info["layer_end"] if kind else (info["is_compliant"], info["c_exec"] / max(info["initial_ops"], 1e-9)))
+            self.ends[kind].append(info["network_end"] if kind else (info["is_compliant"], info["c_exec"] / max(info["initial_ops"], 1e-9)))
         return True
 
     def _on_rollout_end(self):
         text = f"step {self.num_timesteps:>11,} {(time.time() - self.t0) / 60:7.1f} min"
-        for name, returns, ends in zip(("programs", "layers"), self.returns, self.ends):
+        for name, returns, ends in zip(("programs", "networks"), self.returns, self.ends):
             if returns:
                 text += f" | {name}: {len(returns)} episodes, return {np.mean(returns):.1f}"
                 text += f", within budget {100 * np.mean([e[0] for e in ends]):.1f}%, time x {np.exp(np.mean(np.log([e[1] for e in ends]))):.3f}"
@@ -448,9 +541,9 @@ class Report(BaseCallback):
 
 
 def train(args):
-    env = Both(args.programs, args.layers, args.seed, args.dataset, args.training_layers)
-    print(f"{args.programs} arithmetic programs and {args.layers} layers at a time | {len(env.names)} rules and share, "
-          f"fold, key | {len(env.data.jobs)} training layers", flush=True)
+    env = Both(args.programs, args.networks, args.seed, args.dataset, args.training_networks)
+    print(f"{args.programs} arithmetic programs and {args.networks} networks at a time | {len(env.names)} rules and share, "
+          f"fold, key | {len(env.data.networks)} training networks", flush=True)
     model = PPO(MergedPolicy, env, learning_rate=1e-4, n_steps=args.rollout, 
                 batch_size=256 * env.num_envs // args.programs if args.programs else 2048, gamma=0.99, gae_lambda=0.98, n_epochs=args.epochs, clip_range=0.1, ent_coef=0.01, seed=args.seed, device="cpu",
                 policy_kwargs=dict(rule_dim=len(env.names), max_positions=POSITIONS,
@@ -464,29 +557,42 @@ def load(path):
     return PPO.load(path, device="cpu").policy
 
 
-def test(policy, seed=1):
-    """The policy on the layers of the real networks, which are not in its training: the rotations it needs without a
-    budget, then its time within three budgets against the simple method that fits in the same budget. Each layer has
-    encryption parameters drawn as in the training."""
+def test(policy):
+    """The policy on the real networks, whose layers are not in its training, without a budget and within three: the
+    peaks of the two simple methods and their geometric mean."""
     policy.set_training_mode(False)
-    names = list(rules())
-    rng = random.Random(seed)
-    print(f"{'network':<10}{'layers':>7}{'rotations: simple':>19}{'agent':>7}"
-          f"   budget: agent within it, its time / the time of the simple method that fits", flush=True)
-    for name, (layers, fold) in real_networks().items():
-        jobs = [(layer, fold == "all" or i == len(layers) - 1, context(rng, layer[2])) for i, layer in enumerate(layers)]
-        batch = LayerBatch(len(jobs))
-        simple = simple_methods(batch, jobs)
-        run = lambda budgets: greedy(policy, batch, len(names) * POSITIONS, names.index("END") * POSITIONS, jobs, budgets)  # noqa: E731
-        text = f"{name:<10}{len(jobs):>7}{sum(own['rotations'] for own, _ in simple):>19}{sum(p['rotations'] for p in run([None] * len(jobs))):>7}   "
-        for label, budgets, fits in (("own keys", [own["ram"] for own, _ in simple], 0),
-                                     ("between", [(own["ram"] * few["ram"]) ** 0.5 for own, few in simple], 1),
-                                     ("few keys", [few["ram"] for _, few in simple], 1)):
-            found = run(budgets)
-            within = [p["ram"] <= b * (1 + 1e-9) for p, b in zip(found, budgets)]
-            ratio = [np.log(p["time"] / s[fits]["time"]) for p, s, ok in zip(found, simple, within) if ok]
-            text += f"{label}: {sum(within)}/{len(jobs)}, {np.exp(np.mean(ratio)) if ratio else float('nan'):.3f}   "
-        print(text, flush=True)
+    names = list(REAL_PRIMES)
+    networks = [real_network(name) for name in names]
+    simple = simple_methods(networks)
+    print(f"{'network':<10}{'budget':<12}{'MB':>10} |{'agent: MB':>11}{'time':>12}{'rotations':>11}{'keys':>6} |"
+          f"{'simple method: MB':>19}{'time':>12}{'rotations':>11}{'keys':>6} | agent's time / its time", flush=True)
+    for label in ("none", "own keys", "between", "few keys"):
+        budgets = [{"none": None, "own keys": own["ram"], "between": (own["ram"] * few["ram"]) ** 0.5, "few keys": few["ram"]}[label]
+                   for own, few in simple]
+        batch = greedy(policy, networks, budgets)
+        for i, (name, budget) in enumerate(zip(names, budgets)):
+            p, s = batch.program(i), simple[i][label in ("between", "few keys")]  # the simple method that fits
+            verdict = "over the budget" if budget and p["ram"] > budget * (1 + 1e-9) else f"{p['time'] / s['time']:.3f}"
+            print(f"{name:<10}{label:<12}{budget or float('nan'):>10,.0f} |" + " |".join(
+                f"{x['ram']:>{w},.0f}{x['time']:>12,.0f}{x['rotations']:>11}{x['keys']:>6}" for x, w in ((p, 11), (s, 19))) + f" | {verdict}", flush=True)
+
+
+def plan(args):
+    """The layers of `--plain-layers`, rewritten by the policy, as a plan for `--rotation-plan`."""
+    layers = read_layers(args.input, args.slots)
+    ctx = Context(args.slots, args.primes, args.special, args.primes - 1)
+    network = [(layer, args.fold == "all" or i == len(layers) - 1, ctx) for i, layer in enumerate(layers)]
+    policy = load(args.model)
+    policy.set_training_mode(False)
+    batch, lines = greedy(policy, [network], [args.budget]), []
+    for j, layer in enumerate(layers):
+        form, steps, own = batch.form(0, j, layer)
+        lines += layer_lines(layer[0], form, steps, args.slots, own)
+    with open(args.out, "w", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    p = batch.program(0)
+    print(f"{args.out}: {p['rotations']} rotations, {p['keys']} keys, {p['ram']:,.0f} MB for the linear layers alone"
+          + (f", budget {args.budget:,.0f} MB" if args.budget else ""))
 
 
 def main(argv=None):
@@ -494,19 +600,28 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="command", required=True)
     p = sub.add_parser("train")
     p.add_argument("model")
-    p.add_argument("--steps", type=int, default=1_500_000, help="actions on arithmetic programs (on layers, without any)")
+    p.add_argument("--steps", type=int, default=1_500_000, help="actions on arithmetic programs (on networks, without any)")
     p.add_argument("--programs", type=int, default=8)
-    p.add_argument("--layers", type=int, default=56)
+    p.add_argument("--networks", type=int, default=56)
     p.add_argument("--rollout", type=int, default=2048, help="steps of each environment between two updates")
     p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--dataset", default=os.path.join(rotation_agent.HERE, "datasets", "final_llm_dataset.txt"))
-    p.add_argument("--training_layers", type=int, default=20_000)
+    p.add_argument("--training_networks", type=int, default=5_000)
     p = sub.add_parser("test")
     p.add_argument("model")
+    p = sub.add_parser("plan")
+    p.add_argument("model")
+    p.add_argument("input")
+    p.add_argument("out")
+    p.add_argument("--slots", type=int, required=True)
+    p.add_argument("--primes", type=int, required=True, help="of Q")
+    p.add_argument("--special", type=int, required=True, help="of P")
+    p.add_argument("--fold", choices=("all", "last"), default="last")
+    p.add_argument("--budget", type=float, help="MB, of the linear layers alone")
     args = ap.parse_args(argv)
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", os.cpu_count())))
-    train(args) if args.command == "train" else test(load(args.model))
+    {"train": train, "plan": plan, "test": lambda a: test(load(a.model))}[args.command](args)
 
 
 if __name__ == "__main__":

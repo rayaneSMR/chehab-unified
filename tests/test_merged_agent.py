@@ -1,6 +1,6 @@
-"""The fast layers of the merged agent (layer_env.cpp) against the program a plan compiles to.
+"""The fast networks of the merged agent (layer_env.cpp) against the program a plan compiles to.
 
-    python tests/test_merged_agent.py                               random layers, actions and parameters
+    python tests/test_merged_agent.py                               random networks, actions and parameters
     python tests/test_merged_agent.py plan.txt program.json         the operations of a network's first layer, with
                                                                     those the compiler generated for the same plan
 """
@@ -8,42 +8,44 @@ import json
 import os
 import random
 import sys
-import tempfile
 
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "RL")]
-from fhe_rl.merged_agent import LayerBatch, context  # noqa: E402
-from fhe_rl.rotation_agent import training_layers  # noqa: E402
-from fhe_rl.rotation_plan import write  # noqa: E402
+from fhe_rl.merged_agent import Networks, pooling_diagonals, random_networks, used_slots  # noqa: E402
+from fhe_rl.rotation_agent import convolution_diagonals, real_networks  # noqa: E402
+from fhe_rl.rotation_plan import layer_lines  # noqa: E402
 from fhe_rl.unified_memory import MB, peak_memory  # noqa: E402
 
 
-def terms_of(lines, slots, level):
-    """planned_matmul (matmul.cpp) on one layer of a plan, sorted as Expr::topological_sort does, with the buffers of
+def terms_of(plan, slots, levels):
+    """planned_matmul (matmul.cpp) on the layers of a plan one after another, each at its level, sorted as Expr::topological_sort does, with the buffers of
     gen_op_terms_go (gen_func_lattigo.cpp)."""
-    nodes = [("input", [], 0)]
+    nodes, level_of = [("input", [], 0)], {}
 
     def add(op, operands, steps=0):
         nodes.append((op, operands, steps))
+        level_of[len(nodes) - 1] = level - (op == "rescale")
         return len(nodes) - 1
 
     rotated = lambda c, k: c if k % slots == 0 else add("rotate", [c], k % slots)  # noqa: E731
-    _, block, folds = map(int, lines[0].split()[1:])
-    items = {k: [tuple(map(int, line.split()[1:])) for line in lines if line.startswith(k + " ")] for k in ("small", "big", "diagonal")}
-    small, sums = {0: 0}, {}
-    for a, u in items["small"]:
-        small[a] = rotated(small[u], a - u)
+    out = 0
+    for lines, level in zip(plan, levels):
+        _, block, folds = map(int, lines[0].split()[1:])
+        items = {k: [tuple(map(int, line.split()[1:])) for line in lines if line.startswith(k + " ")] for k in ("small", "big", "diagonal")}
+        small, sums = {0: out}, {}
+        for a, u in items["small"]:
+            small[a] = rotated(small[u], a - u)
 
-    def add_to(g, c):
-        sums[g] = add("add", [sums[g], c]) if g in sums else c
+        def add_to(g, c):
+            sums[g] = add("add", [sums[g], c]) if g in sums else c
 
-    for g, a in sorted({(g, a) for _, _, a, g in items["diagonal"]}):
-        add_to(g, add("mul", [small[a], add("const", [])]))
-    for g, u in items["big"]:
-        add_to(u, rotated(sums[g], g - u))
-    out = sums[0]
-    for i in range(folds):
-        out = add("add", [out, rotated(out, block << i)])
-    out = add("rescale", [out])
+        for g, a in sorted({(g, a) for _, _, a, g in items["diagonal"]}):
+            add_to(g, add("mul", [small[a], add("const", [])]))
+        for g, u in items["big"]:
+            add_to(u, rotated(sums[g], g - u))
+        out = sums[0]
+        for i in range(folds):
+            out = add("add", [out, rotated(out, block << i)])
+        out = add("rescale", [out])
 
     order, seen, todo = [], set(), [(out, False)]
     while todo:
@@ -69,7 +71,7 @@ def terms_of(lines, slots, level):
             terms.append({"id": i, "role": "const", "type": "plain", "scalar": False})
             continue
         else:
-            t.update(op=op, level=level - (op == "rescale"))
+            t.update(op=op, level=level_of[i])
             if op == "rotate":
                 t["steps"] = steps
             mine = i
@@ -97,22 +99,31 @@ def first_layer(plan, program):
     ends = [i for i, line in enumerate(lines) if line.startswith("layer")] + [len(lines)]
     with open(program) as f:
         program = json.load(f)
-    mine = [t for t in terms_of(lines[:ends[1]], program["slot_count"], 5) if t["role"] == "op"]
+    mine = [t for t in terms_of([lines[:ends[1]]], program["slot_count"], [5]) if t["role"] == "op"]
     theirs = [t for t in program["terms"] if t["role"] == "op"][:len(mine)]
     show = lambda ts: [(t["op"], t.get("steps"), bool(t.get("hoisted"))) for t in ts]  # noqa: E731
     assert show(mine)[:-1] == show(theirs)[:-1], next((i, a, b) for i, (a, b) in enumerate(zip(show(mine), show(theirs))) if a != b)
     print(f"ok: the {len(mine)} operations of the first layer are those of the compiler")
 
 
-def main(count=200):
-    rng, batch = random.Random(3), LayerBatch(count)
-    layers = training_layers(count, 11, largest=500)
-    contexts = [context(rng, layer[2]) for layer in layers]
-    for i, layer in enumerate(layers):
-        batch.reset(i, layer, True, contexts[i])
-    checked = folds = steps = 0
-    worst = 0.0
-    for turn in range(9):
+def generator():
+    """Layers of ResNet-20 (3 x 3 convolutions on 16, 32 and 64 channels, its average pooling), as the compiler wrote them."""
+    real, n = [layer[:2] for layer in real_networks()["resnet20"][0]], 32768
+    for i, (image, gap, channels) in ((1, (32, 1, 16)), (8, (16, 2, 32)), (15, (8, 4, 64))):
+        assert real[i] == (tuple(sorted(convolution_diagonals(n, image, gap, 3, 1, channels, channels, 1))), used_slots(image, gap, channels)), i
+    assert real[21] == (tuple(sorted(pooling_diagonals(n, 8, 4, 8, 64))), used_slots(1, 32, 64))
+    print("ok: the generator gives ResNet-20's layers")
+
+
+def main(count=48):
+    rng = random.Random(3)
+    networks = [w for w in random_networks(4 * count, 11) if sum(len(layer[0]) for layer, _, _ in w) < 4000][:count]
+    batch = Networks(count)
+    for i, network in enumerate(networks):
+        batch.reset(i, network)
+    checked = folds = steps = shared = 0
+    above = []
+    for turn in range(60):
         _, mask, _ = batch.observe()
         actions = []
         for m in mask:
@@ -120,21 +131,22 @@ def main(count=200):
             keys = [a for a in offered if a >= batch.shares + batch.folds]
             fold = [a for a in offered if batch.shares <= a < batch.shares + batch.folds]
             pick = fold if fold and rng.random() < 0.3 else keys if keys and rng.random() < 0.3 else offered
-            actions.append(rng.choice(pick) if pick else -1)
+            actions.append(rng.choice(pick) if pick and rng.random() < 0.75 else batch.next)
             folds += actions[-1] in fold
             steps += actions[-1] in keys
         batch.step(actions)
-        for i in range(turn % 3, count, 3):
-            layer, ctx, found = layers[i], contexts[i], batch.program(i)
-            block, k, low, small, big = batch.form(i)
-            keys, own = batch.key_steps(i)
-            with tempfile.TemporaryDirectory() as folder:
-                path = os.path.join(folder, "plan.txt")
-                write(path, [layer[:2]], {0: (0, block, k, low, *batch.used(i, layer))}, keys, layer[2], own)
-                with open(path) as f:
-                    terms = terms_of(f.read().splitlines(), layer[2], ctx.level)
-            program = ctx.program(terms, len(keys | own))
-            peak = peak_memory(program).total / MB
+        for i in range(turn % 12, count, 12):
+            network, found = networks[i], batch.program(i)
+            slots, plan, used, each = network[0][0][2], [], set(), 0
+            for j, (layer, _, _) in enumerate(network):
+                form, chosen, own = batch.form(i, j, layer)
+                plan.append(layer_lines(layer[0], form, chosen, slots, own))
+                used |= {k % slots for k in chosen | own} | {form[1] << q for q in range(form[2])}
+                each += len(own)
+            shared += len(used - {k % slots for k in chosen}) < each
+            assert found["keys"] == len(used), i
+            terms = terms_of(plan, slots, [ctx.level for _, _, ctx in network])
+            peak = peak_memory(network[0][2].program(terms, len(used))).total / MB
             ops = [t for t in terms if t["role"] == "op"]
             assert found["rotations"] == sum(t["op"] == "rotate" for t in ops), i
             assert found["products"] == sum(t["op"] == "mul" for t in ops), i
@@ -146,11 +158,13 @@ def main(count=200):
                     last = source if by_id[source].get("hoisted") else last
             assert found["decompositions"] == split, (i, found, split)
             assert found["ram"] >= peak * (1 - 1e-9), (i, found, peak)
-            worst = max(worst, found["ram"] / peak - 1)
+            above.append(found["ram"] / peak - 1)
             checked += 1
-    assert folds > 20 and steps > 50
-    print(f"ok: {checked} programs ({folds} folds, {steps} keys chosen), peak RAM at most {100 * worst:.2f}% above the estimator's")
+    assert folds > 20 and steps > 50 and shared > 50
+    print(f"ok: {checked} networks of 1 to {max(map(len, networks))} layers ({folds} folds, {steps} keys chosen, {shared} with keys that layers "
+          f"share), peak RAM never below the estimator's, above it by "
+          f"{100 * sorted(above)[len(above) // 2]:.2f}% (median) and {100 * max(above):.2f}% (most)")
 
 
 if __name__ == "__main__":
-    first_layer(*sys.argv[1:]) if len(sys.argv) > 1 else main()
+    first_layer(*sys.argv[1:]) if len(sys.argv) > 1 else (generator(), main())

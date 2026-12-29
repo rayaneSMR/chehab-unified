@@ -10,12 +10,12 @@
 #SBATCH -J merged-agent
 
 # One agent for the arithmetic programs and the linear layers of networks, within a peak-RAM budget
-# (fhe_rl.merged_agent), then its test on the layers of the real networks, which are not in its training.
+# (fhe_rl.merged_agent), then its test on the real networks, whose layers are not in its training.
 #
 #   sbatch scripts/train_merged_agent.sbatch
 #   STEPS=300000 sbatch scripts/train_merged_agent.sbatch
 #
-# STEPS counts the actions on arithmetic programs; each comes with LAYERS / PROGRAMS actions on layers.
+# STEPS counts the actions on arithmetic programs; each comes with NETWORKS / PROGRAMS actions on networks.
 # Model: RL/merged_agent_<job>.zip, saved during the training. Log: logs/merged_agent_<job>.log
 
 set +u
@@ -35,12 +35,12 @@ export PYTHONPATH="$PROJ_ROOT/RL:$PROJ_ROOT/RL/pytrs:${PYTHONPATH:-}"
 SEED=${SEED:-1}
 STEPS=${STEPS:-1500000}
 PROGRAMS=${PROGRAMS:-8}
-LAYERS=${LAYERS:-56}
+NETWORKS=${NETWORKS:-56}
 NAME="merged_agent_${SLURM_JOB_ID:-local}"
 {
-  echo "merged agent | seed $SEED | $STEPS steps, $PROGRAMS programs, $LAYERS layers | commit $(git rev-parse --short HEAD) | $(date)"
+  echo "merged agent | seed $SEED | $STEPS steps, $PROGRAMS programs, $NETWORKS networks | commit $(git rev-parse --short HEAD) | $(date)"
   python ../tests/test_merged_agent.py &&
-  python -m fhe_rl.merged_agent train "$NAME" --steps "$STEPS" --programs "$PROGRAMS" --layers "$LAYERS" --seed "$SEED" &&
+  python -m fhe_rl.merged_agent train "$NAME" --steps "$STEPS" --programs "$PROGRAMS" --networks "$NETWORKS" --seed "$SEED" &&
   python -m fhe_rl.merged_agent test "$NAME.zip" &&
   echo "done $(date): RL/$NAME.zip"
 } > "$PROJ_ROOT/logs/$NAME.log" 2>&1
