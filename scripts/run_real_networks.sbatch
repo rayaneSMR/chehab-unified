@@ -28,8 +28,8 @@
 # ROTATIONS: "fixed" is the compiler's own baby-step/giant-step products; "chained" and "direct" take each layer's
 # rotations from a search over the whole network (fhe_rl.rotation_plan, its --small option), for networks whose
 # tensors fit in one ciphertext; "agent" takes the choices of a trained agent (fhe_rl.rotation_agent), whose model
-# is AGENT; "merged" those of the merged agent (fhe_rl.merged_agent, model MERGED), its linear layers within
-# LAYERS_BUDGET MB if set. The placement column then reads joint+chained, for example.
+# is AGENT; "merged" those of the merged agent (fhe_rl.merged_agent, model MERGED, or "simple" for
+# its reference method), the whole program within RAM_BUDGET MB if set. The placement column then reads joint+chained, for example.
 #
 # Results: one row per run in $WORK/summary.tsv; programs and logs in $WORK/<network>/<placement>/, the runs in
 # <budget>/ below it.
@@ -52,7 +52,7 @@ PLACEMENTS=${PLACEMENTS:-"orion joint"}
 BUDGETS=${BUDGETS:-all}
 ROTATIONS=${ROTATIONS:-fixed}
 case " $ROTATIONS " in *" agent "*) AGENT=$(realpath "${AGENT:?set AGENT to the model of fhe_rl.rotation_agent}");; esac
-case " $ROTATIONS " in *" merged "*) MERGED=$(realpath "${MERGED:?set MERGED to the model of fhe_rl.merged_agent}");; esac
+case " $ROTATIONS " in *" merged "*) [ "$MERGED" = simple ] || MERGED=$(realpath "${MERGED:?set MERGED to the model of fhe_rl.merged_agent}");; esac
 RUN=${RUN:-1}
 WORK=${WORK:-"$PROJ_ROOT/build/real_nets"}
 MODELS=${MODELS:-"$WORK/models"}
@@ -86,14 +86,14 @@ compile_one() {  # network, placement[+rotations]
     case $net in mlp|lola|lenet) slots=8192 fold=all;; esac  # no bootstrap: the unused slots need not stay zero
     "$RUNNER" --benchmark "$bench" --network "$file" --optimizer none --plain-layers layers.txt > rotations.log 2>&1 || return
     local planner=(rotation_plan --small "${2#*+}" --jobs "${SLURM_CPUS_PER_TASK:-4}")
+    local where=(--slots $slots --fold $fold)
     [ "${2#*+}" = agent ] && planner=(rotation_agent plan "$AGENT")
     if [ "${2#*+}" = merged ]; then
-      local primes=11 special=3  # get_orion_ckks_params, dnn_tensor_benchmarks.cpp
-      case $net in mlp|lola) primes=6 special=2;; lenet) primes=8 special=2;; esac
-      planner=(merged_agent plan "$MERGED" --primes $primes --special $special ${LAYERS_BUDGET:+--budget "$LAYERS_BUDGET"})
+      planner=(merged_agent plan "$MERGED")
+      where=(--network "$net" ${RAM_BUDGET:+--budget "$RAM_BUDGET"})
     fi
     ( cd "$PROJ_ROOT/RL" && "$PY" -m "fhe_rl.${planner[0]}" "${planner[@]:1}" "$dir/layers.txt" "$dir/plan.txt" \
-        --slots $slots --fold $fold ) >> rotations.log 2>&1 || return
+        "${where[@]}" ) >> rotations.log 2>&1 || return
     tail -n 1 rotations.log
     args+=(--rotation-plan plan.txt)
   fi

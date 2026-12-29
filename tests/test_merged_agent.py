@@ -3,6 +3,9 @@
     python tests/test_merged_agent.py                               random networks, actions and parameters
     python tests/test_merged_agent.py plan.txt program.json         the operations of a network's first layer, with
                                                                     those the compiler generated for the same plan
+    python tests/test_merged_agent.py lola layers.txt program.json  the peak RAM of the whole network, as the agent counts
+                                                                    it, with the estimator's on the program compiled with
+                                                                    `merged_agent plan simple layers.txt plan.txt --network lola`
 """
 import json
 import os
@@ -10,8 +13,9 @@ import random
 import sys
 
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "RL")]
-from fhe_rl.merged_agent import Networks, pooling_diagonals, random_networks, used_slots  # noqa: E402
-from fhe_rl.rotation_agent import convolution_diagonals, real_networks  # noqa: E402
+from fhe_rl.merged_agent import (Network, Networks, SLOTS, network_of, pooling_diagonals, random_networks,  # noqa: E402
+                                  simple_methods, used_slots)  # noqa: E402
+from fhe_rl.rotation_agent import convolution_diagonals, read_layers, real_networks  # noqa: E402
 from fhe_rl.rotation_plan import layer_lines  # noqa: E402
 from fhe_rl.unified_memory import MB, peak_memory  # noqa: E402
 
@@ -106,6 +110,19 @@ def first_layer(plan, program):
     print(f"ok: the {len(mine)} operations of the first layer are those of the compiler")
 
 
+def whole(name, layers, program):
+    with open(program) as f:
+        program = json.load(f)
+    found = simple_methods([network_of(read_layers(layers, SLOTS[name]), name)])[0][1]
+    peak = peak_memory(program).total / MB
+    # Two layers that read the same ciphertext compute their common rotations once: the program can have fewer.
+    rotations = sum(t.get("op") == "rotate" for t in program["terms"])
+    assert found["keys"] == len(program["rotation_steps"]) and found["rotations"] >= rotations, (found, rotations)
+    assert found["ram"] >= peak * (1 - 1e-9), (found, peak)
+    print(f"ok: {name}, {found['keys']} keys, {found['rotations']} rotations (compiled: {rotations}), at most {found['ram']:,.0f} MB "
+          f"for the whole program, the estimator {peak:,.0f} (+{100 * (found['ram'] / peak - 1):.2f}%)")
+
+
 def generator():
     """Layers of ResNet-20 (3 x 3 convolutions on 16, 32 and 64 channels, its average pooling), as the compiler wrote them."""
     real, n = [layer[:2] for layer in real_networks()["resnet20"][0]], 32768
@@ -117,7 +134,8 @@ def generator():
 
 def main(count=48):
     rng = random.Random(3)
-    networks = [w for w in random_networks(4 * count, 11) if sum(len(layer[0]) for layer, _, _ in w) < 4000][:count]
+    alone = lambda w: Network(w, dict(constants=0, live=0, carried=0, twins=[-1] * len(w), params=None))  # noqa: E731
+    networks = [alone(w) for w in random_networks(4 * count, 11) if sum(len(layer[0]) for layer, _, _ in w) < 4000][:count]
     batch = Networks(count)
     for i, network in enumerate(networks):
         batch.reset(i, network)
@@ -167,4 +185,4 @@ def main(count=48):
 
 
 if __name__ == "__main__":
-    first_layer(*sys.argv[1:]) if len(sys.argv) > 1 else (generator(), main())
+    {1: lambda: (generator(), main()), 3: first_layer, 4: whole}[len(sys.argv)](*sys.argv[1:])

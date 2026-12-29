@@ -2,7 +2,7 @@
 
     python -m fhe_rl.merged_agent train net --steps 1500000 --programs 8 --networks 56
     python -m fhe_rl.merged_agent test  net.zip
-    python -m fhe_rl.merged_agent plan  net.zip layers.txt plan.txt --slots 8192 --primes 6 --special 2 --budget 200
+    python -m fhe_rl.merged_agent plan  net.zip layers.txt plan.txt --network lola --budget 200
 
 Every step of the training advances both kinds of program: `programs` environments hold an arithmetic program
 (env_unified, the dataset and the rules of the main agent) and `networks` hold the linear layers of a network, in their
@@ -17,7 +17,8 @@ plain form (one rotation per non-zero diagonal). One policy acts on both. It cho
   * END: the arithmetic program is final; on a network, go to the next layer, and after the last one back to the first.
     The network is final once the agent has gone through all its layers without changing any.
 
-A network has one budget, and its layers share their rotation keys: a key that one layer creates serves the others.
+A network has one budget for its whole program, activations and bootstrapping included (network_ram.py), and its layers
+share their rotation keys: a key that one layer creates serves the others.
 
 The peak RAM of an arithmetic program is that of the program it compiles to, and so is that of the layers
 (layer_env.cpp). Its time is counted in modular multiplications for both. The constraint is handled as in
@@ -47,7 +48,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecEnv
 from torch.distributions import Categorical
 
-from . import rotation_agent
+from . import network_ram, rotation_agent
 from .policy import HierarchicalMaskablePolicy
 from .rotation_agent import LONGEST, compile_layers, convolution_diagonals, read_layers, real_networks, slot
 from .rotation_plan import layer_lines, signed, split
@@ -93,19 +94,31 @@ class Context:
 SECURE_BITS = {13: 218, 14: 438, 15: 881, 16: 1772}
 
 
-def contexts(rng, slots, layers):
+def contexts(rng, slots, layers, bootstraps):
     """One per layer of a network, as the compiler chooses them: a first prime of 55 bits, one of 40 per level, two or
-    three special ones of at most 60. Each layer runs at a level of its own."""
+    three special ones of at most 60; those of the ResNets for a network that bootstraps. Each layer runs at a level
+    of its own."""
     p = rng.randint(2, 3)
     q = rng.randint(2, max(2, (SECURE_BITS[slots.bit_length()] - 60 * p - 55) // 40 + 1))
+    if bootstraps:
+        q, p = REAL_PRIMES["resnet20_silu"]
     return [Context(slots, q, p, rng.randint(1, q - 1)) for _ in range(layers)]
 
 
 # Of the compiled networks (get_orion_ckks_params, dnn_tensor_benchmarks.cpp): the primes of Q and of P.
-REAL_PRIMES = {"lola": (6, 2), "mlp": (6, 2), "lenet": (8, 2), "resnet20": (11, 3)}
+REAL_PRIMES = {"lola": (6, 2), "mlp": (6, 2), "lenet": (8, 2), "resnet20_silu": (11, 3), "resnet20_relu": (11, 3)}
+SLOTS = {name: rotation_agent.NETWORKS[name.split("_")[0]][0] for name in REAL_PRIMES}
 
 
 # A network: [(layer, whether it may fold, its Context)], a layer being (diagonals, output slots used, slots).
+
+class Network(list):
+    """With what its program needs besides these layers (network_ram.outside)."""
+
+    def __init__(self, layers, outside):
+        super().__init__(layers)
+        self.outside = outside
+
 
 class Networks:
     """`count` networks rewritten side by side (layer_env.cpp). One at a time: a new one replaces the last."""
@@ -127,11 +140,13 @@ class Networks:
 
     def reset(self, i, network, budget=None):
         """budget: MB, None for no limit."""
-        about = np.array([(len(layer[0]), layer[1], fold) for layer, fold, _ in network], np.int32)
+        about = np.array([(len(layer[0]), layer[1], fold, twin) for (layer, fold, _), twin in
+                          zip(network, network.outside["twins"], strict=True)], np.int32)
+        outside = np.array(network_ram.words(network.outside, network[0][2].sizes[3]), np.float64)
         diagonals = np.concatenate([np.array(layer[0], np.int32) for layer, _, _ in network])
         sizes = np.array([ctx.sizes for _, _, ctx in network], np.float64)
         self.lib.reset_network(int(i), len(network), self.ints(about), self.ints(diagonals), network[0][0][2], self.doubles(sizes),
-                               ctypes.c_double(0.0 if budget is None else budget * MB / WORD))
+                               self.doubles(outside), ctypes.c_double(0.0 if budget is None else budget * MB / WORD))
 
     def observe(self):
         f = np.empty((self.count, self.choices, self.width), np.float32)
@@ -165,10 +180,11 @@ class Networks:
         return (0, block, folds, low, frozenset({0, *(a for a, _ in pairs)}), frozenset({0, *(g for _, g in pairs)})), lists[2], lists[3]
 
 
-def simple_methods(networks, count=64):
+def simple_methods(networks, count=64, batches=None):
     """For each network: the programs of two simple methods. On every layer both take the action that removes the most
     rotations until none does; then (first) every distance keeps its own key, or (second) the key that saves the
-    network the most keys is chosen until none does. The budgets of the training lie between their peaks."""
+    network the most keys is chosen until none does. The budgets of the training lie between their peaks. `batches`, a list, receives
+    the network of the second method (for a single one)."""
     out, order = [None] * len(networks), sorted(range(len(networks)), key=lambda i: len(networks[i]))
     for start in range(0, len(order), count):
         some = order[start:start + count]
@@ -186,6 +202,8 @@ def simple_methods(networks, count=64):
                 a = np.where(gain.max(1) > 1e-6, gain.argmax(1) + first, batch.next)
                 going &= ~batch.step(np.where(going, a, -1))[1]
             ends.append([batch.program(i) for i in range(len(some))])
+        if batches is not None:
+            batches.append(batch)
         for which, pair in zip(some, zip(*ends)):
             out[which] = pair
     return out
@@ -207,51 +225,75 @@ def used_slots(image, gap, channels):
     return max(slot(c, gap, width) for c in range(channels)) + (image - 1) * gap * (width + 1) + 1
 
 
-def random_network(rng, smallest=2, largest=2000):
-    """The linear layers of a random network, 1 to 24, log-uniform. A quarter of the networks are fully connected. The others
-    chain convolutions, repeated half of the time, and poolings, then, if they have several layers, a full matrix
-    (after a pooling of the whole image if it would have too many inputs). A layer that cannot exist, does not fit in
-    one ciphertext or has too few or too many diagonals is drawn again."""
-    n, count = 1 << rng.randint(12, 15), round(2 ** rng.uniform(0, np.log2(24)))
-    out = []
+def random_network(rng, bootstraps, smallest=2, largest=2000):
+    """(the linear layers of a random network, 1 to 24, log-uniform; their twins (network_ram); the number of poolings). A
+    quarter of the networks are fully connected. The others chain convolutions, repeated half of the time, and poolings,
+    then, if they have several layers, a full matrix (after a pooling of the whole image if it would have too many inputs).
+    A third of these have shortcuts (ResNet), a third depthwise convolutions (MobileNet). A layer that cannot exist, does
+    not fit in one ciphertext or has too few or too many diagonals is drawn again."""
+    n, count = 1 << (15 if bootstraps else rng.randint(12, 15)), round(2 ** rng.uniform(0, np.log2(24)))
+    out, twins, pools = [], [], 0
 
-    def add(diagonals, used):
-        if not smallest <= len(diagonals) <= largest or used > n:
+    def layer(diagonals, used):
+        fits = smallest <= len(diagonals) <= largest and used <= n
+        return (tuple(sorted(diagonals)), used, n) if fits else None
+
+    def add(*layers):
+        """All of them, or none if one is impossible."""
+        if any(x is None for x in layers):
             return False
-        out.append((tuple(sorted(diagonals)), used, n))
+        out.extend(layers)
+        twins.extend([-1] * len(layers))
         return True
 
     if rng.random() < 0.25:
         columns = int(2 ** rng.uniform(2, 10))  # with fewer than `largest` diagonals for some number of rows
         while len(out) < count:
             rows = int(2 ** rng.uniform(2, 10))
-            if rows + columns <= n and add(range(1 - rows, columns), rows):
+            if rows + columns <= n and add(layer(range(1 - rows, columns), rows)):
                 columns = rows
-        return out
+        return out, twins, pools
     image, channels, gap, again = 0, 0, 1, False
+    kind = rng.choice(["plain", "shortcuts", "depthwise"])
     while not image or used_slots(image, gap, channels) > n:
         image, channels = rng.choice([4, 7, 8, 14, 16, 28, 32, 56, 64]), rng.choice([1, 3])
 
     def pool(kernel):
-        nonlocal image, gap, again
-        if image % kernel or not add(pooling_diagonals(n, image, gap, kernel, channels), used_slots(image // kernel, gap * kernel, channels)):
-            return False
-        image, gap, again = image // kernel, gap * kernel, False
-        return True
+        nonlocal image, gap, again, pools
+        if image % kernel or not add(layer(pooling_diagonals(n, image, gap, kernel, channels), used_slots(image // kernel, gap * kernel, channels))):
+            return
+        image, gap, again, pools = image // kernel, gap * kernel, False, pools + 1
+
+    def convolution(image, gap, kernel, stride, inputs, outputs, depthwise=False):
+        if image % stride or image < kernel or used_slots(image // stride, gap * stride, outputs) > n:
+            return None
+        return layer(convolution_diagonals(n, image, gap, kernel, stride, inputs, outputs, kernel // 2, depthwise),
+                     used_slots(image // stride, gap * stride, outputs))
 
     while len(out) < max(1, count - 1):
+        room = max(1, count - 1) - len(out)
         if again and rng.random() < 0.5:
-            out.append(out[-1])
+            add(out[-1])
         elif out and image > 1 and rng.random() < 0.15:
             pool(rng.choice([2, image]))
         else:
             kernel, stride, outputs = rng.choice([1, 3, 3, 3, 5, 5, 7]), rng.choice([1, 1, 2]), rng.choice(CHANNELS)
-            if image % stride or image < kernel or used_slots(image // stride, gap * stride, outputs) > n or \
-                    not add(convolution_diagonals(n, image, gap, kernel, stride, channels, outputs, kernel // 2),
-                            used_slots(image // stride, gap * stride, outputs)):
-                continue
-            again = stride == 1 and channels == outputs
-            image, gap, channels = image // stride, gap * stride, outputs
+            after = image // stride, gap * stride
+            if kind == "depthwise" and out and room >= 2 and image >= 3:  # each channel by itself, then 1 x 1
+                kernel = max(kernel, 3)
+                if not add(convolution(image, gap, kernel, stride, channels, channels, True), convolution(*after, 1, 1, channels, outputs)):
+                    continue
+                again = False
+            elif kind == "shortcuts" and out and room >= 3 and (stride > 1 or outputs != channels):  # the block that changes the size
+                if not add(convolution(image, gap, kernel, stride, channels, outputs), convolution(*after, kernel, 1, outputs, outputs),
+                           convolution(image, gap, 1, stride, channels, outputs)):
+                    continue
+                twins[-1], again = len(out) - 3, False
+            else:
+                if not add(convolution(image, gap, kernel, stride, channels, outputs)):
+                    continue
+                again = stride == 1 and channels == outputs
+            (image, gap), channels = after, outputs
     if count > 1:
         if channels * image * image > largest // 2:
             pool(image)
@@ -261,29 +303,53 @@ def random_network(rng, smallest=2, largest=2000):
         for _ in range(100):
             rows = int(2 ** rng.uniform(1, 10))
             if len(inputs) + rows <= largest and inputs[-1] + rows <= n and \
-                    add(np.unique(np.subtract.outer(inputs, np.arange(rows))).tolist(), rows):
+                    add(layer(np.unique(np.subtract.outer(inputs, np.arange(rows))).tolist(), rows)):
                 break
+    return out, twins, pools
+
+
+def random_outside(rng, twins, pools, bootstraps):
+    """What a random network needs besides its layers. An activation follows each layer but the last, the poolings and the
+    shortcuts. Without bootstrapping it is a square, as in LoLa, MLP and LeNet-5. With it, Orion's SiLU or ReLU, each
+    with the plaintexts and the ciphertexts it has in the compiled ResNet-20."""
+    shortcuts = sum(t >= 0 for t in twins)
+    out = {"constants": len(twins), "live": 1, "carried": int(shortcuts > 0), "twins": twins, "params": None}
+    if bootstraps:
+        kind = rng.choice(["silu", "relu"])
+        real = network_ram.stored()["resnet20_" + kind]
+        layers = len(real["twins"])
+        activations, here = layers - 1 - 1 - sum(t >= 0 for t in real["twins"]), max(0, len(twins) - 1 - pools - shortcuts)
+        # The ReLUs all have the same coefficients, stored once; the SiLUs have their own.
+        own = real["constants"] - layers
+        out["constants"] += own if kind == "relu" and here else round(own / activations * here)
+        out["live"] = real["live"] - real["carried"] + out["carried"] if here else 1
+        out["params"] = real["params"]
     return out
 
 
 def random_networks(count, seed):
-    """Random networks without any layer of the real ones, each with its encryption parameters; half may fold in
-    every layer (as networks that do not bootstrap), the others in the last one only."""
+    """Random networks without any layer of the real ones, each with its encryption parameters. Half of them bootstrap: they
+    may fold in their last layer only, the others in every layer."""
     rng, real, out = random.Random(seed), {layer[0] for layers, _ in real_networks().values() for layer in layers}, []
     while len(out) < count:
-        layers = random_network(rng)
+        bootstraps = rng.random() < 0.5
+        layers, twins, pools = random_network(rng, bootstraps)
         if not any(layer[0] in real for layer in layers):
-            fold = rng.random() < 0.5
-            out.append([(layer, fold or i == len(layers) - 1, ctx)
-                        for i, (layer, ctx) in enumerate(zip(layers, contexts(rng, layers[0][2], len(layers))))])
+            out.append(Network([(layer, not bootstraps or i == len(layers) - 1, ctx) for i, (layer, ctx) in
+                                enumerate(zip(layers, contexts(rng, layers[0][2], len(layers), bootstraps)))],
+                               random_outside(rng, twins, pools, bootstraps)))
     return out
 
 
-def real_network(name):
-    layers, fold = real_networks()[name]
+def network_of(layers, name):
+    """The layers with the encryption parameters and the outside of a real network."""
     q, p = REAL_PRIMES[name]
-    ctx = Context(layers[0][2], q, p, q - 1)
-    return [(layer, fold == "all" or i == len(layers) - 1, ctx) for i, layer in enumerate(layers)]
+    ctx, outside = Context(layers[0][2], q, p, q - 1), network_ram.stored()[name]
+    return Network([(layer, not outside["params"] or i == len(layers) - 1, ctx) for i, layer in enumerate(layers)], outside)
+
+
+def real_network(name):
+    return network_of(real_networks()[name.split("_")[0]][0], name)
 
 
 class TrainingNetworks:
@@ -561,10 +627,10 @@ def test(policy):
     """The policy on the real networks, whose layers are not in its training, without a budget and within three: the
     peaks of the two simple methods and their geometric mean."""
     policy.set_training_mode(False)
-    names = list(REAL_PRIMES)
+    names = [name for name in REAL_PRIMES if name != "resnet20_relu"]  # the same layers as resnet20_silu
     networks = [real_network(name) for name in names]
     simple = simple_methods(networks)
-    print(f"{'network':<10}{'budget':<12}{'MB':>10} |{'agent: MB':>11}{'time':>12}{'rotations':>11}{'keys':>6} |"
+    print(f"{'network':<14}{'budget':<12}{'MB':>10} |{'agent: MB':>11}{'time':>12}{'rotations':>11}{'keys':>6} |"
           f"{'simple method: MB':>19}{'time':>12}{'rotations':>11}{'keys':>6} | agent's time / its time", flush=True)
     for label in ("none", "own keys", "between", "few keys"):
         budgets = [{"none": None, "own keys": own["ram"], "between": (own["ram"] * few["ram"]) ** 0.5, "few keys": few["ram"]}[label]
@@ -573,25 +639,30 @@ def test(policy):
         for i, (name, budget) in enumerate(zip(names, budgets)):
             p, s = batch.program(i), simple[i][label in ("between", "few keys")]  # the simple method that fits
             verdict = "over the budget" if budget and p["ram"] > budget * (1 + 1e-9) else f"{p['time'] / s['time']:.3f}"
-            print(f"{name:<10}{label:<12}{budget or float('nan'):>10,.0f} |" + " |".join(
+            print(f"{name:<14}{label:<12}{budget or float('nan'):>10,.0f} |" + " |".join(
                 f"{x['ram']:>{w},.0f}{x['time']:>12,.0f}{x['rotations']:>11}{x['keys']:>6}" for x, w in ((p, 11), (s, 19))) + f" | {verdict}", flush=True)
 
 
 def plan(args):
-    """The layers of `--plain-layers`, rewritten by the policy, as a plan for `--rotation-plan`."""
-    layers = read_layers(args.input, args.slots)
-    ctx = Context(args.slots, args.primes, args.special, args.primes - 1)
-    network = [(layer, args.fold == "all" or i == len(layers) - 1, ctx) for i, layer in enumerate(layers)]
-    policy = load(args.model)
-    policy.set_training_mode(False)
-    batch, lines = greedy(policy, [network], [args.budget]), []
+    """The layers of `--plain-layers`, rewritten by the policy, as a plan for `--rotation-plan`. The model "simple" is the
+    second of the simple methods."""
+    layers = read_layers(args.input, SLOTS[args.network])
+    network, lines = network_of(layers, args.network), []
+    if args.model == "simple":
+        batches = []
+        simple_methods([network], batches=batches)
+        batch = batches[0]
+    else:
+        policy = load(args.model)
+        policy.set_training_mode(False)
+        batch = greedy(policy, [network], [args.budget])
     for j, layer in enumerate(layers):
         form, steps, own = batch.form(0, j, layer)
-        lines += layer_lines(layer[0], form, steps, args.slots, own)
+        lines += layer_lines(layer[0], form, steps, SLOTS[args.network], own)
     with open(args.out, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     p = batch.program(0)
-    print(f"{args.out}: {p['rotations']} rotations, {p['keys']} keys, {p['ram']:,.0f} MB for the linear layers alone"
+    print(f"{args.out}: {p['rotations']} rotations, {p['keys']} keys, at most {p['ram']:,.0f} MB for the whole program"
           + (f", budget {args.budget:,.0f} MB" if args.budget else ""))
 
 
@@ -614,11 +685,8 @@ def main(argv=None):
     p.add_argument("model")
     p.add_argument("input")
     p.add_argument("out")
-    p.add_argument("--slots", type=int, required=True)
-    p.add_argument("--primes", type=int, required=True, help="of Q")
-    p.add_argument("--special", type=int, required=True, help="of P")
-    p.add_argument("--fold", choices=("all", "last"), default="last")
-    p.add_argument("--budget", type=float, help="MB, of the linear layers alone")
+    p.add_argument("--network", choices=list(REAL_PRIMES), required=True)
+    p.add_argument("--budget", type=float, help="MB, of the whole program")
     args = ap.parse_args(argv)
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", os.cpu_count())))
     {"train": train, "plan": plan, "test": lambda a: test(load(a.model))}[args.command](args)

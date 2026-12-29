@@ -1,7 +1,7 @@
 # One agent for arithmetic programs and network layers
 
 Code: `fhe_rl/merged_agent.py` (agent, training, test), `fhe_rl/layer_env.cpp` and `fhe_rl/rotation_env.cpp`
-(fast networks), `pytrs/rotation_sharing.py` (the rewrites as rules), `tests/test_merged_agent.py`.
+(fast networks), `fhe_rl/network_ram.py` (what a network needs besides its linear layers), `pytrs/rotation_sharing.py` (the rewrites as rules), `tests/test_merged_agent.py`.
 
 ## 1. Words used here
 
@@ -10,6 +10,9 @@ Code: `fhe_rl/merged_agent.py` (agent, training, test), `fhe_rl/layer_env.cpp` a
   matrix by the encrypted vector x. ResNet-20 has 23.
 - **Pooling**: replaces each small square of an image by its average. It is a linear layer too: a matrix whose weights are fixed.
   Max pooling is not linear and is not used in encrypted networks here.
+- **Depthwise convolution**: a convolution where each channel is filtered alone. MobileNet uses it, followed by a 1 x 1 convolution.
+- **Shortcut**: a ciphertext kept aside during some layers and added to their result (ResNet).
+- **Bootstrapping**: refreshes a ciphertext so that the computation can go on. It needs its own keys and matrices in RAM.
 - **Activation**: the non-linear step between linear layers, here a polynomial. It is an arithmetic program.
 - **Slots**: the positions of the vector that one ciphertext holds (8,192 or 32,768 in our networks).
 - **Rotation by d**: moves every slot by d positions. It is the slowest operation of a linear layer.
@@ -113,14 +116,16 @@ values of the weights are not needed: neither the time nor the RAM depends on th
 
 ### 3.1 How a network is drawn
 
-The number of slots is 4,096, 8,192, 16,384 or 32,768, each equally likely. The number of linear layers is between 1 and 24
-(ResNet-20 has 23), log-uniform: halving and doubling it are equally likely. The pooling of step 5 can add one. A layer that
-cannot exist, does not fit in one ciphertext, or does not have between 2 and 2,000 diagonals is drawn again.
+Half of the networks bootstrap: they have 32,768 slots, as the compiler's parameters for bootstrapping. The others have 4,096,
+8,192, 16,384 or 32,768 slots, each equally likely. The number of linear layers is between 1 and 24 (ResNet-20 has 23),
+log-uniform: halving and doubling it are equally likely. The pooling of the last step can add one. A layer that cannot exist, does
+not fit in one ciphertext, or does not have between 2 and 2,000 diagonals is drawn again.
 
 **A quarter are fully connected**: full matrices, each with as many columns as the one before has rows. Sizes are log-uniform
 between 4 and 1,024. The diagonals of a matrix are all those from 1 - rows to columns - 1.
 
-**The others are convolutional**, each layer taking the output of the one before:
+**The others are convolutional**, each layer taking the output of the one before. A third of these are plain, a third have
+shortcuts, a third have depthwise convolutions:
 
 1. The input image has a side among 4, 7, 8, 14, 16, 28, 32, 56, 64 and 1 or 3 channels.
 2. After a convolution that keeps the image and the number of channels, the same convolution is repeated with probability 1/2,
@@ -135,6 +140,11 @@ between 4 and 1,024. The diagonals of a matrix are all those from 1 - rows to co
    | output channels | 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64 |
 
    The padding is half the kernel.
+   - With shortcuts, a convolution that changes the image or the number of channels becomes the block of ResNets: this
+     convolution, a second one that keeps the size, and a 1 x 1 convolution that reads the same input as the first.
+   - With depthwise convolutions, it becomes the block of MobileNet: a depthwise convolution (kernel of 3 at least), then a 1 x 1.
+
+   Both need enough layers left, and are not used for the first layer.
 5. A network of several layers ends with a full matrix, after a pooling of the whole image if it would have more than 1,000
    inputs. Its number of outputs is log-uniform between 2 and 1,024.
 
@@ -143,16 +153,23 @@ of 2 (the multiplexed packing of Lee et al., ICML 2022, `multiplexed_slot`). The
 between an input slot and an output slot. `tests/test_merged_agent.py` checks that these formulas give the layers of ResNet-20 that
 the compiler wrote, for its three sizes of convolution and its pooling.
 
-Activations are not in the random networks: they are arithmetic programs, and the other half of the training is made of those.
+A depthwise convolution was also compared with the compiler's layers, on two layers of a small network.
+
+Activations are not among the layers that the agent rewrites: they are arithmetic programs, and the other half of the
+training is made of those. The RAM they need is counted (section 3.2).
 
 ### 3.2 What each network comes with
 
-- **Folding**: allowed in every layer for half of the networks (as in those that do not bootstrap), in the last layer only for
-  the others.
+- **Folding**: in every layer for the networks that do not bootstrap, in the last layer only for the others.
 - **Encryption parameters**, by the compiler's rule: a first prime of 55 bits, one of 40 bits per level, and 2 or 3 special
   primes of at most 60 bits. The number of primes is uniform between 2 and the most that 128-bit security allows for that ring.
+  A network that bootstraps has the compiler's parameters for ResNets (11 primes and 3 special ones).
   Each layer runs at a level of its own, uniform between 1 and the top.
-- **Budget**, one for the whole network, drawn anew at each episode: none with probability 0.25, otherwise log-uniform between
+- **What it needs besides its linear layers**: a bias per layer, one ciphertext kept during the layers if it has shortcuts, and an
+  activation after each layer but the last, the poolings and the shortcuts. Without bootstrapping it is a square, as in LoLa, MLP and
+  LeNet-5. With it, Orion's SiLU or ReLU, equally likely, with the plaintexts and ciphertexts they take in the compiled ResNet-20,
+  and the bootstrapping itself.
+- **Budget**, one for the whole program, drawn anew at each episode: none with probability 0.25, otherwise log-uniform between
   the peak RAM of two simple methods on this same network. On every layer both apply, as long as one exists, the action that
   removes the most rotations. The first then keeps a key per distance; the second goes through the layers again and chooses,
   as long as one exists, the key that saves the network the most keys.
@@ -161,27 +178,26 @@ Activations are not in the random networks: they are arithmetic programs, and th
 
 | | |
 |---|---|
-| networks | 5,000, of which 1,129 have full matrices only |
-| linear layers | 35,022: 21,445 convolutions (61%), 11,358 full matrices (32%), 2,219 poolings (6%) |
-| layers per network | 1 to 25; median 5; mean 7.0; 852 networks have one layer, 1,412 have 10 or more |
-| slots | 4,096: 1,266; 8,192: 1,277; 16,384: 1,218; 32,768: 1,239 |
-| diagonals per layer | 2 to 2,000; median 98; 10% below 12; 10% above 800 |
-| layers identical to the one before | 2,300 |
+| networks | 5,000: 2,480 bootstrap; 1,081 have full matrices only; 564 have shortcuts; 761 have depthwise convolutions |
+| linear layers | 35,348: 20,192 convolutions (57%), 11,105 full matrices (31%), 2,030 poolings (6%), 2,021 depthwise convolutions (6%) |
+| layers per network | 1 to 25; median 5; mean 7.1; 870 networks have one layer, 1,438 have 10 or more |
+| slots | 4,096: 656; 8,192: 625; 16,384: 627; 32,768: 3,092 |
+| diagonals per layer | 2 to 2,000; median 79; 10% below 9; 10% above 768 |
 
-On the first 500 of these networks (10th percentile, median, 90th percentile):
+On the first 200 of these networks (10th percentile, median, 90th percentile):
 
 | | 10% | median | 90% |
 |---|---|---|---|
-| keys of the network, first simple method | 16 | 98 | 316 |
-| keys of the network, second simple method | 5 | 15 | 29 |
-| RAM of the first / RAM of the second | 1.19 | 1.46 | 2.29 |
-| time of the second / time of the first | 1.13 | 1.24 | 1.57 |
+| keys of the network, first simple method | 15 | 73 | 277 |
+| keys of the network, second simple method | 5 | 14 | 29 |
+| RAM of the first / RAM of the second | 1.08 | 1.26 | 1.77 |
+| time of the second / time of the first | 1.12 | 1.25 | 1.58 |
 
 These two methods are what makes the budget a real choice: the second needs less RAM and takes longer.
 
 ### 3.4 What is a choice of ours
 
-The lists and probabilities of section 3.1, the shares 1/2 and 0.25, the limits of 2 and 2,000 diagonals and of 24 layers, and the
+The lists and probabilities of section 3.1, the shares 1/2, 1/3 and 0.25, the limits of 2 and 2,000 diagonals and of 24 layers, and the
 largest numbers of choices offered (80, 16, 24) are design choices. None was tuned on the real networks. One layer of
 LeNet-5 has 3,647 diagonals, more than any training layer.
 
@@ -195,9 +211,9 @@ LeNet-5 has 3,647 diagonals, more than any training layer.
 - **Arithmetic program**: a graph network turns the expression into 256 numbers, as in the main agent.
 - **Network**: the agent looks at one layer at a time. Each available choice is described by 21 numbers (for
   `share`: the rotations it removes, the pairs it uses, the size of its distance; for `key`: the change of the network's time, RAM and number of keys;
-  for both, whether the network already has the key). 19 more numbers describe the network and the layer: RAM relative to
+  for both, whether the network already has the key). 20 more numbers describe the network and the layer: RAM relative to
   the budget, RAM already decided by the layers visited, layers left, time relative to the start, the parts of the RAM taken by
-  keys, ciphertexts and weights, and the share of the layer's keys that no other layer uses.
+  keys, ciphertexts and weights, the share of the layer's keys that no other layer uses, and the part of the RAM outside the linear layers.
 - **Decision**: first the rule, among the rewrite rules, share, fold, key and END; then where to apply it. The rule and the
   estimate of the future reward come from the same networks for both kinds of program.
 
@@ -211,14 +227,30 @@ the rest of the rotations, products by weights, one rescale.
 
 **Peak RAM**: that of the compiled program under the estimator (`PEAK_MEMORY_ESTIMATOR.md`). For a network:
 
-    fixed objects + keys x size of a key + weights + ciphertext buffers + the buffer of shared decompositions
+    fixed objects + bootstrapping keys and matrices + keys x size of a key + weights + constants of the activations
+    + ciphertext buffers + the buffer of shared decompositions + what a bootstrap adds while it runs
 
-where a key used by several layers counts once and the weights of all the layers count. The compiled program creates a ciphertext
+(or the peak while the bootstrapping is prepared, if it is higher). A key used by several layers counts once and the weights of
+all the layers count. `network_ram.py` reads what lies outside the linear layers from the compiled program, once per network: it does
+not depend on the rotations. Two layers that read the same ciphertext (a shortcut that changes the size) compute their common
+rotations once, and these stay in RAM until the second layer: they are counted. The compiled program creates a ciphertext
 buffer only when none is free, so their number is the most in use at once. Each keeps the largest size written into it, and
 any free one can be taken, so all are counted at the largest level of the layers: an upper bound, exact for one layer. On 240
-random networks of 1 to 24 layers after random actions, compared with the estimator applied to the program written out operation by
-operation, the operations and the keys are equal, and the peak is never below: equal in the median case and at most 16% above. For
+random networks of 1 to 17 layers after random actions, compared with the estimator applied to the program written out operation by
+operation, the operations and the keys are equal, and the peak is never below: equal in the median case and at most 22% above. For
 two compiled LoLa plans, the first layer's operations are the compiler's.
+
+On whole programs that the compiler generated with a plan of the second simple method:
+
+| network | the agent's count (MB) | the estimator (MB) | above by |
+|---|---|---|---|
+| MLP | 462 | 458 | 0.8% |
+| LoLa | 283 | 276 | 2.5% |
+| LeNet-5 | 3,502 | 3,388 | 3.4% |
+| ResNet-20 (SiLU) with 1 x 1 kernels | 51,985 | 46,747 | 11.2% |
+
+ResNet-20 was compiled with 1 x 1 kernels, because the whole one does not fit on the machine used. Most of its difference (3.8 GB of 5.2)
+is its pooling, which uses the same weights several times: the compiler stores them once, the agent counts each use.
 
 **Reward**: 100 times the change of this score at each action:
 
@@ -235,16 +267,17 @@ of 2,048 steps, batches of 2,048, clipping 0.1, entropy 0.01.
 
 ## 6. From the agent to an encrypted run
 
-    ROTATIONS=merged MERGED=RL/merged_agent_<job>.zip LAYERS_BUDGET=<MB> sbatch scripts/run_real_networks.sbatch
+    ROTATIONS=merged MERGED=RL/merged_agent_<job>.zip RAM_BUDGET=<MB> sbatch scripts/run_real_networks.sbatch
 
 `merged_agent plan` writes the agent's forms and keys in the plan file that the compiler already reads (`--rotation-plan`): for
-each layer, how each rotation is made and which rotations compute each diagonal.
+each layer, how each rotation is made and which rotations compute each diagonal. `MERGED=simple` writes the plan of the second simple method.
+For another network, `python -m fhe_rl.network_ram <name>=<program.json>` adds what it needs besides its linear layers.
 
 ## 7. Limits today
 
-1. **LAYERS_BUDGET covers the linear layers only.** The activations and the bootstrapping also need RAM, which the agent does not
-   count. The peak of the whole program is predicted by the estimator after compiling.
-2. **Activations** of a network are not given to the agent: they keep their fixed form.
+1. **All the weights stay encoded in RAM.** The agent does not decide which weights to encode only when they are used.
+2. **Activations** of a network are counted in the budget but not rewritten by the agent: they keep their fixed form. The time that
+   the agent reduces is that of the linear layers; activations and bootstrapping take a fixed time on top.
 3. **All the layers of a real network are taken at the top level** in the test and in the plan, while the compiled program runs
    some of them lower. This changes the time of a layer, not the size of the keys.
-4. **One ciphertext**: layers whose input or output needs several ciphertexts are not covered.
+4. **One ciphertext**: layers whose input or output needs several ciphertexts are not covered (AlexNet, VGG-16, ResNet-18, MobileNet).

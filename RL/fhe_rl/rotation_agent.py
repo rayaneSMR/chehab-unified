@@ -147,9 +147,10 @@ def slot(channel, gap, width):
     return channel // (gap * gap) * width * width + inside // gap * width + inside % gap
 
 
-def convolution_diagonals(n, image, gap, kernel, stride, inputs, outputs, padding):
+def convolution_diagonals(n, image, gap, kernel, stride, inputs, outputs, padding, depthwise=False):
+    """depthwise: each output channel reads the input channel of the same number only."""
     width, inside = image * gap, np.arange(kernel) - padding
-    channels = np.subtract.outer(slot(np.arange(inputs), gap, width), slot(np.arange(outputs), gap * stride, width))
+    channels = (np.subtract if depthwise else np.subtract.outer)(slot(np.arange(inputs), gap, width), slot(np.arange(outputs), gap * stride, width))
     pixels = np.add.outer(inside * gap * width, inside * gap)
     return set(signed(np.unique(np.add.outer(np.unique(channels), pixels) % n), n).tolist())
 

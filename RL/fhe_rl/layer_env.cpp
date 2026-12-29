@@ -7,10 +7,13 @@
 #include <functional>
 #include <set>
 
-static const int KEYS = 24, CHOICES = SHARES + FOLDS + KEYS, WIDTH = 21, STATE = 19;
+static const int KEYS = 24, CHOICES = SHARES + FOLDS + KEYS, WIDTH = 21, STATE = 20;
 
 struct Sizes {  // words of 8 bytes, and modular multiplications per coefficient (merged_agent.Context)
   double fixed, key, ciphertext, plaintext, hoisting, decompose, rotate, product, rescale;
+};
+struct Outside {  // what the network needs besides its linear layers (network_ram.py): words, and numbers of ciphertexts
+  double held, ciphertext, during, setup, carried, live;
 };
 struct Program {
   int rotations = 0, decompositions = 0, products = 0, live = 0, hoisted = 0;
@@ -25,6 +28,7 @@ struct Part {  // one linear layer of a network
   vector<int> diagonals;
   Sizes size;
   Needs needs;
+  int twin;  // the layer before that reads the same ciphertext, -1 if none
   bool visited;
 };
 struct Total {  // the program of a network
@@ -35,6 +39,7 @@ struct Total {  // the program of a network
 };
 struct Network {
   vector<Part> parts;
+  Outside outside;
   vector<int> steps, offered;  // steps: the keys the agent chose, sorted; offered: those it can choose now
   Total now;
   int at, quiet;            // the layer being rewritten; how many layers in a row were left as they were
@@ -233,21 +238,33 @@ static Total total_of(const Network &w, const vector<int> &steps)
   }
   t.keys = count(exists.begin(), exists.end(), 1);
   bool hoisted = false;
-  int live = 0;
-  double ciphertext = 0;
+  double ciphertext = w.outside.ciphertext;
   for (size_t i = 0; i < w.parts.size(); i++) {
     t.parts.push_back(program_of(w.parts[i], i == 0, steps, direct_of(w.parts[i], exists)));
     const Program &p = t.parts.back();
     t.time += p.time; t.rotations += p.rotations; t.decompositions += p.decompositions; t.products += p.products;
-    live = max(live, p.live); ciphertext = max(ciphertext, w.parts[i].size.ciphertext);
+    ciphertext = max(ciphertext, w.parts[i].size.ciphertext);
     hoisted |= p.hoisted;
   }
+  // Two layers that read the same ciphertext compute their common rotations once: they stay until the second one.
+  vector<int> waiting(w.parts.size(), 0);
+  for (size_t i = 0; i < w.parts.size(); i++) {
+    if (w.parts[i].twin < 0) continue;
+    const vector<int> &a = w.parts[w.parts[i].twin].needs.sets[0], &b = w.parts[i].needs.sets[0];
+    vector<int> both;
+    set_intersection(a.begin(), a.end(), b.begin(), b.end(), back_inserter(both));
+    for (size_t j = w.parts[i].twin + 1; j <= i; j++) waiting[j] += both.size();
+  }
+  double live = 0;
+  for (size_t i = 0; i < w.parts.size(); i++)
+    live = max(live, waiting[i] + max(t.parts[i].live + w.outside.carried, w.outside.live));
   // The compiled program creates a ciphertext buffer only when none is free, so there are as many as the most in use at
   // once. Each keeps the size of the highest level written into it (ring.Poly.Resize), and any free one is taken by any
   // operation: the largest size for all of them is an upper bound, exact for one layer.
   t.ciphertexts = live * ciphertext;
   const Sizes &size = w.parts[0].size;
-  t.ram = size.fixed + t.keys * size.key + t.products * size.plaintext + t.ciphertexts + hoisted * size.hoisting;
+  t.ram = size.fixed + w.outside.held + t.keys * size.key +
+          max(w.outside.setup, t.products * size.plaintext + t.ciphertexts + hoisted * size.hoisting + w.outside.during);
   return t;
 }
 
@@ -319,7 +336,7 @@ static void observe_network(Network &w, float *f, float *mask, float *state)
   }
   for (int v : total.own[w.at]) mine += !elsewhere[id(v)];
   const Sizes &size = part.size;
-  const double kept = size.fixed + count(decided.begin(), decided.end(), 1) * size.key + weights, own = total.own[w.at].size();
+  const double kept = size.fixed + w.outside.held + count(decided.begin(), decided.end(), 1) * size.key + weights, own = total.own[w.at].size();
   const auto over = [&](double ram) { return w.budget > 0 ? max(-4.0, min(8.0, log2(ram / w.budget))) : -4.0; };
   const float out[STATE] = {
     float(over(total.ram)), float(w.budget <= 0), float(log2(w.first_time / total.time) / 5), float(total.keys * size.key / total.ram),
@@ -327,7 +344,8 @@ static void observe_network(Network &w, float *f, float *mask, float *state)
     float(log2(own + 1) / 10), float(now.decompositions / max(1.0, double(now.rotations))),
     float(log2(size.key / size.ciphertext) / 5), float(log2(size.decompose / size.rotate)), float(log2(part.diagonals.size() + 1.0) / 10),
     float(over(kept)), float(left / double(w.parts.size())), float(log2(double(w.parts.size())) / 5), float(now.time / total.time),
-    float(mine / max(1.0, own)), float(log2(total.keys + 1.0) / 10), float(part.visited)};
+    float(mine / max(1.0, own)), float(log2(total.keys + 1.0) / 10), float(part.visited),
+    float((w.outside.held + w.outside.during) / total.ram)};
   copy(out, out + STATE, state);
 }
 
@@ -335,23 +353,26 @@ extern "C" {
 void network_sizes(int *out) { out[0] = SHARES; out[1] = FOLDS; out[2] = KEYS; out[3] = WIDTH; out[4] = STATE; }
 void create_networks(int count) { networks.assign(count, Network()); }
 
-// For each of the `count` layers: its number of diagonals, its output slots and whether it may fold (3 numbers), and
+// For each of the `count` layers: its number of diagonals, its output slots, whether it may fold and its twin (4 numbers), and
 // its sizes (9 numbers); the diagonals one layer after another.
-void reset_network(int i, int count, const int *about, const int *diagonals, int n, const double *sizes, double budget)
+void reset_network(int i, int count, const int *about, const int *diagonals, int n, const double *sizes,
+                   const double *outside, double budget)
 {
   Network &w = networks[i];
   w.parts.assign(count, Part());
   w.at = w.quiet = 0;
   w.acted = false;
   w.budget = budget;
+  w.outside = {outside[0], outside[1], outside[2], outside[3], outside[4], outside[5]};
   w.steps.clear();
-  for (int j = 0; j < count; j++, about += 3, sizes += 9) {
+  for (int j = 0; j < count; j++, about += 4, sizes += 9) {
     Part &p = w.parts[j];
     plain_form(p.form, diagonals, about[0], about[1], n, about[2]);
     p.diagonals.assign(diagonals, diagonals + about[0]);
     diagonals += about[0];
     p.size = {sizes[0], sizes[1], sizes[2], sizes[3], sizes[4], sizes[5], sizes[6], sizes[7], sizes[8]};
     p.visited = false;
+    p.twin = about[3];
     p.needs = needs_of(p.form, p.diagonals);
   }
   w.now = total_of(w, w.steps);
