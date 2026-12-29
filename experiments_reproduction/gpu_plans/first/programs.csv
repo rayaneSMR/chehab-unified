@@ -1,0 +1,10 @@
+file,group,name,plan,limit_mb,rotation_keys,predicted_ms,compute_ms,moved_mb,predicted_peak_mb
+000.cu,dot_product_3,as_written,limit,24.501,0,0.47418,0.23221,6.0,16.781
+001.cu,dot_product_3,as_written,inside,24.501,0,0.47418,0.23221,6.0,16.781
+002.cu,dot_product_3,as_written,outside,24.501,0,1.01864,0.23221,19.5,15.281
+003.cu,dot_product_3,best_with_plan,limit,24.501,1,0.30504,0.22438,2.0,22.531
+004.cu,dot_product_3,best_with_plan,inside,24.501,1,0.30504,0.22438,2.0,22.531
+005.cu,dot_product_3,best_with_plan,outside,24.501,1,0.78899,0.22438,14.0,19.531
+006.cu,dot_product_3,fastest_without_limit,limit,24.501,2,0.49802,0.17538,8.0,22.531
+007.cu,dot_product_3,fastest_without_limit,inside,24.501,2,0.25604,0.17538,2.0,25.531
+008.cu,dot_product_3,fastest_without_limit,outside,24.501,2,0.61901,0.17538,11.0,19.531
