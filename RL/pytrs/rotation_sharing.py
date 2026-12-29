@@ -144,17 +144,17 @@ def fold(e: Expr, block: int, low: int) -> Expr:
     return total
 
 
-def chain(distances: set[int], steps: set[int]) -> dict[int, int] | None:
+def chain(distances: set[int], steps: set[int], own=frozenset()) -> dict[int, int] | None:
     """{d: the distance it is rotated from}: every rotation by d becomes one by a step of `steps` from another
     distance of the set or from 0 (rot(x, a + b) -> rot(rot(x, a), b), and for the sums rot(A, a + b) + rot(B, b)
-    -> rot(rot(A, a) + B, b)). As many rotations as before, but one key per step. None if a distance is out of
-    reach."""
+    -> rot(rot(A, a) + B, b)). As many rotations as before, but one key per step. A step of `own` is taken from 0
+    only. None if a distance is out of reach."""
     parent: dict[int, int] = {}
     reached, front = {0}, [0]
     while front:
         following = []
         for u in front:
-            for s in sorted(steps):
+            for s in sorted(steps if u else steps | own):
                 if u + s in distances and u + s not in reached:
                     parent[u + s] = u
                     reached.add(u + s)

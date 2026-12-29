@@ -204,13 +204,13 @@ def choose(options, direct, slack=3, states=18, tried=40) -> list:
     return front
 
 
-def write(path, layers, chosen, keys, n):
+def write(path, layers, chosen, keys, n, own=frozenset()):
     out = []
     for i, (diagonals, _) in enumerate(layers):
         _, block, folds, low, small, big = chosen[i]
         out.append(f"layer {len(diagonals)} {block} {folds}")
-        out += [f"small {a} {u}" for a, u in chain(set(small) - {0}, set(keys)).items()]
-        out += [f"big {g} {u}" for g, u in reversed(list(chain(set(big) - {0}, set(keys)).items()))]
+        out += [f"small {a} {u}" for a, u in chain(set(small) - {0}, set(keys), own).items()]
+        out += [f"big {g} {u}" for g, u in reversed(list(chain(set(big) - {0}, set(keys), own).items()))]
         for d, (j, r) in split(diagonals, block, folds, low).items():
             g = next(g for g in sorted(big, key=lambda g: (abs(g), g)) if r - g in small)
             out.append(f"diagonal {d % n} {j} {r - g} {g}")

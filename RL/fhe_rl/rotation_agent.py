@@ -44,8 +44,8 @@ NETWORKS = {"lola": (8192, "all"), "mlp": (8192, "all"), "lenet": (8192, "all"),
 LONGEST = 40  # actions in an episode
 
 
-def compile_layers():
-    """rotation_env.cpp, compiled for this machine with $CXX, the compiler of the project's build, or g++."""
+def compile_layers(source="rotation_env.cpp"):
+    """The source, compiled for this machine with $CXX, the compiler of the project's build, or g++."""
     names = [os.environ.get("CXX")]
     cache = os.path.join(HERE, "..", "..", "build", "CMakeCache.txt")
     if os.path.exists(cache):
@@ -61,11 +61,11 @@ def compile_layers():
         with tempfile.TemporaryDirectory() as folder:
             so = os.path.join(folder, "rotation_env.so")
             done = subprocess.run([compiler, "-std=c++17", "-O3", "-march=native", "-fopenmp", "-shared", "-fPIC",
-                                   os.path.join(HERE, "rotation_env.cpp"), "-o", so], capture_output=True, text=True)
+                                   os.path.join(HERE, source), "-o", so], capture_output=True, text=True)
             if done.returncode == 0:
                 return ctypes.CDLL(so)
             errors.append(f"{compiler}: {done.stderr.strip()}")
-    raise RuntimeError("rotation_env.cpp cannot be compiled:\n" + "\n".join(errors))
+    raise RuntimeError(f"{source} cannot be compiled:\n" + "\n".join(errors))
 
 
 class Layers:

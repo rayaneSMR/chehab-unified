@@ -133,6 +133,24 @@ static void observe(Layer &l, float *f, float *mask)
   mask[ACTIONS - 1] = 1;
 }
 
+// An action other than the last one, on the layer whose actions were just observed.
+static void apply(Layer &l, int action)
+{
+  if (action >= SHARES) {
+    const int block = l.blocks[action - SHARES], k = folds_of(l, block), low = l.small.front();
+    l.small = small_folded(l, block);
+    l.block = block; l.folds = k; l.low = low;
+  } else {
+    const int b = l.shares[action];
+    bool changed;
+    mark(l.small, 1);
+    vector<int> next = small_after(l.small, b, changed);
+    mark(l.small, 0);
+    l.small = next;
+    l.big = big_after(l.big, b);
+  }
+}
+
 extern "C" {
 void sizes(int *out) { out[0] = SHARES; out[1] = ACTIONS; out[2] = FEATURES; }
 void create(int count) { layers.assign(count, Layer()); }
@@ -162,19 +180,7 @@ void step_all(int count, const int *actions, float *reward)
     reward[i] = 0;
     if (actions[i] == ACTIONS - 1) continue;
     const double before = max(1, total(l));
-    if (actions[i] >= SHARES) {
-      const int block = l.blocks[actions[i] - SHARES], k = folds_of(l, block), low = l.small.front();
-      l.small = small_folded(l, block);
-      l.block = block; l.folds = k; l.low = low;
-    } else {
-      const int b = l.shares[actions[i]];
-      bool changed;
-      mark(l.small, 1);
-      vector<int> next = small_after(l.small, b, changed);
-      mark(l.small, 0);
-      l.small = next;
-      l.big = big_after(l.big, b);
-    }
+    apply(l, actions[i]);
     reward[i] = log2(before / max(1, total(l)));
   }
 }
