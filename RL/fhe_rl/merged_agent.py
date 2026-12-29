@@ -629,7 +629,7 @@ class Report(BaseCallback):
             kind, info = int(i >= p), self.locals["infos"][i]
             self.returns[kind].append(self.sums[i])
             self.sums[i] = 0
-            self.ends[kind].append(info["network_end"] if kind else (info["is_compliant"], info["c_exec"] / max(info["initial_ops"], 1e-9)))
+            self.ends[kind].append(info["network_end"] if kind else (info["is_compliant"], info["initial_ops"] and info["c_exec"] / info["initial_ops"]))
         return True
 
     def _on_rollout_end(self):
@@ -637,7 +637,8 @@ class Report(BaseCallback):
         for name, returns, ends in zip(("programs", "networks"), self.returns, self.ends):
             if returns:
                 text += f" | {name}: {len(returns)} episodes, return {np.mean(returns):.1f}"
-                text += f", within budget {100 * np.mean([e[0] for e in ends]):.1f}%, time x {np.exp(np.mean(np.log([e[1] for e in ends]))):.3f}"
+                timed = [e[1] for e in ends if e[1]]  # a program without products can take no modular multiplication: no ratio
+                text += f", within budget {100 * np.mean([e[0] for e in ends]):.1f}%, time x {np.exp(np.mean(np.log(timed))) if timed else float('nan'):.3f}"
         print(text, flush=True)
         self.returns, self.ends = ([], []), ([], [])
         self.model.save(self.path)
