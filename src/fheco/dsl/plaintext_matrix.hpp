@@ -103,7 +103,14 @@ public:
   int fold_count() const { return fold_count_; }
   int output_gap() const { return output_gap_; }
 
+  // Without folding, a layer has one diagonal per distance between an input slot and an output slot. With one
+  // baby step per diagonal as well (a BSGS base of all the slots), it is the plain form of a matrix-vector
+  // product, the sum of rot(x, d) * diagonal d, whose rotations are left to the optimizer to share.
+  static inline void disable_folding() { folding_enabled_ = false; }
+  static inline bool folding_enabled() { return folding_enabled_; }
+
 private:
+  static inline bool folding_enabled_ = true;
   std::vector<std::vector<Diagonals>> blocks_;
   int total_slots_;
   TensorShape output_shape_;

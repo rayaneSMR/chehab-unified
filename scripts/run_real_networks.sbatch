@@ -25,6 +25,9 @@
 # PLACEMENTS, for the networks that bootstrap: lazy, orion, optimal or joint (the compiler's joint plan
 # applied by fhe_rl.joint_program, as in compare_bootstrap_placement.sbatch).
 # together: joint, with the kept weights and the bootstraps chosen together for each budget in GB or MB.
+# ROTATIONS: "fixed" is the compiler's own baby-step/giant-step products; "chained" and "direct" take each layer's
+# rotations from a search over the whole network (fhe_rl.rotation_plan, its --small option), for networks whose
+# tensors fit in one ciphertext. The placement column then reads joint+chained, for example.
 #
 # Results: one row per run in $WORK/summary.tsv; programs and logs in $WORK/<network>/<placement>/, the runs in
 # <budget>/ below it.
@@ -45,6 +48,7 @@ fi
 NETWORKS=${NETWORKS:-"mlp lola lenet resnet20_silu resnet20_relu"}
 PLACEMENTS=${PLACEMENTS:-"orion joint"}
 BUDGETS=${BUDGETS:-all}
+ROTATIONS=${ROTATIONS:-fixed}
 RUN=${RUN:-1}
 WORK=${WORK:-"$PROJ_ROOT/build/real_nets"}
 MODELS=${MODELS:-"$WORK/models"}
@@ -66,13 +70,22 @@ COLUMNS_ADDED="\tbudget\tpredicted_MB\tweights_kept\tencoding_s"
 [ -f "$SUMMARY" ] || printf "network\tplacement\tstatus\tplain_error\tbootstraps\trotations\terror\tprecision_bits\tclass\texpected_class\trun_s\tpeak_ram_MB\tjob$COLUMNS_ADDED\n" > "$SUMMARY"
 field() { grep -m1 "$1" "$3" 2>/dev/null | sed -n "s/.*$2\([-+0-9.eInfNa]*\).*/\1/p"; }
 
-compile_one() {  # network, placement
-  local net=$1 placement=$2 dir="$WORK/$1/$2" file="$WORK/$1.txt" bench base args=()
+compile_one() {  # network, placement[+rotations]
+  local net=$1 placement=${2%+*} dir="$WORK/$1/$2" file="$WORK/$1.txt" bench base args=() slots=32768 fold=last
   bench=${net%_*}_orion
   base=$placement
   [ "$placement" = none ] && base=lazy
-  [ "$placement" = joint ] || [ "$placement" = together ] && base=lazy && args=(--joint-plan "$LATENCY")
+  [ "$placement" = joint ] || [ "$placement" = together ] && base=lazy && args+=(--joint-plan "$LATENCY")
   rm -rf "$dir" && mkdir -p "$dir" && cd "$dir" || return
+  if [ "$2" != "$placement" ]; then
+    status=rotations_failed
+    case $net in mlp|lola|lenet) slots=8192 fold=all;; esac  # no bootstrap: the unused slots need not stay zero
+    "$RUNNER" --benchmark "$bench" --network "$file" --optimizer none --plain-layers layers.txt > rotations.log 2>&1 || return
+    ( cd "$PROJ_ROOT/RL" && "$PY" -m fhe_rl.rotation_plan "$dir/layers.txt" "$dir/plan.txt" --slots $slots --fold $fold \
+        --small "${2#*+}" --jobs "${SLURM_CPUS_PER_TASK:-4}" ) >> rotations.log 2>&1 || return
+    tail -n 1 rotations.log
+    args+=(--rotation-plan plan.txt)
+  fi
   status=compile_failed
   "$RUNNER" --benchmark "$bench" --network "$file" --optimizer none --backend lattigo --bootstrap-placement "$base" \
     --export-program "$dir/program.json" --export-values "${args[@]}" > compile.log 2>&1 || return
@@ -93,7 +106,7 @@ run_one() {  # network, placement, budget: the compiled program, its weights enc
   rm -rf "$out" && mkdir -p "$out/he" && cd "$out" || return
   go_file=$(ls "$dir"/he/*.go) program="$dir/program.json"
   [ -f "$dir/placed.json" ] && program="$dir/placed.json"
-  if [ "$2" = together ]; then
+  if [ "${2%+*}" = together ]; then
     status=joint_failed
     case $budget in all|level) echo "together needs a budget" > joint.log; return;; esac
     encode_times "$net" "$dir/program.json" || return
@@ -146,7 +159,7 @@ for net in $NETWORKS; do
     "$PY" "$EXPORTER" "$model" "$WORK/$net.txt" "${extra[@]}" || { rm -f "$WORK/$net.txt"; exit 1; }
   fi
   case $net in mlp|lola|lenet) places=none;; *) places=$PLACEMENTS;; esac
-  for placement in $places; do
+  for placement in $(for p in $places; do for r in $ROTATIONS; do [ "$r" = fixed ] && echo "$p" || echo "$p+$r"; done; done); do
     dir="$WORK/$net/$placement"
     echo "== $net / $placement ($(date +%T))"
     status=; compile_one "$net" "$placement" || true; cd "$PROJ_ROOT"

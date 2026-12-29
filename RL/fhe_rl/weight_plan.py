@@ -16,9 +16,8 @@ included), the best choice is the 0/1 knapsack
     maximise sum of e_k over the kept weights, subject to sum of s_k <= budget - M
 
 which dynamic programming solves exactly (Bellman 1957), sizes being multiples of N words and weights of
-the same size and saving being interchangeable. The program collects its garbage each time its memory is 1%
-above the data it uses (debug.SetGCPercent(1), which the compiler writes), so the plan aims at the budget less
-that 1%.
+the same size and saving being interchangeable. The budget is
+compared with the peak of the memory model, with no margin.
 
     python -m fhe_rl.weight_plan <export.json> <program.go> <latency.tsv> <out.go> [--budget 32GB]
 
@@ -38,7 +37,6 @@ import numpy as np
 
 from .unified_memory import MB, PROFILES, WORD, peak_memory, term_levels
 
-GC_GROWTH = 1.01  # SetGCPercent(1) of the generated programs: memory over live data between collections
 UNITS = {"KB": 1 / 1024, "MB": 1, "GB": 1024, "TB": 1024 * 1024}
 
 HELPERS = '''
@@ -147,12 +145,11 @@ def plan(program: dict, encode: list[float], budget_mb: float | None = None) -> 
                           "peak_mb": peak.total / MB}, circuit
 
     everything, _ = outcome(set(highest))
-    live_mb = None if budget_mb is None else budget_mb / GC_GROWTH
-    if live_mb is None or everything["peak_mb"] <= live_mb:
+    if budget_mb is None or everything["peak_mb"] <= budget_mb:
         return everything | {"fits": True, "price": 0.0}
     nothing, circuit = outcome(set())
-    room = int((live_mb * MB - circuit) // (WORD * ring.n))  # in polynomials
-    if nothing["peak_mb"] > live_mb or room < 0:
+    room = int((budget_mb * MB - circuit) // (WORD * ring.n))  # in polynomials
+    if nothing["peak_mb"] > budget_mb or room < 0:
         return nothing | {"fits": False, "price": max(saved[k] / (highest[k] + 1) for k in highest)}
     groups = defaultdict(list)
     for k in highest:  # program order within a class
@@ -161,7 +158,7 @@ def plan(program: dict, encode: list[float], budget_mb: float | None = None) -> 
     chosen, _ = outcome({k for g, n in counts.items() for k in groups[g][:n]})
     # What one more polynomial of room would save, at the best of the weights left out.
     chosen["price"] = max((value / size for (size, value), n in counts.items() if n < len(groups[size, value])), default=0.0)
-    if chosen["peak_mb"] > live_mb:
+    if chosen["peak_mb"] > budget_mb:
         raise AssertionError("the plan exceeds its budget")
     return chosen | {"fits": True}
 
@@ -224,7 +221,7 @@ def main(argv=None):
     before = peak_memory(program).total / MB
     chosen = plan(program, encode_times(args.latency, len(program["params"]["log_q"]) - 1), args.budget)
     if not chosen["fits"]:
-        raise SystemExit(f"{args.export}: needs a budget of {GC_GROWTH * chosen['peak_mb']:.0f} MB with no weight kept")
+        raise SystemExit(f"{args.export}: needs a budget of {chosen['peak_mb']:.0f} MB with no weight kept")
     with open(args.program) as f:
         text = f.read()
     with open(args.out, "w", newline="\n") as f:

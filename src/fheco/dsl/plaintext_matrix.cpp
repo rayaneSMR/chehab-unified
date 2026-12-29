@@ -89,7 +89,7 @@ PlaintextMatrix PlaintextMatrix::from_conv2d(
 
     int block_height = total_slots;
     int fold_count = 0;
-    if (!is_last_layer && n_rows < total_slots)
+    if (folding_enabled() && !is_last_layer && n_rows < total_slots)
     {
       block_height = 1;
       while (block_height < n_rows) block_height <<= 1;
@@ -146,7 +146,7 @@ PlaintextMatrix PlaintextMatrix::from_conv2d(
   const int output_size = params.channels_out * h_out * w_out;
   int block_height = total_slots;
   int fold_count = 0;
-  if (!is_last_layer && output_size < total_slots)
+  if (folding_enabled() && !is_last_layer && output_size < total_slots)
   {
     block_height = 1;
     while (block_height < output_size) block_height <<= 1;
@@ -270,7 +270,7 @@ struct Matrix
     : slots(slots), block(slots),
       blocks((rows + slots - 1) / slots, vector<PlaintextMatrix::Diagonals>((columns + slots - 1) / slots))
   {
-    if (is_last_layer || rows > slots) return;
+    if (!PlaintextMatrix::folding_enabled() || is_last_layer || rows > slots) return;
     for (block = 1; block < rows;) block <<= 1;
     for (int copies = slots / block; copies > 1; copies >>= 1) ++fold_count;
   }
@@ -419,7 +419,7 @@ PlaintextMatrix PlaintextMatrix::from_dense(
 
   int block_height = total_slots;
   int fold_count = 0;
-  if (!is_last_layer && output_size < total_slots)
+  if (folding_enabled() && !is_last_layer && output_size < total_slots)
   {
     block_height = 1;
     while (block_height < output_size) block_height <<= 1;

@@ -621,6 +621,7 @@ int main(int argc, char **argv)
   string benchmark = "cryptonets";
   string backend = "lattigo";
   bool global_bsgs = false;
+  bool only_layers = false;
   bool optimize = true;
   string optimizer = "trs";
   float w_ops = 0.5f;
@@ -651,6 +652,20 @@ int main(int argc, char **argv)
       const string value = argv[index];
       if (value == "global") global_bsgs = true;
       else Compiler::set_canonical_bsgs_base(stoi(value));
+    }
+    else if (argument == "--no-folding") PlaintextMatrix::disable_folding();
+    else if (argument == "--plain-layers" && ++index < argc)
+    {
+      // Only write the diagonals of each layer (dsl/matmul.hpp), the input of the search of a rotation plan
+      PlaintextMatrix::disable_folding();
+      write_plain_layers(argv[index]);
+      only_layers = true;
+    }
+    else if (argument == "--rotation-plan" && ++index < argc)
+    {
+      // Each layer's rotations as the optimizer chose them, from the plain form (dsl/matmul.hpp)
+      PlaintextMatrix::disable_folding();
+      read_rotation_plan(argv[index]);
     }
     else if (argument == "--naf")
     {
@@ -722,6 +737,7 @@ int main(int argc, char **argv)
   const auto &func = Compiler::create_func(function_name, slots, 20, false, true);
   const auto started = chrono::steady_clock::now();
   build(benchmark, slots);
+  if (only_layers) return 0;
   if (optimizer != "none")
   {
     try

@@ -2,11 +2,25 @@
 
 #include "fheco/dsl/plaintext_matrix.hpp"
 
+#include <string>
 #include <vector>
 
 namespace fheco
 {
 Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix);
+
+// The rotations of each matmul, in order, from a file that the optimizer wrote (RL/pytrs/rotation_sharing.py), for
+// layers of one input and one output ciphertext, without folding. One line per item:
+//   layer <diagonals> <block> <k>   the 2^k blocks of <block> slots are added up at the end (k = 0: no folding)
+//   small <a> <from>                rot(x, a) is computed by rotating rot(x, from)
+//   big <g> <into>                  the sum of g, rotated by g - into, is added to the sum of into (0: the result)
+//   diagonal <d> <j> <a> <g>        d = a + g + j block (mod slots), computed on block j
+// The small and big rotations are in an order that respects their dependencies.
+void read_rotation_plan(const std::string &path);
+
+// From now on, each matmul also writes its plain form to this file, for the search of a plan
+// (RL/fhe_rl/rotation_plan.py): one line per layer, "<output slots used> <diagonal> <diagonal> ...".
+void write_plain_layers(const std::string &path);
 Tensor poly_activate(const Tensor &input, const std::vector<double> &coefficients);
 
 // The constants below are placed only on the slots the tensor's values occupy (Tensor::slot_index),

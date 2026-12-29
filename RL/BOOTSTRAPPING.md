@@ -368,7 +368,7 @@ Check: `python tests/test_multi_ciphertext.py` (random networks on 2 and 4 ciphe
 The compiler encodes every weight before the circuit, at the top level, and keeps them all: 87 GB for ResNet20. `python -m fhe_rl.weight_plan <export.json> <program.go> <latency.tsv> <out.go> [--budget 32GB]` rewrites the program in two ways.
 
 1. **Each weight at the level it is used at.** A plaintext multiplied by a ciphertext of level l is read on l + 1 primes only; encoded there, it holds the same numbers on fewer primes. The results are the same and nothing is slower.
-2. **Within a budget, some weights stay encoded and the others are encoded just before each use**, into one reused buffer. Keeping weight k takes (l_k + 1)·N words and saves its encoding time e_k. With the peak of everything else given by the memory model (`unified_memory`), choosing the kept weights is a 0/1 knapsack, solved exactly by dynamic programming (Bellman, 1957). The programs collect their garbage when memory is 1% above the live data (`SetGCPercent(1)`), so the plan aims at the budget less 1%.
+2. **Within a budget, some weights stay encoded and the others are encoded just before each use**, into one reused buffer. Keeping weight k takes (l_k + 1)·N words and saves its encoding time e_k. With the peak of everything else given by the memory model (`unified_memory`), choosing the kept weights is a 0/1 knapsack, solved exactly by dynamic programming (Bellman, 1957). The budget is compared with the peak of the memory model, with no margin; the runs with a budget below were planned with a 1% reserve, since removed.
 
 Measured, encrypted, on a laptop (same machine as 7.5):
 

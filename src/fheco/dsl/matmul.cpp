@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -45,6 +47,113 @@ int best_bsgs_base(const PlaintextMatrix &matrix, int slots)
 }
 }
 
+namespace
+{
+struct RotationPlan
+{
+  struct Diagonal { int d, j, a, g; };
+  size_t count = 0;
+  int block = 0, folds = 0;
+  vector<pair<int, int>> small, big;
+  vector<Diagonal> diagonals;
+};
+ofstream plain_layers;
+vector<RotationPlan> rotation_plans;
+size_t next_plan = 0;
+
+Tensor planned_matmul(const Tensor &input, const PlaintextMatrix &matrix, const RotationPlan &plan, int slots)
+{
+  if (matrix.blocks().size() != 1 || matrix.blocks()[0].size() != 1 || matrix.fold_count() > 0)
+    throw invalid_argument("a rotation plan is for one ciphertext in, one out, without folding");
+  const auto &diagonals = matrix.diagonals();
+  if (diagonals.size() != plan.count || plan.diagonals.size() != plan.count)
+    throw invalid_argument("the rotation plan is for another layer: " + to_string(plan.count) + " diagonals, not " +
+                           to_string(diagonals.size()));
+  LayerScope layer(ir::Func::LayerKind::linear, 1);
+  const auto mod = [&](long long k) { return static_cast<int>(((k % slots) + slots) % slots); };
+
+  // The weights of the diagonals that share a small and a big rotation: they are on different blocks.
+  map<pair<int, int>, vector<double>> weights;
+  set<int> used;
+  for (const auto &item : plan.diagonals)
+  {
+    if (mod(static_cast<long long>(item.a) + item.g + static_cast<long long>(item.j) * plan.block) != item.d ||
+        !used.insert(item.d).second)
+      throw invalid_argument("rotation plan: wrong decomposition of diagonal " + to_string(item.d));
+    auto &w = weights[{item.g, item.a}];
+    if (w.empty()) w.assign(slots, 0.0);
+    const auto &values = diagonals.at(item.d);
+    for (int slot = 0; slot < static_cast<int>(values.size()); ++slot)
+    {
+      if (values[slot] == 0.0) continue;
+      if (plan.folds > 0 && (slot >= plan.block || item.j < 0 || item.j >= 1 << plan.folds))
+        throw invalid_argument("rotation plan: an output slot is outside the folded block");
+      w[mod(static_cast<long long>(slot) + static_cast<long long>(item.j) * plan.block + item.g)] += values[slot];
+    }
+  }
+
+  const auto rotated = [&](const Ciphertext &c, int k) { return mod(k) == 0 ? c : c << mod(k); };
+  map<int, Ciphertext> small{{0, input.ciphertexts()[0]}}, sums;
+  for (const auto &[a, from] : plan.small) small.emplace(a, rotated(small.at(from), a - from));
+  const auto add_to = [&](int g, const Ciphertext &c) {
+    const auto [it, first] = sums.emplace(g, c);
+    if (!first) it->second = it->second + c;
+  };
+  for (const auto &[at, w] : weights)
+  {
+    PackedVal packed(slots, 0);
+    for (int slot = 0; slot < slots; ++slot)
+      packed[slot] = w[slot] != 0.0 && round(w[slot]) == 0.0 ? (w[slot] > 0.0 ? 1 : -1) : static_cast<integer>(round(w[slot]));
+    add_to(at.first, small.at(at.second) * Plaintext(w, packed));
+  }
+  for (const auto &[g, into] : plan.big) add_to(into, rotated(sums.at(g), g - into));
+  Ciphertext result = sums.at(0);
+  for (int i = 0; i < plan.folds; ++i) result = result + rotated(result, plan.block << i);
+  return Tensor({rescale(result)}, matrix.output_shape(), matrix.layout(), static_cast<size_t>(matrix.output_gap()));
+}
+} // namespace
+
+void write_plain_layers(const string &path)
+{
+  plain_layers.open(path);
+  if (!plain_layers) throw invalid_argument("cannot write " + path);
+}
+
+void read_rotation_plan(const string &path)
+{
+  ifstream file(path);
+  if (!file) throw invalid_argument("cannot read " + path);
+  rotation_plans.clear();
+  next_plan = 0;
+  for (string line; getline(file, line);)
+  {
+    istringstream in(line);
+    string item;
+    if (!(in >> item)) continue;
+    if (item != "layer" && rotation_plans.empty()) throw invalid_argument(path + ": no layer before: " + line);
+    if (item == "layer")
+    {
+      RotationPlan plan;
+      in >> plan.count >> plan.block >> plan.folds;
+      rotation_plans.push_back(plan);
+    }
+    else if (item == "diagonal")
+    {
+      RotationPlan::Diagonal d{};
+      in >> d.d >> d.j >> d.a >> d.g;
+      rotation_plans.back().diagonals.push_back(d);
+    }
+    else if (item == "small" || item == "big")
+    {
+      pair<int, int> step;
+      in >> step.first >> step.second;
+      (item == "small" ? rotation_plans.back().small : rotation_plans.back().big).push_back(step);
+    }
+    else in.setstate(ios::failbit);
+    if (!in) throw invalid_argument(path + ": cannot read: " + line);
+  }
+}
+
 Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix)
 {
   const int slots = static_cast<int>(Compiler::active_func()->slot_count());
@@ -54,6 +163,24 @@ Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix)
   if (blocks.at(0).size() != input.ciphertexts().size())
     throw invalid_argument("matmul: the matrix and the input have different numbers of ciphertexts");
   if (matrix.non_zero_diagonal_count() == 0) throw invalid_argument("matmul: matrix has no non-zero diagonals");
+  if (plain_layers.is_open())
+  {
+    if (blocks.size() != 1 || blocks[0].size() != 1 || matrix.fold_count() > 0)
+      throw invalid_argument("the plain form of a layer is for one ciphertext in, one out, without folding");
+    size_t used = 0;
+    for (const auto &[index, values] : matrix.diagonals())
+      for (size_t slot = 0; slot < values.size(); ++slot)
+        if (values[slot] != 0.0) used = max(used, slot + 1);
+    plain_layers << used;
+    for (const auto &[index, values] : matrix.diagonals()) plain_layers << ' ' << ((index % slots) + slots) % slots;
+    plain_layers << '\n';
+    return Tensor(input.ciphertexts(), matrix.output_shape(), matrix.layout(), static_cast<size_t>(matrix.output_gap()));
+  }
+  if (!rotation_plans.empty())
+  {
+    if (next_plan == rotation_plans.size()) throw invalid_argument("the rotation plan has too few layers");
+    return planned_matmul(input, matrix, rotation_plans[next_plan++], slots);
+  }
   LayerScope layer(ir::Func::LayerKind::linear, blocks.size());
 
   vector<int> indices;
