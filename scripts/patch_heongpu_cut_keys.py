@@ -300,7 +300,7 @@ def main(root):
             sys.exit(f"{name} is already patched; nothing was changed")
         new[name] = edit(text)
     for name, text in new.items():
-        (root / name).write_text(text, encoding="utf-8", newline="\n")
+        (root / name).write_bytes(text.encode("utf-8"))      # write_text(newline=) needs Python 3.10
         print("patched", name)
 
 

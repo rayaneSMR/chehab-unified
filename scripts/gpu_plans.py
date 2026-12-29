@@ -43,7 +43,7 @@ def make(cases: list, folder: Path):
                 if constants:                                           # the values of the constants, in a file next to the program
                     shutil.copy2(constants[1], folder / "src" / f"{name}.bin")
                     code = code.replace(constants[0], f'const char* path = "@FOLDER@/{name}.bin";')
-                (folder / "src" / f"{name}.cu").write_text(code, encoding="utf-8", newline="\n")
+                (folder / "src" / f"{name}.cu").write_bytes(code.encode("utf-8"))
                 rows.append((f"{name}.cu", case["group"], case["name"], label, round(case["limit_mb"], 3), len(plan.program.rotation_steps), round(plan.time_ms, 5),
                              round(plan.program.compute_ms, 5), round(plan.moved / MB, 3), round(plan.peak / MB, 3)))
                 print(*rows[-1], flush=True)
