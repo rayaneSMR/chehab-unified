@@ -21,7 +21,7 @@ import math
 import os
 from pathlib import Path
 
-from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 
 from .env_agent import ACTIONS
 
@@ -44,7 +44,10 @@ def read_steps(path):
 
 
 class EpisodeLog:
-    def __init__(self, folder, name: str, programs: list):
+    def __init__(self, folder, name: str, programs: list, states_every: int = 1):
+        """``states_every``: the states of one episode out of so many (a long training would fill the disk); its actions, rewards,
+        times and memory are always written."""
+        self.states_every = states_every
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         self.programs = {expr: i for i, expr in enumerate(programs)}
@@ -55,12 +58,16 @@ class EpisodeLog:
         self._rows = csv.writer(self._csv)
         self._rows.writerow(COLUMNS)
         self._csv.flush()
-        self._current, self._expression, self.episodes = {}, {}, 0
+        self._current, self._expression, self.episodes, self._with_states, self._started = {}, {}, 0, {}, 0
 
     def step(self, env: int, info: dict, reward: float, done: bool, timesteps: int = 0, probability=None, value=None,
              multiplier=None):
-        start, steps = self._current.setdefault(env, (info.get("start_state"), []))
-        state = info.get("state")
+        if env not in self._current:
+            self._started += 1
+            self._with_states[env] = (self._started - 1) % self.states_every == 0
+        keep = self._with_states[env]
+        start, steps = self._current.setdefault(env, (info.get("start_state") if keep else None, []))
+        state = info.get("state") if keep else None
         if state:
             before = self._expression.get(env, start and start["expression"]) if steps else start and start["expression"]
             self._expression[env] = state["expression"]
@@ -122,6 +129,33 @@ def memory_gb() -> float:
     return sum(used.get(p, 0) for p in mine) / 2**30
 
 
+class SaveCallback(CheckpointCallback):
+    """A checkpoint of the network and of its optimizer, and next to it the state of the multiplier of reward A."""
+
+    def __init__(self, every: int, folder, name: str, multiplier=None):
+        super().__init__(every, str(folder), name)
+        self.multiplier = multiplier
+
+    def _on_step(self) -> bool:
+        going_on = super()._on_step()
+        if self.multiplier is not None and self.n_calls % self.save_freq == 0:
+            Path(self._checkpoint_path(extension="json")).write_text(json.dumps({k: getattr(self.multiplier, k) for k in MULTIPLIER}))
+        return going_on
+
+
+MULTIPLIER = ("lambda_penalty", "_integral", "_prev_error")
+
+
+def last_checkpoint(folder, name: str) -> tuple:
+    """(file, actions already done) of the last checkpoint of a training."""
+    found = [(int(f.name[len(name) + 1:].split("_")[0]), f) for f in Path(folder).rglob(f"{name}_*_steps.zip")
+             if f.name[len(name) + 1:].split("_")[0].isdigit()]
+    if not found:
+        raise SystemExit(f"{folder}: no checkpoint of {name}")
+    done, file = max(found)
+    return file, done
+
+
 class EpisodeCallback(BaseCallback):
     """Writes the log during PPO's training."""
 
@@ -130,12 +164,40 @@ class EpisodeCallback(BaseCallback):
         self.log = log
 
     def _on_step(self) -> bool:
-        now, multiplier = self.locals, getattr(self.training_env, "lambda_penalty", None)
+        now, multiplier, scale = self.locals, getattr(self.training_env, "lambda_penalty", None), getattr(self.training_env, "reward_scale", 1.0)
         for i, info in enumerate(now["infos"]):
-            self.log.step(i, info, now["rewards"][i], bool(now["dones"][i]), self.num_timesteps,
-                          round(math.exp(float(now["log_probs"][i])), 6), round(float(now["values"][i]), 4), multiplier)
+            self.log.step(i, info, now["rewards"][i] * scale, bool(now["dones"][i]), self.num_timesteps,
+                          round(math.exp(float(now["log_probs"][i])), 6), round(float(now["values"][i]) * scale, 4), multiplier)
         return True
 
     def _on_rollout_end(self):
         self.log.flush()
         self.logger.record("time/memory_gb", round(memory_gb(), 2))
+
+
+def kept_steps(optimizer, named_parameters) -> dict:
+    """{part of the network: share of a normal step of Adam that its weights get}, mean of g / (g + epsilon), g the usual size of the
+    gradient of a weight. Near 0: this part does not learn. In the trainings of December, the choice of the key was at 0.05 to 0.09,
+    because the gradient of the value, 300 times larger, was cut together with the one of the choices."""
+    import torch
+    group, found = optimizer.param_groups[0], {}
+    for name, p in named_parameters:
+        state = optimizer.state.get(p)
+        if state:
+            g = (state["exp_avg_sq"] / (1 - group["betas"][1] ** float(state["step"]))).sqrt()
+            part = name.split(".")[0] if not name.startswith("interval_heads") else ".".join(name.split(".")[:2])
+            found.setdefault(part, []).append((g / (g + group["eps"])).flatten())
+    return {part: float(torch.cat(x).mean()) for part, x in found.items()}
+
+
+class LearningCallback(BaseCallback):
+    """After each update, in the log of PPO: does every part of the network learn? (kept_steps)"""
+
+    def _on_step(self) -> bool:
+        return True
+
+    def _on_rollout_end(self):
+        policy = self.model.policy
+        for part, share in kept_steps(policy.optimizer, policy.named_parameters()).items():
+            if part.endswith("_head") or part.startswith("interval_heads"):
+                self.logger.record(f"learns/{part.replace('interval_heads.', '')}", round(share, 3))

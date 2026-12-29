@@ -479,3 +479,188 @@ def test_a_compiler_that_does_not_answer_is_stopped(env, monkeypatch):
             env._compile(ROTATIONS)
     env.forget()
     env._compile(ROTATIONS)             # the next program compiles
+
+
+def test_offload_only_where_the_memory_overflows(env):
+    """Over the limit, each offered OFFLOAD contains an operation over the limit, and it is never a dead end: the plan can
+    still go back under the limit whenever the starting rule can (everything out)."""
+    rng, checked, back = np.random.default_rng(3), 0, 0
+    env.offload_where_over = True
+    try:
+        for expr in PROGRAMS[1:] * 4:
+            env.reset(options=dict(expression=expr, budget_share=0.35))
+            for _ in range(25):
+                if not env.plan.fits(env.limit):
+                    over, n = env.plan.memory > env.limit * (1 + 1e-9), len(env.plan.order)
+                    offered = np.flatnonzero(env.interval_mask()[0])
+                    env.offload_where_over = False
+                    env._intervals_mask = None; every = np.flatnonzero(env.interval_mask()[0])
+                    env.offload_where_over, env._intervals_mask = True, None
+                    helps = [i for i in every if any(over[p].any() for p in env.plan.intervals[i].covered(n))]
+                    assert list(offered) == (helps or list(every))
+                    checked += 1
+                    plan = env.plan                                     # only offered choices, always the first one
+                    while not plan.fits(env.limit):
+                        over = plan.memory > env.limit * (1 + 1e-9)
+                        i = next((i for i, x in enumerate(plan.intervals) if not plan.out[i] and any(over[p].any() for p in x.covered(n))), None)
+                        if i is None:
+                            break
+                        plan = plan.decide(i, True)
+                    out = type(plan)(plan.program, plan.order, {}, True, plan.layout)
+                    assert plan.fits(env.limit) or not out.fits(env.limit)
+                    back += plan.fits(env.limit)
+                action = env.random_action(rng, end=0)
+                if action[0] == END or env.step(action)[2]:
+                    break
+        assert checked > 20 and back > 5
+    finally:
+        env.offload_where_over = False
+
+
+@pytest.mark.parametrize("reward", ["best_so_far", "lagrangian"])
+def test_several_attempts(env, reward):
+    """END goes back to the first program and plan, rewriting is open again, the best program stays, and the episode ends
+    at its last step only. Paid at each improvement: the sum is still that of the delivered program."""
+    rng, first, phases = np.random.default_rng(5), env.reward, env.phases
+    env.attempts, env.patience, env.reward, env.phases = True, 0, reward, "two_phase"
+    try:
+        restarts = 0
+        for expr in (ROTATIONS, *PROGRAMS[4:7]):
+            obs, _ = env.reset(options=dict(expression=expr, budget_share=0.4))
+            start, total, open_, done = env.plan, 0.0, env.rewrite_mask().any(), False
+            assert not obs["type_mask"][END] and len(obs["globals"]) == 15 and not obs["globals"][-2:].any()
+            while not done:
+                action = env.random_action(rng, end=0.0) if env._at_start() else env.random_action(rng, end=0.15)
+                best, moved = env.best, not env._at_start()
+                obs, reward_, done, _, info = env.step(action)
+                total += reward_
+                assert done == (env.steps >= env.max_steps) or not moved
+                if action[0] == END and moved and not done:
+                    restarts += 1
+                    assert env.expression == expr and env.plan is start and env.best is best and env.rewrite_mask().any() == open_
+                    assert reward_ == 0 and not obs["type_mask"][END]
+            if reward == "best_so_far" and not env.failed:
+                assert total == pytest.approx(100 * (np.exp(1 - env.best[1].time_ms / start.time_ms) - np.e ** 0), abs=1e-3)
+        assert restarts > 5
+    finally:
+        env.attempts, env.patience, env.reward, env.phases = False, 15, first, phases
+
+
+def test_an_attempt_ends_after_the_patience(env):
+    """Without a better program for ``patience`` actions once planning has started, the next state is the first one; the best
+    program stays."""
+    rng, first, seen = np.random.default_rng(9), env.reward, 0
+    env.attempts, env.patience, env.reward = True, 4, "best_so_far"
+    try:
+        for expr in (ROTATIONS, *PROGRAMS[4:7]):
+            env.reset(options=dict(expression=expr, budget_share=0.4))
+            start, idle, done = env.plan, 0, False
+            while not done:
+                known = env.best_score
+                obs, _, done, _, info = env.step(env.random_action(rng, end=0))
+                idle = 0 if env.best_score > known or not (env.planned or info["again"]) else idle + 1
+                assert idle <= 4 and env.best[1].time_ms <= start.time_ms
+                if info["again"] and not done:
+                    seen, idle = seen + 1, 0
+                    assert env.expression == expr and env.plan is start and obs["globals"][-1] == 0
+                elif not done:
+                    assert obs["globals"][-1] == pytest.approx(idle / 4) or env.plan is start
+        assert seen > 8
+    finally:
+        env.attempts, env.patience, env.reward = False, 15, first
+
+
+def test_remove_keys_baselines(env):
+    """Each step removes one key and keeps the result; the two baselines never deliver worse than the first program."""
+    from fhe_rl.agent_baselines import keep_rule, keys_then_guided, remove_keys
+    from fhe_rl.agent_plan import Plan
+    four = f"(VecAdd (VecAdd (<< {V} 1) (<< {V} 2)) (VecAdd (<< {V} 3) (<< {V} 4)))"
+    for expr in (ROTATIONS, four):
+        program = env._compile(expr)
+        mb = env.useful_budget(program, 0.3)
+        met = remove_keys(env, expr, mb)
+        keys = [len(p.program.rotation_steps) for _, p in met]
+        assert len(met) > 1 and keys == list(range(keys[0], keys[0] - len(met), -1))
+        for e, _ in met[1:]:
+            assert_same_result(expr, e)
+        first = keep_rule(Plan.start(program, mb * MB), mb * MB)
+        env.estimator.compilations = 0
+        env.forget()
+        found = keys_then_guided(env, expr, mb, 8, np.random.default_rng(0))[1]
+        assert found.fits(mb * MB) and found.time_ms <= min(p.time_ms for _, p in met if p.fits(mb * MB)) + 1e-9 <= first.time_ms + 2e-9
+        assert env.estimator.compilations <= 10         # the first program, then 8 steps
+
+
+def test_program_signal_changes_no_sum(env):
+    """The signal pays a new program at once, and the sum of an episode is the one without it: the best policy is the same."""
+    rng, first = np.random.default_rng(6), env.reward
+    env.program_signal, env.reward, paid = True, "best_so_far", 0
+    try:
+        for expr in (ROTATIONS, *PROGRAMS[1:8]):
+            obs, _ = env.reset(options=dict(expression=expr, budget_share=0.3))
+            start, total, failed, done = env.plan.time_ms, 0.0, 0, False
+            assert obs["globals"][-1] == pytest.approx(env.first_program, abs=1e-5)
+            while not done:
+                action, best = env.random_action(rng, end=0.03), env.best_program
+                _, reward, done, _, info = env.step(action)
+                total, failed = total + reward, failed + info["undone"]
+                assert env.best_program >= best and (env.best_program == best or action[0] in (REWRITE, DECOMPOSE_KEY))
+                paid += env.best_program > best and not done and reward > 0
+            assert total + failed == pytest.approx(100 * (np.exp(1 - env.best[1].time_ms / start) - 1), abs=1e-3)
+        assert paid > 3
+    finally:
+        env.program_signal, env.reward = False, first
+
+
+def test_rule_plans_every_program(env):
+    """The reference: the plan is always that of the simple rule, for the first program and after each change."""
+    from fhe_rl.agent_baselines import keep_rule
+    from fhe_rl.agent_plan import Plan
+    rng, phases, reward = np.random.default_rng(7), env.phases, env.reward
+    env.rule_plans, env.phases, env.reward = True, "rewrite_only", "best_so_far"
+    try:
+        for expr in (ROTATIONS, *PROGRAMS[1:4]):
+            env.reset(options=dict(expression=expr, budget_share=0.3))
+            assert env.initial_ops == Plan.start(env.plan.program, env.limit).time_ms >= env.plan.time_ms
+            for _ in range(15):
+                ruled = keep_rule(Plan.start(env.plan.program, env.limit), env.limit)
+                assert (env.plan.time_ms, env.plan.peak) == (ruled.time_ms, ruled.peak)
+                action = env.random_action(rng, end=0)
+                assert action[0] in (REWRITE, DECOMPOSE_KEY, END)
+                if env.step(action)[2]:
+                    break
+    finally:
+        env.rule_plans, env.phases, env.reward = False, phases, reward
+
+
+def test_the_order_is_the_compiler_s_until_planning_starts(env):
+    """A rewrite before any planning action starts from the order of the compiler, as the first program; after one, it keeps the plan."""
+    rng, phases = np.random.default_rng(13), env.phases
+    before = after = 0
+    env.phases = "interleaved"
+    try:
+        for expr in (ROTATIONS, *PROGRAMS[2:6]):
+            env.reset(options=dict(expression=expr, budget_share=0.2))
+            for _ in range(30):
+                action = env.random_action(rng, end=0)
+                default, planned = env.plan.default_out, env.planned
+                info = env.step(action)[4]
+                if action[0] in (REWRITE, DECOMPOSE_KEY) and not info["undone"]:
+                    before, after = before + (not planned), after + planned
+                    if not planned:
+                        assert env.plan.order == env.plan.program.first_order and set(env.plan.out) <= {default}
+        assert before and after
+    finally:
+        env.phases = phases
+
+
+def test_all_the_simple_methods_together(env):
+    """Never worse than its parts that do not depend on chance, and its plan fits."""
+    from fhe_rl.agent_baselines import remove_keys, together
+    for expr in (ROTATIONS, PROGRAMS[4]):
+        env.reset(options=dict(expression=expr, budget_share=0.4))
+        mb = env.limit / 2**20
+        found = together(env, expr, mb, 6, np.random.default_rng(0))[1]
+        assert found.fits(env.limit)
+        for largest in (False, True):
+            assert found.time_ms <= min(p.time_ms for _, p in remove_keys(env, expr, mb, largest=largest) if p.fits(env.limit))

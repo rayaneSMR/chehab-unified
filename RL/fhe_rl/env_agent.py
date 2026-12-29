@@ -19,6 +19,17 @@ DECOMPOSE_KEY needs a key for r, a and r - a: it removes the key r and adds none
 Everything the policy needs to mask illegal actions is in the observation: type_mask, rewrite_mask,
 key_mask, interval_mask (OFFLOAD, KEEP) and places (REORDER: first and last legal position, per operation).
 
+Options tested one by one (off: the agent of the first trainings):
+    offload_where_over  over the limit, OFFLOAD only the intervals that contain an operation over the limit
+    attempts            END starts again from the first program, until the last step; the best program is delivered. An
+                        attempt also ends after ``patience`` actions without a better program (0: never)
+    program_signal      a new program is paid at once for what it is worth: 100 x the improvement of the best score that the
+                        simple rule reaches with a program of the episode. All of it is taken back at the end, so that the
+                        sum over an episode, and the best policy, stay the same (potential-based shaping, no discount).
+                        The rule gives a signal during the training only: every decision stays the agent's
+    rule_plans          NOT the single agent, a reference to measure what it adds: the simple rule plans every program,
+                        the agent only rewrites. To use with phases="rewrite_only"
+
 Reward ($FHE_RL_AGENT_REWARD or ``reward``):
     lagrangian   (default) the reward of the current agent, on the time of the plan: the relative gain at
                  each step and 100 x the total gain at the end. The memory comes from the multiplier of
@@ -93,6 +104,7 @@ IDLE_RULES = frozenset("""add--a-0+-a add-0 add-0-0+0 add-0-2 add-a*b-0+a*b add-
 GLOBALS = ("log2 budget / largest need", "log2 budget / memory with everything in", "peak / budget - 1", "fits",
            "time / starting time", "share of transfers in the time", "log2 time of the largest key / mean operation",
            "steps left", "best score so far", "default is out", "no limit", "operations / max", "rotation steps / max")
+EXTRA = {"attempts": "planning has started, share of the patience used", "program_signal": "best score of the simple rule so far"}      # with these options
 OPS = (*KINDS, "position", "level", "share of the computation", "need", "memory - 1", "over the budget")
 INTERVALS = (*DATA, "out", "wraps", "start", "end", "bytes", "smallest free memory inside")
 KEYS = ("step / largest step", "has a key", "log2 number of rotations")
@@ -181,11 +193,80 @@ class AgentEstimator(CompiledMemoryEstimator):
         return program
 
 
-class fheEnvAgent(fheEnvUnified):
+class FastSearch(fheEnvUnified):
+    """The same matches of the rules as env_unified, in the same order, found faster."""
+
+    def _find_matches(self, rule, tree):
+        """The matches of env_unified, in the same order. For the ordinary rules, the program is walked once for
+        all of them, and only the nodes with the operator of the rule are compared with it."""
+        if rule.rule_type == "de-rotate":
+            steps = self._derotate_steps(tree)
+            if steps is None:
+                return super()._find_matches(rule, tree)
+            return [([], tree)] if rule.lhs.expr.args[1].value in steps else []
+        if rule.rule_type.startswith("vectorize"):      # in the original order: the paths, sorted
+            found = [(list(path), node) for path, node in sorted(self._by_operator(rule, tree).get("Vec", ()), key=lambda x: x[0])
+                     if rule.apply(node) is not None]
+            if rule.rule_type in ROTATION_RULE_TYPES:
+                found = [(path, node) for path, node in found if vector_lengths_consistent(rule._apply_via_path(tree, path))]
+            return found
+        pattern = rule.lhs.expr if rule.rule_type not in self._NON_REGULAR_RULE_TYPES else None
+        if not isinstance(pattern, Op):
+            return super()._find_matches(rule, tree)
+        found = []
+        for path, node in self._by_operator(rule, tree).get(pattern.op, ()):
+            if rule.lhs.match(node) is not None:
+                found.append((list(path), node))
+                if len(found) >= self.max_positions:
+                    break
+        return found
+
+    def _by_operator(self, rule, tree) -> dict:
+        """{operator: [(path, node)]}, walked once per expression, whatever the rule."""
+        if getattr(self, "_nodes", (None,))[0] is not tree:
+            by_op, queue = {}, deque([((), tree)])
+            while queue:
+                path, node = queue.popleft()
+                if isinstance(node, Op):
+                    by_op.setdefault(node.op, []).append((path, node))
+                    # as env_unified: never into the step of a rotation, nor into the rotated copy of x op (x << k)
+                    if node.op == "<<" or (node.op in ("VecAdd", "VecMul", "VecMinus") and any(r.lhs.match(node) is not None for r in rule.rotation_rules)):
+                        queue.append((path + (0,), node.args[0]))
+                    else:
+                        queue.extend((path + (i,), child) for i, child in enumerate(node.args))
+            self._nodes = tree, by_op
+        return self._nodes[1]
+
+    def _derotate_steps(self, tree):
+        """The steps of the rotations: a de-rotate rule applies, once and to the whole expression, if its step is one
+        of them. None for an expression where this could be wrong, left to the original search: malformed, or with an
+        operation of more than two vectors."""
+        if getattr(self, "_steps", (None,))[0] is not tree:
+            steps, stack = set(), [(tree, False)]
+            while stack and steps is not None:
+                e, inside = stack.pop()
+                if not isinstance(e, Op):
+                    continue
+                if e.op == "<<":
+                    if not isinstance(e.args[0], Op) or not (inside or e.validate_expression()):
+                        steps = None
+                        break
+                    steps.add(e.args[1].value)
+                    inside = True
+                elif e.op in ("VecAdd", "VecMul", "VecMinus") and len(e.args) != 2:
+                    steps = None
+                    break
+                stack.extend((a, inside) for a in e.args)
+            self._steps = tree, steps
+        return self._steps[1]
+
+
+class fheEnvAgent(FastSearch):
     def __init__(self, rules_list, expressions, *args, reward=None, repeated=True, max_steps=150, max_ops=512,
                  max_intervals=512, max_keys=32, memory_backend=None, record_states=False,
-                 useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, short_only=True, hide_failed=True, max_embedded=4_000,
-                 max_cached=300, max_chars=200_000, max_seconds=60, phases="interleaved", low_share=None, judge="delivered", **kwargs):
+                 useful_budgets=False, keep_fits=True, no_return=True, hide_idle=True, short_only=True, hide_failed=True, max_embedded=10_000,
+                 max_cached=300, max_chars=200_000, max_seconds=60, phases="interleaved", low_share=None, judge="delivered",
+                 offload_where_over=False, attempts=False, patience=15, program_signal=False, rule_plans=False, **kwargs):
         if os.environ.get("FHE_RL_PLANNER", "off") != "off":
             raise ValueError("this environment has no planner: unset FHE_RL_PLANNER")
         self.reward = reward or os.environ.get("FHE_RL_AGENT_REWARD", "lagrangian")
@@ -196,6 +277,10 @@ class fheEnvAgent(fheEnvUnified):
         if judge not in JUDGES:
             raise ValueError(f"judge must be one of {JUDGES}, not {judge!r}")
         self.phases, self.planned, self.low_share, self.judge = phases, False, low_share, judge
+        self.offload_where_over, self.attempts, self.program_signal, self.rule_plans = offload_where_over, attempts, program_signal, rule_plans
+        self.patience, self.idle = patience, 0
+        if program_signal and reward not in (None, "best_so_far"):
+            raise ValueError("program_signal is defined for the reward best_so_far")
         if kwargs.setdefault("constraint_metric", "mem") != "mem":
             raise ValueError("this environment plans the memory: constraint_metric must be 'mem'")
         kwargs.setdefault("pref_list", [[1.0, 0.0]])        # time only: the keys count through the memory
@@ -222,7 +307,7 @@ class fheEnvAgent(fheEnvUnified):
         index = lambda *shape: spaces.Box(-1, first, shape, np.int32)       # -1: none
         self.observation_space = spaces.Dict({
             "observation": spaces.Box(-np.inf, np.inf, (self.embedding_dim,), np.float32),
-            "globals": table(len(GLOBALS)),
+            "globals": table(len(GLOBALS) + 2 * self.attempts + self.program_signal),        # + EXTRA
             "ops": table(max_ops, len(OPS)),                      # in the current order
             "op_operands": index(max_ops, 2),                     # positions of the results it uses
             "intervals": table(max_intervals, len(INTERVALS)),
@@ -290,19 +375,33 @@ class fheEnvAgent(fheEnvUnified):
                 share = low + (high - low) * self.np_random.random()
         self._set_relative_budget(options if share is None else {"budget": self.useful_budget(program, share)})
         self.limit = self.budget * MB
-        self.steps, self.episode_count = 0, self.episode_count + 1
+        self.steps, self.idle, self.episode_count = 0, 0, self.episode_count + 1
         self.current_w, self.current_mode_name = self.pref_list[0], "TIME"
         self._last_r_vec = np.zeros(2, dtype=np.float32)
         self.initial_expression, self.seen, self.failed, self.planned = expr, {}, {}, False
         self._set_state(expr, Plan.start(program, self.limit))
-        self.start_plan = self.plan
         self.initial_ops = self.initial_cost = self.plan.time_ms
+        if self.rule_plans:
+            self._set_state(expr, self._ruled(program))
+        self.start_plan = self.plan
         self.initial_keys = self.curr_keys
         self.scale = self.plan.peak if self._unconstrained() else self.limit    # of the observation's sizes
         self.best = None                    # the fastest state of the episode that fits: what is delivered
         self.best_score = self.score()
+        self.top = (self.expression, self.plan)     # the state with the best score: the delivered one, or the least over the limit
         self._remember()
+        if self.program_signal:
+            self.first_program = self.best_program = self._program_score()
         return self._get_obs(), self._step_info(0.0)
+
+    def _ruled(self, program: CompiledProgram) -> Plan:
+        """The plan of the simple rule (agent_baselines.py) for a program, in the compiler's order."""
+        from .agent_baselines import keep_rule
+        return keep_rule(Plan.start(program, self.limit), self.limit)
+
+    def _program_score(self) -> float:
+        """The score of the current program once planned by the simple rule."""
+        return self.score(self._ruled(self.plan.program))
 
     @staticmethod
     def useful_budget(program: CompiledProgram, share: float) -> float:
@@ -339,76 +438,13 @@ class fheEnvAgent(fheEnvUnified):
         if self.plan.fits(self.limit) and (self.best is None or self.plan.time_ms < self.best[1].time_ms):
             self.best = (self.expression, self.plan)
 
-    def score(self) -> float:
-        if self.plan.fits(self.limit):
-            return float(np.exp((self.initial_ops - self.plan.time_ms) / self.initial_ops))
-        return -(self.plan.peak - self.limit) / self.limit
+    def score(self, plan=None) -> float:
+        plan = plan or self.plan
+        if plan.fits(self.limit):
+            return float(np.exp((self.initial_ops - plan.time_ms) / self.initial_ops))
+        return -(plan.peak - self.limit) / self.limit
 
     # ------------------------------------------------------------------------------------------- actions
-
-    def _find_matches(self, rule, tree):
-        """The matches of env_unified, in the same order. For the ordinary rules, the program is walked once for
-        all of them, and only the nodes with the operator of the rule are compared with it."""
-        if rule.rule_type == "de-rotate":
-            steps = self._derotate_steps(tree)
-            if steps is None:
-                return super()._find_matches(rule, tree)
-            return [([], tree)] if rule.lhs.expr.args[1].value in steps else []
-        if rule.rule_type.startswith("vectorize"):      # in the original order: the paths, sorted
-            found = [(list(path), node) for path, node in sorted(self._by_operator(rule, tree).get("Vec", ()), key=lambda x: x[0])
-                     if rule.apply(node) is not None]
-            if rule.rule_type in ROTATION_RULE_TYPES:
-                found = [(path, node) for path, node in found if vector_lengths_consistent(rule._apply_via_path(tree, path))]
-            return found
-        pattern = rule.lhs.expr if rule.rule_type not in self._NON_REGULAR_RULE_TYPES else None
-        if not isinstance(pattern, Op):
-            return super()._find_matches(rule, tree)
-        found = []
-        for path, node in self._by_operator(rule, tree).get(pattern.op, ()):
-            if rule.lhs.match(node) is not None:
-                found.append((list(path), node))
-                if len(found) >= self.max_positions:
-                    break
-        return found
-
-    def _by_operator(self, rule, tree) -> dict:
-        """{operator: [(path, node)]}, walked once per expression, whatever the rule."""
-        if getattr(self, "_nodes", (None,))[0] is not tree:
-            by_op, queue = {}, deque([((), tree)])
-            while queue:
-                path, node = queue.popleft()
-                if isinstance(node, Op):
-                    by_op.setdefault(node.op, []).append((path, node))
-                    # as env_unified: never into the step of a rotation, nor into the rotated copy of x op (x << k)
-                    if node.op == "<<" or (node.op in ("VecAdd", "VecMul", "VecMinus") and any(r.lhs.match(node) is not None for r in rule.rotation_rules)):
-                        queue.append((path + (0,), node.args[0]))
-                    else:
-                        queue.extend((path + (i,), child) for i, child in enumerate(node.args))
-            self._nodes = tree, by_op
-        return self._nodes[1]
-
-    def _derotate_steps(self, tree):
-        """The steps of the rotations: a de-rotate rule applies, once and to the whole expression, if its step is one
-        of them. None for an expression where this could be wrong, left to the original search: malformed, or with an
-        operation of more than two vectors."""
-        if getattr(self, "_steps", (None,))[0] is not tree:
-            steps, stack = set(), [(tree, False)]
-            while stack and steps is not None:
-                e, inside = stack.pop()
-                if not isinstance(e, Op):
-                    continue
-                if e.op == "<<":
-                    if not isinstance(e.args[0], Op) or not (inside or e.validate_expression()):
-                        steps = None
-                        break
-                    steps.add(e.args[1].value)
-                    inside = True
-                elif e.op in ("VecAdd", "VecMul", "VecMinus") and len(e.args) != 2:
-                    steps = None
-                    break
-                stack.extend((a, inside) for a in e.args)
-            self._steps = tree, steps
-        return self._steps[1]
 
     def _embed_expression(self, expr: str) -> np.ndarray:
         """Zeros for a very long expression: the embedding takes seconds, and the tables describe the program."""
@@ -465,6 +501,11 @@ class fheEnvAgent(fheEnvUnified):
                 fits = not out or all(plan.memory[p].max(initial=0.0) + x.bytes <= room for p in x.covered(len(plan.order)))
                 short = short or not fits
                 mask[int(out), i] = (fits or not self.keep_fits) and self._out ^ (1 << i) not in seen
+            if self.offload_where_over and not plan.fits(self.limit):
+                over, n = plan.memory > room, len(plan.order)
+                helps = np.array([any(over[p].any() for p in x.covered(n)) for x in plan.intervals], bool)
+                if (mask[0, :len(helps)] * helps).any():        # else every choice stays: never a dead end
+                    mask[0, :len(helps)] *= helps
             if not short:
                 mask[0] = 0
             if not self._can(planning=True):
@@ -489,7 +530,12 @@ class fheEnvAgent(fheEnvUnified):
                  places=self.places())
         m["type_mask"] = np.array([m["rewrite_mask"].any(), m["key_mask"].any(), *m["interval_mask"].any(1),
                                    (m["places"][:, 0] >= 0).any(), True], np.int8)
+        if self.attempts and self._at_start() and m["type_mask"][:END].any():
+            m["type_mask"][END] = 0             # nothing to start again
         return m
+
+    def _at_start(self) -> bool:
+        return self.expression == self.initial_expression and self.plan is self.start_plan
 
     def is_legal(self, action) -> bool:
         kind, a, b = (int(x) for x in action)
@@ -576,7 +622,10 @@ class fheEnvAgent(fheEnvUnified):
         expr = expr_to_str(tree)
         if len(expr) > self.max_chars:      # a rule that copies its operands can double the expression, again and again
             raise UnsupportedProgram(f"too long: {len(expr):,} characters")
-        return expr, self.plan.carry(self._compile(expr))
+        program = self._compile(expr)
+        # Before the first planning action there is no plan to keep: the compiler's order, as at the start. The order carried
+        # from the program before could cost 10% to 18% of the time at small limits, after the removal of the keys.
+        return expr, self.plan.carry(program) if self.planned else Plan(program, program.first_order, {}, self.plan.default_out)
 
     def step(self, action):
         kind, a, b = (int(x) for x in action)
@@ -584,10 +633,15 @@ class fheEnvAgent(fheEnvUnified):
         before = self.state() if self.record_states and self.steps == 1 else None
         invalid, action = not self.is_legal((kind, a, b)), self.describe((kind, a, b))
         old_time, old_best = self.curr_ops, self.best_score
-        if not invalid and kind != END:
+        again = self.attempts and kind == END and not self._at_start() and self.steps < self.max_steps
+        if again:
+            self._start_again()
+        elif not invalid and kind != END:
             try:
                 new = self._apply(kind, a, b)
                 self.planned |= kind in (OFFLOAD, KEEP, REORDER)
+                if self.rule_plans and kind in (REWRITE, DECOMPOSE_KEY):
+                    new = new[0], self._ruled(new[1].program)
                 self._set_state(*new)
             except Exception as e:          # does not compile, too large, or the rule failed or timed out
                 invalid = True
@@ -596,22 +650,42 @@ class fheEnvAgent(fheEnvUnified):
                 if self.verbose:
                     print(f"[env] {ACTIONS[kind]} {a} {b} undone: {type(e).__name__}: {e}", flush=True)
         self._remember()
-        self.best_score = max(self.best_score, self.score())
-        terminated = kind == END or self.steps >= self.max_steps
+        if self.score() > self.best_score:
+            self.best_score, self.top = self.score(), (self.expression, self.plan)
+        terminated = (kind == END and not again) or self.steps >= self.max_steps
         if self.reward == "best_so_far":
             reward = 100.0 * (self.best_score - old_best) - float(invalid)
+            if self.program_signal:
+                known = self.best_program
+                if kind in (REWRITE, DECOMPOSE_KEY) and not invalid:
+                    self.best_program = max(known, self._program_score())
+                reward += 100.0 * (self.best_program - known) - (100.0 * (self.best_program - self.first_program) if terminated else 0.0)
         elif terminated:
             reward = self.calculate_final_reward()
         elif invalid:
             reward = -1.0
+        elif again:
+            reward = 0.0
         else:
             self._last_r_vec = np.array([(old_time - self.curr_ops) / old_time, 0.0], np.float32)
             reward = float(self._last_r_vec[0])
+        if not again:
+            # Only once planning has started: removing the keys of a network takes up to 30 actions without any gain.
+            self.idle = 0 if self.best_score > old_best or not self.planned else self.idle + 1
+        if self.attempts and not terminated and 0 < self.patience <= self.idle:
+            again = not self._at_start()
+            self._start_again()
         info = self._step_info(reward, terminated, False)
+        info["again"] = again               # the state after the action is then the first one of the episode
         info.update(action=action, choice=(kind, a, b), undone=invalid, program=self.initial_expression, env_reward=float(reward))
         if self.record_states:
             info.update(state=self.state(), **({"start_state": before} if before else {}))
         return self._get_obs(), float(reward), terminated, False, info
+
+    def _start_again(self):
+        """Another attempt from the first program and plan. The best program stays, and what failed is still known."""
+        self.planned, self.seen, self.idle = False, {}, 0
+        self._set_state(self.initial_expression, self.start_plan)
 
     def judged(self) -> Plan:
         """The plan that the end of an episode judges with reward A."""
@@ -671,7 +745,8 @@ class fheEnvAgent(fheEnvUnified):
         glob = np.array([log2(size / plan.need.max()), log2(size / plan.peak_all_in()), plan.peak / size - 1,
                          plan.fits(self.limit), plan.time_ms / self.initial_ops, 1 - program.compute_ms / plan.time_ms,
                          log2(key * n / compute), 1 - self.steps / self.max_steps, self.best_score,
-                         plan.default_out, self._unconstrained(), n / self.max_ops, len(steps) / self.max_keys], np.float32)
+                         plan.default_out, self._unconstrained(), n / self.max_ops, len(steps) / self.max_keys,
+                         *([self.planned, self.idle / max(1, self.patience)] if self.attempts else []), *([self.best_program] if self.program_signal else [])], np.float32)
         clip = lambda x: np.clip(x, -20.0, 20.0)
         embedding = self._embed_expression(self.expression)
         return {"observation": embedding, "globals": clip(glob), "ops": clip(ops), "op_operands": operands,

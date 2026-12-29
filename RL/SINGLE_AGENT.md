@@ -88,6 +88,8 @@ Same environment, only the masks differ (`phases`):
 | `two_phase` | no `REWRITE` and no `DECOMPOSE_KEY` after the first planning action |
 | `plan_only` | no change of the program |
 
+**`--actions rewrites`** (job: `ACTIONS=rewrites`) runs the **agent of before**, of the branch `unified-ram-film`: its own environment (`env_unified.py`), network, reward and training command (`scripts/old_agent.py`). Since 29 December, all the agents train on the same list of programs: `final_llm_dataset.txt` and 10% of small generated networks, without the programs of the tests (`scripts/training_programs.py`). It is not the single agent with fewer actions. The default, `rewrites_plan`, is the single agent. In both cases the tests also give `..., then rule`: the program of the same episodes, planned by the simple rule. Metrics and comparison: `scripts/compare_agents.py`.
+
 ## 4. Time and memory
 
 > time = computation + bytes moved / link speed
@@ -242,8 +244,10 @@ The simple rule is nearly optimal: equal to the exact plan (integer program) for
 | 20088123 | `f6e8cd23` | best-so-far | same | **0.586** |
 | 20089875 | `6ee77913` | best-so-far | up to 2 × *full* | cancelled: 2 to 8 s per step on networks |
 | 20092085 | `6f5da4f8` | best-so-far | same | out of memory at 78,336 steps |
-| 20096141 | `dca88ae0` | best-so-far, interleaved | tight | **running** |
-| 20096142 | `dca88ae0` | best-so-far, two-phase | tight | **running** |
+| 20096141 | `dca88ae0` | best-so-far, interleaved | tight | 0.660 |
+| 20096142 | `dca88ae0` | best-so-far, two-phase | tight | 0.647 |
+
+**Three seeds, 70 cases (29 December):** two-phase best-so-far 0.659, two-phase reward A 0.681, interleaved best-so-far 0.698, interleaved reward A 0.837. Interleaving is rejected. Simple methods without learning do better (0.613, then about 0.586 with a better way to split the keys). Newest analysis: `Claude outputs/Research_iteration_6/JOBS_20111809_TO_16_ANALYSIS.md`.
 
 One seed each, tested on the training programs. Results of different rows with different limits cannot be compared.
 
@@ -284,7 +288,7 @@ Job 20096141, before training:
 
 The 18 cases were frozen before any result of the agents (`Results/test_cases_frozen.csv` of iteration 5).
 
-### 10.5 Running jobs, training episodes only
+### 10.5 During the training of jobs 20096141 and 20096142 (finished since)
 
 | | Interleaved (about 74,000 steps) | Two-phase (about 110,000 steps) |
 |---|---|---|
@@ -330,7 +334,7 @@ Not a conclusion: one seed, before the final tests.
 
 ## 13. Open
 
-1. Results of jobs 20096141 and 20096142: does interleaving help?
+1. ~~Does interleaving help?~~ No, 3 seeds (section 10.1).
 2. The same two agents with reward A: is a reward paid only at the end enough to learn from?
 3. Seeds 1 and 2 for what is kept.
 4. If the agent still does not prefer useful rewrites: one score per place where a rule applies (section 7).
@@ -342,6 +346,7 @@ Not a conclusion: one seed, before the final tests.
 
 | File | Role |
 |---|---|
+| `scripts/compare_agents.py` | compares agents and simple methods over the seeds: limits met, time, keys, hypervolume, 95% intervals |
 | `RL/fhe_rl/env_agent.py` | environment: actions, masks, rewards, limits |
 | `RL/fhe_rl/agent_plan.py` | intervals, plans, memory and time |
 | `RL/fhe_rl/policy_agent.py` | network |
