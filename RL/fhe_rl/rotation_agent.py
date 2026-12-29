@@ -27,6 +27,7 @@ import argparse
 import ctypes
 import os
 import random
+import shutil
 import subprocess
 import tempfile
 import time
@@ -43,17 +44,37 @@ NETWORKS = {"lola": (8192, "all"), "mlp": (8192, "all"), "lenet": (8192, "all"),
 LONGEST = 40  # actions in an episode
 
 
+def compile_layers():
+    """rotation_env.cpp, compiled for this machine with $CXX, the compiler of the project's build, or g++."""
+    names = [os.environ.get("CXX")]
+    cache = os.path.join(HERE, "..", "..", "build", "CMakeCache.txt")
+    if os.path.exists(cache):
+        with open(cache) as f:
+            names += [line.strip().split("=", 1)[1] for line in f if line.startswith("CMAKE_CXX_COMPILER:")]
+    names += ["g++", "x86_64-conda-linux-gnu-g++"]
+    errors = []
+    for name in filter(None, names):
+        compiler = shutil.which(name)
+        if compiler is None:
+            errors.append(f"{name}: not found")
+            continue
+        with tempfile.TemporaryDirectory() as folder:
+            so = os.path.join(folder, "rotation_env.so")
+            done = subprocess.run([compiler, "-std=c++17", "-O3", "-march=native", "-fopenmp", "-shared", "-fPIC",
+                                   os.path.join(HERE, "rotation_env.cpp"), "-o", so], capture_output=True, text=True)
+            if done.returncode == 0:
+                return ctypes.CDLL(so)
+            errors.append(f"{compiler}: {done.stderr.strip()}")
+    raise RuntimeError("rotation_env.cpp cannot be compiled:\n" + "\n".join(errors))
+
+
 class Layers:
     """`count` layers rewritten side by side."""
     lib = None
 
     def __init__(self, count):
         if Layers.lib is None:
-            with tempfile.TemporaryDirectory() as folder:
-                so = os.path.join(folder, "rotation_env.so")
-                subprocess.run(["g++", "-O3", "-march=native", "-fopenmp", "-shared", "-fPIC",
-                                os.path.join(HERE, "rotation_env.cpp"), "-o", so], check=True)
-                Layers.lib = ctypes.CDLL(so)
+            Layers.lib = compile_layers()
         sizes = np.zeros(3, np.int32)
         self.lib.sizes(self.ints(sizes))
         self.shares, self.actions, self.features = map(int, sizes)
