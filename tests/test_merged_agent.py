@@ -3,8 +3,9 @@
     python tests/test_merged_agent.py                               random networks, actions and parameters
     python tests/test_merged_agent.py plan.txt program.json         the operations of a network's first layer, with
                                                                     those the compiler generated for the same plan
-    python tests/test_merged_agent.py lola layers.txt program.json  the peak RAM of the whole network, as the agent counts
-                                                                    it, with the estimator's on the program compiled with
+    python tests/test_merged_agent.py lola layers.txt plan.txt program.json    a whole network: the bootstraps, the levels, the
+                                                                    time and the peak RAM that the agent counts, with those of
+                                                                    the program compiled with this plan, whose rotations are those of
                                                                     `merged_agent plan simple layers.txt plan.txt --network lola`
 """
 import json
@@ -12,9 +13,14 @@ import os
 import random
 import sys
 
+import numpy as np
+
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "RL")]
-from fhe_rl.merged_agent import (Network, Networks, SLOTS, network_of, pooling_diagonals, random_networks,  # noqa: E402
-                                  simple_methods, used_slots)  # noqa: E402
+from fhe_rl.bootstrap_dp import depth, from_export  # noqa: E402
+from fhe_rl.exec_cost import program_cost  # noqa: E402
+from fhe_rl.merged_agent import (Context, Network, Networks, SLOTS, network_of, pooling_diagonals, random_networks,  # noqa: E402
+                                  simple_methods, used_slots)
+from fhe_rl.network_steps import Steps  # noqa: E402  # noqa: E402
 from fhe_rl.rotation_agent import convolution_diagonals, read_layers, real_networks  # noqa: E402
 from fhe_rl.rotation_plan import layer_lines  # noqa: E402
 from fhe_rl.unified_memory import MB, peak_memory  # noqa: E402
@@ -110,17 +116,78 @@ def first_layer(plan, program):
     print(f"ok: the {len(mine)} operations of the first layer are those of the compiler")
 
 
-def whole(name, layers, program):
+def whole(name, layers, plan, program):
     with open(program) as f:
         program = json.load(f)
-    found = simple_methods([network_of(read_layers(layers, SLOTS[name]), name)])[0][1]
+    with open(plan) as f:
+        splits = [int(line.split()[1]) for line in f if line.startswith("activation")]
+    network, batches = network_of(read_layers(layers, SLOTS[name]), name), []
+    simple_methods([network], batches=batches)
+    batch, polynomials = batches[0], [i for i, s in enumerate(k for k, *_ in network.steps if k in (0, 2)) if s == 2]
+    while splits and batch.program(0)["splits"] != splits:  # go through the network and split as the plan says
+        mask, action = batch.observe()[1][0], batch.next
+        if batch.lib.place(0) in polynomials:
+            j = polynomials.index(batch.lib.place(0))
+            if batch.program(0)["splits"][j] != splits[j]:
+                action = batch.choices - batch.splits + splits[j].bit_length() - 2
+                assert mask[action]
+        batch.step([action])
+    found = batch.program(0)
+    ops, compiled = [t for t in program["terms"] if t["role"] == "op"], from_export(program)
+    by_id = {t["id"]: t for t in program["terms"]}
+    products = sum(t["op"] == "square" or t["op"] == "mul" and all(by_id[o]["type"] == "cipher" for o in t["operands"]) for t in ops)
+    assert found["bootstraps"] == compiled.placed and found["multiplications"] == products, (found, compiled.placed, products)
+    level, boots = {}, set(compiled.compiled)
+    for i in compiled.order:
+        level[i] = compiled.l_eff if compiled.op[i] == "input" else min(level[o] for o in compiled.cipher_operands[i]) - depth(compiled, i)
+        level[i] = compiled.l_eff if i in boots else level[i]
+    rotated = {level[i] for i in compiled.order if compiled.op[i] == "rotate"}
+    assert rotated == set(found["levels"]), (rotated, found["levels"])
+    # The time outside the layers: that of the program without what has a rotation, a product by a weight or their rescale.
+    whole_time, work = program_cost(program), network.context.sizes[10:].reshape(6, -1)
+    rotations = sum(t["op"] == "rotate" for t in ops)
     peak = peak_memory(program).total / MB
     # Two layers that read the same ciphertext compute their common rotations once: the program can have fewer.
-    rotations = sum(t.get("op") == "rotate" for t in program["terms"])
     assert found["keys"] == len(program["rotation_steps"]) and found["rotations"] >= rotations, (found, rotations)
     assert found["ram"] >= peak * (1 - 1e-9), (found, peak)
-    print(f"ok: {name}, {found['keys']} keys, {found['rotations']} rotations (compiled: {rotations}), at most {found['ram']:,.0f} MB "
-          f"for the whole program, the estimator {peak:,.0f} (+{100 * (found['ram'] / peak - 1):.2f}%)")
+    # exec_cost counts a decomposition per rotation, the agent shares them.
+    each = sum(work[0][level[i]] + work[1][level[i]] for i in compiled.order if compiled.op[i] == "rotate")
+    in_layers = weights_of(by_id)
+    weights = sum(work[2][level[t["id"]]] for t in ops if t["id"] in in_layers)
+    ends = sum(work[3][level] for level in found["levels"])
+    outside = whole_time - each - weights - ends
+    assert abs(outside / found["outside"] - 1) < 1e-9 if found["outside"] else abs(outside) < 1e-6 * whole_time, (outside, found["outside"])
+    print(f"ok: {name}, {found['keys']} keys, {found['rotations']} rotations (compiled: {rotations}), {found['bootstraps']} bootstraps, "
+          f"{products} products, time {found['time']:,.0f}; at most {found['ram']:,.0f} MB, the estimator {peak:,.0f} "
+          f"(+{100 * (found['ram'] / peak - 1):.2f}%)")
+
+
+def weights_of(by_id):
+    """The products of the linear layers: those from which a rescale is reached by sums and rotations, one rotation at least."""
+    found = set()
+    for t in by_id.values():
+        if t.get("op") != "rescale":
+            continue
+        products, rotates, todo = set(), False, [(t["operands"][0], False)]
+        seen = set()
+        while todo:
+            i, input_side = todo.pop()
+            u = by_id[i]
+            if i in seen or u["role"] != "op":
+                continue
+            seen.add(i)
+            ciphers = [o for o in u["operands"] if by_id[o]["type"] == "cipher"]
+            if u["op"] == "rotate":
+                rotates = True
+                todo += [(o, input_side) for o in ciphers]
+            elif not input_side and u["op"] == "mul" and len(ciphers) == 1:
+                products.add(i)
+                todo += [(o, True) for o in ciphers]
+            elif not input_side and u["op"] == "add" and len(ciphers) == 2:
+                todo += [(o, False) for o in ciphers]
+        if rotates:
+            found |= products
+    return found
 
 
 def generator():
@@ -134,8 +201,13 @@ def generator():
 
 def main(count=48):
     rng = random.Random(3)
-    alone = lambda w: Network(w, dict(constants=0, live=0, carried=0, twins=[-1] * len(w), params=None))  # noqa: E731
-    networks = [alone(w) for w in random_networks(4 * count, 11) if sum(len(layer[0]) for layer, _, _ in w) < 4000][:count]
+    networks = []
+    for w in random_networks(4 * count, 11):  # their linear layers one after another, each at the level the one before leaves
+        if sum(len(layer[0]) for layer in w.layers) < 4000 and len(networks) < count:
+            steps, x = Steps(), -1
+            for _ in w.layers:
+                x = steps.linear(x, False)
+            networks.append(Network(w.layers, w.folds, steps, Context(w.context.slots, len(w.layers) + rng.randint(1, 3), w.context.p)))
     batch = Networks(count)
     for i, network in enumerate(networks):
         batch.reset(i, network)
@@ -155,16 +227,16 @@ def main(count=48):
         batch.step(actions)
         for i in range(turn % 12, count, 12):
             network, found = networks[i], batch.program(i)
-            slots, plan, used, each = network[0][0][2], [], set(), 0
-            for j, (layer, _, _) in enumerate(network):
+            slots, plan, used, each = network.context.slots, [], set(), 0
+            for j, layer in enumerate(network.layers):
                 form, chosen, own = batch.form(i, j, layer)
                 plan.append(layer_lines(layer[0], form, chosen, slots, own))
                 used |= {k % slots for k in chosen | own} | {form[1] << q for q in range(form[2])}
                 each += len(own)
             shared += len(used - {k % slots for k in chosen}) < each
             assert found["keys"] == len(used), i
-            terms = terms_of(plan, slots, [ctx.level for _, _, ctx in network])
-            peak = peak_memory(network[0][2].program(terms, len(used))).total / MB
+            terms = terms_of(plan, slots, [network.context.q - 1 - j for j in range(len(network))])
+            peak = peak_memory(network.context.program(terms, len(used))).total / MB
             ops = [t for t in terms if t["role"] == "op"]
             assert found["rotations"] == sum(t["op"] == "rotate" for t in ops), i
             assert found["products"] == sum(t["op"] == "mul" for t in ops), i
@@ -185,4 +257,4 @@ def main(count=48):
 
 
 if __name__ == "__main__":
-    {1: lambda: (generator(), main()), 3: first_layer, 4: whole}[len(sys.argv)](*sys.argv[1:])
+    {1: lambda: (generator(), main()), 3: first_layer, 5: whole}[len(sys.argv)](*sys.argv[1:])

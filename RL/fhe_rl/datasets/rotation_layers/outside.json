@@ -1,7 +1,0 @@
-{
-"lola": {"constants": 3, "live": 1, "carried": 0, "twins": [-1, -1, -1], "params": null},
-"mlp": {"constants": 3, "live": 1, "carried": 0, "twins": [-1, -1, -1], "params": null},
-"lenet": {"constants": 4, "live": 1, "carried": 0, "twins": [-1, -1, -1, -1], "params": null},
-"resnet20_silu": {"constants": 2477, "live": 13, "carried": 1, "twins": [-1, -1, -1, -1, -1, -1, -1, -1, -1, 7, -1, -1, -1, -1, -1, -1, 14, -1, -1, -1, -1, -1, -1], "params": {"scheme": "ckks", "log_n": 16, "log_q": [55, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40], "log_p": [60, 60, 60], "log_p_boot": [60, 60, 60, 60, 60, 60, 60, 60], "log_scale": 40, "bootstrap": true, "ring_type": "standard", "log_slots": -1}},
-"resnet20_relu": {"constants": 216, "live": 11, "carried": 1, "twins": [-1, -1, -1, -1, -1, -1, -1, -1, -1, 7, -1, -1, -1, -1, -1, -1, 14, -1, -1, -1, -1, -1, -1], "params": {"scheme": "ckks", "log_n": 16, "log_q": [55, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40], "log_p": [60, 60, 60], "log_p_boot": [60, 60, 60, 60, 60, 60, 60, 60], "log_scale": 40, "bootstrap": true, "ring_type": "standard", "log_slots": -1}}
-}

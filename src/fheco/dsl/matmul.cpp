@@ -60,6 +60,8 @@ struct RotationPlan
 ofstream plain_layers;
 vector<RotationPlan> rotation_plans;
 size_t next_plan = 0;
+vector<int> activation_plans;  // the baby-step bound of each Chebyshev polynomial
+size_t next_activation = 0;
 
 Tensor planned_matmul(const Tensor &input, const PlaintextMatrix &matrix, const RotationPlan &plan, int slots)
 {
@@ -124,12 +126,20 @@ void read_rotation_plan(const string &path)
   ifstream file(path);
   if (!file) throw invalid_argument("cannot read " + path);
   rotation_plans.clear();
-  next_plan = 0;
+  activation_plans.clear();
+  next_plan = next_activation = 0;
   for (string line; getline(file, line);)
   {
     istringstream in(line);
     string item;
     if (!(in >> item)) continue;
+    if (item == "activation")
+    {
+      int baby = 0;
+      if (!(in >> baby) || baby < 2 || (baby & (baby - 1))) throw invalid_argument(path + ": not a power of two: " + line);
+      activation_plans.push_back(baby);
+      continue;
+    }
     if (item != "layer" && rotation_plans.empty()) throw invalid_argument(path + ": no layer before: " + line);
     if (item == "layer")
     {
@@ -398,9 +408,12 @@ class ChebyshevEvaluator
 {
 public:
   // The baby-step bound: among the powers of two up to the degree, the one that evaluates the polynomial in
-  // the fewest levels, then the fewest ciphertext products, then the fewest plaintext products.
-  ChebyshevEvaluator(const Tensor &x, size_t part, const vector<double> &coefficients) : x_(x), part_(part)
+  // the fewest levels, then the fewest ciphertext products, then the fewest plaintext products. Or the one given.
+  ChebyshevEvaluator(const Tensor &x, size_t part, const vector<double> &coefficients, int baby = 0) : x_(x), part_(part)
   {
+    T_.emplace(1, x.ciphertexts()[part]);
+    baby_ = baby;
+    if (baby) return;
     const int degree = static_cast<int>(coefficients.size()) - 1;
     baby_ = 2;
     SplitCost best = split_cost(coefficients, 2);
@@ -410,7 +423,6 @@ public:
         best = c;
         baby_ = b;
       }
-    T_.emplace(1, x.ciphertexts()[part]);
   }
 
   Value eval(vector<double> p)
@@ -504,8 +516,14 @@ Tensor chebyshev(const Tensor &input, const vector<double> &coefficients)
   if (coefficients.empty()) throw invalid_argument("chebyshev: no coefficients");
   const size_t count = input.ciphertexts().size();
   LayerScope layer(ir::Func::LayerKind::activation, count);
+  int baby = 0;
+  if (!activation_plans.empty())
+  {
+    if (next_activation == activation_plans.size()) throw invalid_argument("the plan has too few activations");
+    baby = activation_plans[next_activation++];
+  }
   return Tensor(each_ciphertext(count, [&](size_t part) {
-                  ChebyshevEvaluator evaluator(input, part, coefficients);
+                  ChebyshevEvaluator evaluator(input, part, coefficients, baby);
                   const Value v = evaluator.eval(coefficients);
                   if (v.constant) throw invalid_argument("chebyshev: constant polynomial");
                   return *v.ct;

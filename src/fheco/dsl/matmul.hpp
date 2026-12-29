@@ -16,6 +16,10 @@ Tensor matmul(const Tensor &input, const PlaintextMatrix &matrix);
 //   big <g> <into>                  the sum of g, rotated by g - into, is added to the sum of into (0: the result)
 //   diagonal <d> <j> <a> <g>        d = a + g + j block (mod slots), computed on block j
 // The small and big rotations are in an order that respects their dependencies.
+// The file can also give the baby-step bound of each Chebyshev polynomial, in order (a ReLU has one per polynomial of its
+// sign function):
+//   activation <b>                  a power of two, at least 2
+// Without such lines, chebyshev chooses the bound.
 void read_rotation_plan(const std::string &path);
 
 // From now on, each matmul also writes its plain form to this file, for the search of a plan
