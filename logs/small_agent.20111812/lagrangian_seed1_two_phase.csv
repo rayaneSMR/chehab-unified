@@ -1,0 +1,1051 @@
+reward,seed,method,program,budget_share,episode,time_over_start,compilations,seconds
+lagrangian,1,random actions,0,0.1,0,0.84051,2,0.279
+lagrangian,1,random actions,0,0.1,1,0.7667,1,0.186
+lagrangian,1,random actions,0,0.1,2,0.7667,1,0.19
+lagrangian,1,random actions,0,0.3,0,0.50007,1,0.189
+lagrangian,1,random actions,0,0.3,1,0.37391,2,0.243
+lagrangian,1,random actions,0,0.3,2,0.46674,1,0.186
+lagrangian,1,random actions,0,0.4,0,1.0,4,0.215
+lagrangian,1,random actions,0,0.4,1,1.0,3,0.161
+lagrangian,1,random actions,0,0.4,2,1.0,4,0.225
+lagrangian,1,random actions,0,0.6,0,1.0,3,0.157
+lagrangian,1,random actions,0,0.6,1,1.0,3,0.168
+lagrangian,1,random actions,0,0.6,2,1.0,3,0.171
+lagrangian,1,random actions,0,0.9,0,1.0,4,0.224
+lagrangian,1,random actions,0,0.9,1,1.0,4,0.214
+lagrangian,1,random actions,0,0.9,2,1.0,4,0.207
+lagrangian,1,random actions,1,0.1,0,0.82184,1,0.148
+lagrangian,1,random actions,1,0.1,1,0.64367,1,0.153
+lagrangian,1,random actions,1,0.1,2,0.64367,1,0.134
+lagrangian,1,random actions,1,0.3,0,1.0,2,0.188
+lagrangian,1,random actions,1,0.3,1,1.0,3,0.231
+lagrangian,1,random actions,1,0.3,2,1.0,8,0.562
+lagrangian,1,random actions,1,0.4,0,1.0,3,0.217
+lagrangian,1,random actions,1,0.4,1,1.0,2,0.188
+lagrangian,1,random actions,1,0.4,2,1.0,4,0.302
+lagrangian,1,random actions,1,0.6,0,0.64328,8,0.34
+lagrangian,1,random actions,1,0.6,1,0.79512,5,0.204
+lagrangian,1,random actions,1,0.6,2,0.93982,5,0.301
+lagrangian,1,random actions,1,0.9,0,1.0,9,0.592
+lagrangian,1,random actions,1,0.9,1,1.0,10,0.595
+lagrangian,1,random actions,1,0.9,2,1.0,8,0.537
+lagrangian,1,random actions,2,0.1,0,0.82797,2,0.225
+lagrangian,1,random actions,2,0.1,1,0.79356,2,0.206
+lagrangian,1,random actions,2,0.1,2,1.0,2,0.213
+lagrangian,1,random actions,2,0.3,0,1.0,3,0.247
+lagrangian,1,random actions,2,0.3,1,1.0,3,0.256
+lagrangian,1,random actions,2,0.3,2,1.0,6,0.381
+lagrangian,1,random actions,2,0.4,0,1.0,2,0.219
+lagrangian,1,random actions,2,0.4,1,1.0,4,0.32
+lagrangian,1,random actions,2,0.4,2,1.0,7,0.399
+lagrangian,1,random actions,2,0.6,0,0.86199,5,0.4
+lagrangian,1,random actions,2,0.6,1,0.72398,85,10.358
+lagrangian,1,random actions,2,0.6,2,0.86199,6,0.46
+lagrangian,1,random actions,2,0.9,0,0.68747,25,1.85
+lagrangian,1,random actions,2,0.9,1,0.86199,7,0.474
+lagrangian,1,random actions,2,0.9,2,0.86199,9,0.597
+lagrangian,1,random actions,3,0.1,0,1.0,5,0.187
+lagrangian,1,random actions,3,0.1,1,1.0,5,0.165
+lagrangian,1,random actions,3,0.1,2,1.0,2,0.086
+lagrangian,1,random actions,3,0.3,0,1.0,2,0.083
+lagrangian,1,random actions,3,0.3,1,1.0,6,0.321
+lagrangian,1,random actions,3,0.3,2,1.0,5,0.359
+lagrangian,1,random actions,3,0.4,0,1.0,2,0.087
+lagrangian,1,random actions,3,0.4,1,1.0,5,0.171
+lagrangian,1,random actions,3,0.4,2,1.0,2,0.085
+lagrangian,1,random actions,3,0.6,0,1.0,2,0.094
+lagrangian,1,random actions,3,0.6,1,1.0,2,0.095
+lagrangian,1,random actions,3,0.6,2,1.0,5,0.163
+lagrangian,1,random actions,3,0.9,0,1.0,7,0.34
+lagrangian,1,random actions,3,0.9,1,1.0,5,0.17
+lagrangian,1,random actions,3,0.9,2,1.0,5,0.187
+lagrangian,1,random actions,4,0.1,0,1.0,1,0.255
+lagrangian,1,random actions,4,0.1,1,0.95825,1,0.245
+lagrangian,1,random actions,4,0.1,2,0.93737,1,0.238
+lagrangian,1,random actions,4,0.3,0,0.73011,4,0.346
+lagrangian,1,random actions,4,0.3,1,0.73011,11,0.626
+lagrangian,1,random actions,4,0.3,2,0.73011,9,0.552
+lagrangian,1,random actions,4,0.4,0,0.63443,7,0.47
+lagrangian,1,random actions,4,0.4,1,0.63443,11,0.708
+lagrangian,1,random actions,4,0.4,2,0.73011,6,0.443
+lagrangian,1,random actions,4,0.6,0,0.53874,26,1.687
+lagrangian,1,random actions,4,0.6,1,0.32749,11,1.402
+lagrangian,1,random actions,4,0.6,2,0.32749,23,1.824
+lagrangian,1,random actions,4,0.9,0,0.32749,27,2.611
+lagrangian,1,random actions,4,0.9,1,0.53874,79,4.924
+lagrangian,1,random actions,4,0.9,2,0.32749,21,1.799
+lagrangian,1,random actions,5,0.1,0,0.89652,1,0.211
+lagrangian,1,random actions,5,0.1,1,0.74704,1,0.224
+lagrangian,1,random actions,5,0.1,2,1.0,6,0.521
+lagrangian,1,random actions,5,0.3,0,1.0,4,0.412
+lagrangian,1,random actions,5,0.3,1,1.0,4,0.332
+lagrangian,1,random actions,5,0.3,2,1.0,7,0.516
+lagrangian,1,random actions,5,0.4,0,1.0,4,0.358
+lagrangian,1,random actions,5,0.4,1,1.0,5,0.458
+lagrangian,1,random actions,5,0.4,2,0.9842,9,0.835
+lagrangian,1,random actions,5,0.6,0,0.72469,8,0.81
+lagrangian,1,random actions,5,0.6,1,0.86234,12,0.999
+lagrangian,1,random actions,5,0.6,2,0.86234,10,0.916
+lagrangian,1,random actions,5,0.9,0,0.71558,147,100.551
+lagrangian,1,random actions,5,0.9,1,0.86234,12,1.075
+lagrangian,1,random actions,5,0.9,2,0.72469,137,23.402
+lagrangian,1,random actions,6,0.1,0,0.73828,1,0.396
+lagrangian,1,random actions,6,0.1,1,0.84984,1,0.425
+lagrangian,1,random actions,6,0.1,2,0.67746,1,0.409
+lagrangian,1,random actions,6,0.3,0,1.0,2,0.516
+lagrangian,1,random actions,6,0.3,1,1.0,2,0.51
+lagrangian,1,random actions,6,0.3,2,1.0,4,0.837
+lagrangian,1,random actions,6,0.4,0,0.77349,11,1.509
+lagrangian,1,random actions,6,0.4,1,0.89729,5,0.921
+lagrangian,1,random actions,6,0.4,2,1.0,3,0.578
+lagrangian,1,random actions,6,0.6,0,0.77993,12,1.936
+lagrangian,1,random actions,6,0.6,1,0.81998,9,2.203
+lagrangian,1,random actions,6,0.6,2,0.77349,12,1.699
+lagrangian,1,random actions,6,0.9,0,0.77349,12,1.668
+lagrangian,1,random actions,6,0.9,1,0.77349,11,1.471
+lagrangian,1,random actions,6,0.9,2,0.77349,10,1.266
+lagrangian,1,random actions,7,0.1,0,0.89849,1,0.377
+lagrangian,1,random actions,7,0.1,1,0.9163,1,0.567
+lagrangian,1,random actions,7,0.1,2,0.92342,1,0.378
+lagrangian,1,random actions,7,0.3,0,0.59038,2,0.444
+lagrangian,1,random actions,7,0.3,1,0.57168,1,0.359
+lagrangian,1,random actions,7,0.3,2,0.62778,1,0.378
+lagrangian,1,random actions,7,0.4,0,1.0,10,0.943
+lagrangian,1,random actions,7,0.4,1,1.0,4,0.809
+lagrangian,1,random actions,7,0.4,2,1.0,12,1.067
+lagrangian,1,random actions,7,0.6,0,1.0,9,0.8
+lagrangian,1,random actions,7,0.6,1,1.0,9,1.153
+lagrangian,1,random actions,7,0.6,2,0.87975,32,3.994
+lagrangian,1,random actions,7,0.9,0,1.0,63,6.273
+lagrangian,1,random actions,7,0.9,1,1.0,59,6.154
+lagrangian,1,random actions,7,0.9,2,0.71181,150,63.698
+lagrangian,1,random actions,8,0.1,0,0.98781,1,0.611
+lagrangian,1,random actions,8,0.1,1,0.94364,1,0.599
+lagrangian,1,random actions,8,0.1,2,1.0,3,1.187
+lagrangian,1,random actions,8,0.3,0,1.0,2,0.798
+lagrangian,1,random actions,8,0.3,1,0.7662,1,0.788
+lagrangian,1,random actions,8,0.3,2,0.82331,1,0.599
+lagrangian,1,random actions,8,0.4,0,1.0,24,2.377
+lagrangian,1,random actions,8,0.4,1,1.0,14,1.66
+lagrangian,1,random actions,8,0.4,2,1.0,16,1.76
+lagrangian,1,random actions,8,0.6,0,1.0,84,7.617
+lagrangian,1,random actions,8,0.6,1,1.0,93,11.348
+lagrangian,1,random actions,8,0.6,2,1.0,114,14.38
+lagrangian,1,random actions,8,0.9,0,1.0,148,18.806
+lagrangian,1,random actions,8,0.9,1,1.0,149,17.551
+lagrangian,1,random actions,8,0.9,2,0.34849,150,44.562
+lagrangian,1,random actions,9,0.1,0,0.99124,2,1.444
+lagrangian,1,random actions,9,0.1,1,0.97997,1,1.143
+lagrangian,1,random actions,9,0.1,2,1.0,1,1.119
+lagrangian,1,random actions,9,0.3,0,0.79969,1,1.088
+lagrangian,1,random actions,9,0.3,1,0.80658,2,1.216
+lagrangian,1,random actions,9,0.3,2,0.98627,2,1.453
+lagrangian,1,random actions,9,0.4,0,0.77277,1,1.3
+lagrangian,1,random actions,9,0.4,1,0.73208,3,1.568
+lagrangian,1,random actions,9,0.4,2,0.76578,2,1.276
+lagrangian,1,random actions,9,0.6,0,0.32458,1,1.126
+lagrangian,1,random actions,9,0.6,1,0.436,1,1.149
+lagrangian,1,random actions,9,0.6,2,0.38092,1,1.304
+lagrangian,1,random actions,9,0.9,0,1.0,150,48.337
+lagrangian,1,random actions,9,0.9,1,1.0,151,47.82
+lagrangian,1,random actions,9,0.9,2,1.0,149,54.294
+lagrangian,1,random actions,10,0.1,0,0.99706,5,1.03
+lagrangian,1,random actions,10,0.1,1,1.0,4,0.978
+lagrangian,1,random actions,10,0.1,2,0.93555,1,0.78
+lagrangian,1,random actions,10,0.3,0,0.92904,1,0.922
+lagrangian,1,random actions,10,0.3,1,0.88412,1,0.749
+lagrangian,1,random actions,10,0.3,2,0.86394,1,0.743
+lagrangian,1,random actions,10,0.4,0,0.81772,3,1.017
+lagrangian,1,random actions,10,0.4,1,0.78517,1,0.761
+lagrangian,1,random actions,10,0.4,2,0.9644,2,0.859
+lagrangian,1,random actions,10,0.6,0,0.6465,1,0.948
+lagrangian,1,random actions,10,0.6,1,0.57489,3,0.862
+lagrangian,1,random actions,10,0.6,2,0.65313,2,0.829
+lagrangian,1,random actions,10,0.9,0,1.0,151,22.726
+lagrangian,1,random actions,10,0.9,1,1.0,151,22.962
+lagrangian,1,random actions,10,0.9,2,1.0,150,24.468
+lagrangian,1,random actions,11,0.1,0,0.96357,2,1.101
+lagrangian,1,random actions,11,0.1,1,0.98928,1,1.016
+lagrangian,1,random actions,11,0.1,2,0.99357,1,1.175
+lagrangian,1,random actions,11,0.3,0,1.0,3,1.222
+lagrangian,1,random actions,11,0.3,1,0.91642,2,1.094
+lagrangian,1,random actions,11,0.3,2,0.99094,3,1.375
+lagrangian,1,random actions,11,0.4,0,0.76211,1,1.197
+lagrangian,1,random actions,11,0.4,1,0.82426,1,1.02
+lagrangian,1,random actions,11,0.4,2,0.81462,1,1.03
+lagrangian,1,random actions,11,0.6,0,0.58315,1,1.013
+lagrangian,1,random actions,11,0.6,1,0.57412,5,1.558
+lagrangian,1,random actions,11,0.6,2,0.51243,2,1.282
+lagrangian,1,random actions,11,0.9,0,1.0,151,39.757
+lagrangian,1,random actions,11,0.9,1,1.0,149,68.976
+lagrangian,1,random actions,11,0.9,2,1.0,151,92.474
+lagrangian,1,random actions,12,0.1,0,1.0,4,1.808
+lagrangian,1,random actions,12,0.1,1,0.98998,1,1.601
+lagrangian,1,random actions,12,0.1,2,0.98998,2,1.464
+lagrangian,1,random actions,12,0.3,0,0.91985,3,1.758
+lagrangian,1,random actions,12,0.3,1,0.97996,1,1.582
+lagrangian,1,random actions,12,0.3,2,0.95992,3,1.542
+lagrangian,1,random actions,12,0.4,0,0.92786,2,1.713
+lagrangian,1,random actions,12,0.4,1,0.87977,1,1.63
+lagrangian,1,random actions,12,0.4,2,0.94991,1,1.444
+lagrangian,1,random actions,12,0.6,0,0.83369,1,1.611
+lagrangian,1,random actions,12,0.6,1,0.82188,4,2.105
+lagrangian,1,random actions,12,0.6,2,0.81966,1,1.44
+lagrangian,1,random actions,12,0.9,0,1.0,149,78.904
+lagrangian,1,random actions,12,0.9,1,1.0,150,42.944
+lagrangian,1,random actions,12,0.9,2,1.0,149,31.487
+lagrangian,1,random actions,13,0.1,0,0.98556,2,2.135
+lagrangian,1,random actions,13,0.1,1,1.0,2,2.117
+lagrangian,1,random actions,13,0.1,2,1.0,1,1.984
+lagrangian,1,random actions,13,0.3,0,0.91596,1,1.776
+lagrangian,1,random actions,13,0.3,1,0.9524,1,2.026
+lagrangian,1,random actions,13,0.3,2,0.96684,3,2.243
+lagrangian,1,random actions,13,0.4,0,0.85425,1,2.034
+lagrangian,1,random actions,13,0.4,1,0.86705,1,1.825
+lagrangian,1,random actions,13,0.4,2,0.95043,4,2.435
+lagrangian,1,random actions,13,0.6,0,0.77153,2,2.131
+lagrangian,1,random actions,13,0.6,1,0.81683,2,2.131
+lagrangian,1,random actions,13,0.6,2,0.77054,1,2.099
+lagrangian,1,random actions,13,0.9,0,1.0,151,36.513
+lagrangian,1,random actions,13,0.9,1,1.0,151,136.872
+lagrangian,1,random actions,13,0.9,2,1.0,151,49.685
+lagrangian,1,"network, not trained",0,0.1,0,0.90001,2,0.126
+lagrangian,1,"network, not trained",0,0.1,1,0.70004,1,0.135
+lagrangian,1,"network, not trained",0,0.1,2,0.83336,1,0.384
+lagrangian,1,"network, not trained",0,0.3,0,0.40008,2,0.36
+lagrangian,1,"network, not trained",0,0.3,1,0.38107,3,0.286
+lagrangian,1,"network, not trained",0,0.3,2,0.66671,1,0.144
+lagrangian,1,"network, not trained",0,0.4,0,1.0,2,0.109
+lagrangian,1,"network, not trained",0,0.4,1,1.0,3,0.198
+lagrangian,1,"network, not trained",0,0.4,2,1.0,4,0.226
+lagrangian,1,"network, not trained",0,0.6,0,1.0,3,0.169
+lagrangian,1,"network, not trained",0,0.6,1,1.0,3,0.182
+lagrangian,1,"network, not trained",0,0.6,2,1.0,1,0.071
+lagrangian,1,"network, not trained",0,0.9,0,1.0,4,0.282
+lagrangian,1,"network, not trained",0,0.9,1,1.0,4,0.239
+lagrangian,1,"network, not trained",0,0.9,2,1.0,4,0.247
+lagrangian,1,"network, not trained",1,0.1,0,0.76245,1,0.286
+lagrangian,1,"network, not trained",1,0.1,1,0.76245,1,0.593
+lagrangian,1,"network, not trained",1,0.1,2,0.70306,1,0.16
+lagrangian,1,"network, not trained",1,0.3,0,1.0,3,0.444
+lagrangian,1,"network, not trained",1,0.3,1,1.0,5,0.619
+lagrangian,1,"network, not trained",1,0.3,2,1.0,3,0.565
+lagrangian,1,"network, not trained",1,0.4,0,1.0,3,0.123
+lagrangian,1,"network, not trained",1,0.4,1,1.0,2,0.109
+lagrangian,1,"network, not trained",1,0.4,2,1.0,2,0.07
+lagrangian,1,"network, not trained",1,0.6,0,1.0,7,0.898
+lagrangian,1,"network, not trained",1,0.6,1,1.0,7,0.565
+lagrangian,1,"network, not trained",1,0.6,2,1.0,8,0.49
+lagrangian,1,"network, not trained",1,0.9,0,0.53997,9,0.555
+lagrangian,1,"network, not trained",1,0.9,1,0.53997,7,0.46
+lagrangian,1,"network, not trained",1,0.9,2,0.53997,6,0.313
+lagrangian,1,"network, not trained",2,0.1,0,0.82797,1,0.747
+lagrangian,1,"network, not trained",2,0.1,1,1.0,4,0.999
+lagrangian,1,"network, not trained",2,0.1,2,0.75915,2,0.444
+lagrangian,1,"network, not trained",2,0.3,0,1.0,2,0.095
+lagrangian,1,"network, not trained",2,0.3,1,1.0,2,0.294
+lagrangian,1,"network, not trained",2,0.3,2,1.0,2,0.392
+lagrangian,1,"network, not trained",2,0.4,0,1.0,4,0.297
+lagrangian,1,"network, not trained",2,0.4,1,1.0,3,0.132
+lagrangian,1,"network, not trained",2,0.4,2,1.0,2,0.103
+lagrangian,1,"network, not trained",2,0.6,0,0.86199,6,0.28
+lagrangian,1,"network, not trained",2,0.6,1,0.86199,2,0.089
+lagrangian,1,"network, not trained",2,0.6,2,0.68747,15,1.0
+lagrangian,1,"network, not trained",2,0.9,0,0.86199,7,0.353
+lagrangian,1,"network, not trained",2,0.9,1,0.68747,23,1.882
+lagrangian,1,"network, not trained",2,0.9,2,0.86199,6,0.484
+lagrangian,1,"network, not trained",3,0.1,0,1.0,5,0.312
+lagrangian,1,"network, not trained",3,0.1,1,1.0,2,0.108
+lagrangian,1,"network, not trained",3,0.1,2,1.0,3,0.163
+lagrangian,1,"network, not trained",3,0.3,0,1.0,2,0.117
+lagrangian,1,"network, not trained",3,0.3,1,1.0,2,0.109
+lagrangian,1,"network, not trained",3,0.3,2,1.0,5,0.183
+lagrangian,1,"network, not trained",3,0.4,0,1.0,5,0.198
+lagrangian,1,"network, not trained",3,0.4,1,1.0,2,0.109
+lagrangian,1,"network, not trained",3,0.4,2,1.0,5,0.192
+lagrangian,1,"network, not trained",3,0.6,0,1.0,5,0.183
+lagrangian,1,"network, not trained",3,0.6,1,1.0,5,0.201
+lagrangian,1,"network, not trained",3,0.6,2,1.0,5,0.186
+lagrangian,1,"network, not trained",3,0.9,0,1.0,6,0.313
+lagrangian,1,"network, not trained",3,0.9,1,1.0,1,0.038
+lagrangian,1,"network, not trained",3,0.9,2,1.0,6,0.651
+lagrangian,1,"network, not trained",4,0.1,0,0.93737,1,0.252
+lagrangian,1,"network, not trained",4,0.1,1,0.93737,2,0.833
+lagrangian,1,"network, not trained",4,0.1,2,0.93737,1,0.282
+lagrangian,1,"network, not trained",4,0.3,0,1.0,2,0.099
+lagrangian,1,"network, not trained",4,0.3,1,0.73011,2,0.566
+lagrangian,1,"network, not trained",4,0.3,2,0.73011,2,0.213
+lagrangian,1,"network, not trained",4,0.4,0,1.0,9,0.49
+lagrangian,1,"network, not trained",4,0.4,1,1.0,2,0.194
+lagrangian,1,"network, not trained",4,0.4,2,0.82579,4,0.388
+lagrangian,1,"network, not trained",4,0.6,0,0.53874,44,2.976
+lagrangian,1,"network, not trained",4,0.6,1,0.32749,18,1.675
+lagrangian,1,"network, not trained",4,0.6,2,0.32749,14,1.267
+lagrangian,1,"network, not trained",4,0.9,0,0.24123,9,1.07
+lagrangian,1,"network, not trained",4,0.9,1,0.53874,25,1.663
+lagrangian,1,"network, not trained",4,0.9,2,0.32749,15,1.246
+lagrangian,1,"network, not trained",5,0.1,0,0.83903,1,0.781
+lagrangian,1,"network, not trained",5,0.1,1,0.93101,1,0.064
+lagrangian,1,"network, not trained",5,0.1,2,0.80453,1,0.298
+lagrangian,1,"network, not trained",5,0.3,0,1.0,3,0.385
+lagrangian,1,"network, not trained",5,0.3,1,1.0,3,0.426
+lagrangian,1,"network, not trained",5,0.3,2,1.0,3,0.743
+lagrangian,1,"network, not trained",5,0.4,0,1.0,2,1.021
+lagrangian,1,"network, not trained",5,0.4,1,1.0,4,0.665
+lagrangian,1,"network, not trained",5,0.4,2,1.0,4,0.567
+lagrangian,1,"network, not trained",5,0.6,0,0.86234,5,0.351
+lagrangian,1,"network, not trained",5,0.6,1,0.86234,5,0.319
+lagrangian,1,"network, not trained",5,0.6,2,0.86234,4,0.288
+lagrangian,1,"network, not trained",5,0.9,0,0.86234,2,0.126
+lagrangian,1,"network, not trained",5,0.9,1,0.86234,4,0.271
+lagrangian,1,"network, not trained",5,0.9,2,0.86234,16,1.513
+lagrangian,1,"network, not trained",6,0.1,0,0.836,1,1.255
+lagrangian,1,"network, not trained",6,0.1,1,0.86914,1,0.152
+lagrangian,1,"network, not trained",6,0.1,2,0.89682,1,0.149
+lagrangian,1,"network, not trained",6,0.3,0,1.0,2,1.233
+lagrangian,1,"network, not trained",6,0.3,1,0.81354,8,1.569
+lagrangian,1,"network, not trained",6,0.3,2,1.0,3,0.598
+lagrangian,1,"network, not trained",6,0.4,0,1.0,2,0.331
+lagrangian,1,"network, not trained",6,0.4,1,1.0,2,0.2
+lagrangian,1,"network, not trained",6,0.4,2,0.81354,7,1.353
+lagrangian,1,"network, not trained",6,0.6,0,1.0,1,0.075
+lagrangian,1,"network, not trained",6,0.6,1,0.9315,5,1.256
+lagrangian,1,"network, not trained",6,0.6,2,0.77349,10,1.755
+lagrangian,1,"network, not trained",6,0.9,0,0.81354,32,13.639
+lagrangian,1,"network, not trained",6,0.9,1,0.9315,11,2.029
+lagrangian,1,"network, not trained",6,0.9,2,0.89729,2,0.166
+lagrangian,1,"network, not trained",7,0.1,0,0.92431,1,0.627
+lagrangian,1,"network, not trained",7,0.1,1,1.0,1,0.083
+lagrangian,1,"network, not trained",7,0.1,2,0.93143,1,0.165
+lagrangian,1,"network, not trained",7,0.3,0,0.74265,1,0.669
+lagrangian,1,"network, not trained",7,0.3,1,0.96794,1,0.154
+lagrangian,1,"network, not trained",7,0.3,2,0.88691,1,0.182
+lagrangian,1,"network, not trained",7,0.4,0,1.0,2,0.295
+lagrangian,1,"network, not trained",7,0.4,1,1.0,2,0.347
+lagrangian,1,"network, not trained",7,0.4,2,1.0,4,0.455
+lagrangian,1,"network, not trained",7,0.6,0,1.0,4,0.357
+lagrangian,1,"network, not trained",7,0.6,1,1.0,3,0.269
+lagrangian,1,"network, not trained",7,0.6,2,1.0,4,0.283
+lagrangian,1,"network, not trained",7,0.9,0,0.71181,30,10.735
+lagrangian,1,"network, not trained",7,0.9,1,1.0,3,0.271
+lagrangian,1,"network, not trained",7,0.9,2,1.0,6,0.465
+lagrangian,1,"network, not trained",8,0.1,0,0.96344,1,0.793
+lagrangian,1,"network, not trained",8,0.1,1,1.0,2,0.673
+lagrangian,1,"network, not trained",8,0.1,2,1.0,1,0.063
+lagrangian,1,"network, not trained",8,0.3,0,0.92232,1,0.207
+lagrangian,1,"network, not trained",8,0.3,1,0.83702,1,0.46
+lagrangian,1,"network, not trained",8,0.3,2,0.85987,1,0.437
+lagrangian,1,"network, not trained",8,0.4,0,1.0,2,0.717
+lagrangian,1,"network, not trained",8,0.4,1,1.0,2,0.569
+lagrangian,1,"network, not trained",8,0.4,2,1.0,4,0.396
+lagrangian,1,"network, not trained",8,0.6,0,0.55813,38,7.093
+lagrangian,1,"network, not trained",8,0.6,1,0.44951,4,2.183
+lagrangian,1,"network, not trained",8,0.6,2,1.0,13,0.935
+lagrangian,1,"network, not trained",8,0.9,0,1.0,19,2.035
+lagrangian,1,"network, not trained",8,0.9,1,1.0,90,11.14
+lagrangian,1,"network, not trained",8,0.9,2,1.0,16,1.466
+lagrangian,1,"network, not trained",9,0.1,0,0.97934,1,0.539
+lagrangian,1,"network, not trained",9,0.1,1,1.0,6,1.131
+lagrangian,1,"network, not trained",9,0.1,2,0.95743,3,1.048
+lagrangian,1,"network, not trained",9,0.3,0,0.94491,2,0.475
+lagrangian,1,"network, not trained",9,0.3,1,0.90923,1,0.423
+lagrangian,1,"network, not trained",9,0.3,2,0.99249,1,0.256
+lagrangian,1,"network, not trained",9,0.4,0,0.94429,1,0.187
+lagrangian,1,"network, not trained",9,0.4,1,0.82974,1,1.051
+lagrangian,1,"network, not trained",9,0.4,2,0.74148,7,3.213
+lagrangian,1,"network, not trained",9,0.6,0,0.84789,1,0.722
+lagrangian,1,"network, not trained",9,0.6,1,0.72457,1,0.789
+lagrangian,1,"network, not trained",9,0.6,2,1.0,1,0.125
+lagrangian,1,"network, not trained",9,0.9,0,1.0,44,10.31
+lagrangian,1,"network, not trained",9,0.9,1,1.0,20,4.702
+lagrangian,1,"network, not trained",9,0.9,2,1.0,24,5.266
+lagrangian,1,"network, not trained",10,0.1,0,0.97917,3,1.043
+lagrangian,1,"network, not trained",10,0.1,1,1.0,4,0.93
+lagrangian,1,"network, not trained",10,0.1,2,1.0,1,0.317
+lagrangian,1,"network, not trained",10,0.3,0,0.88021,1,0.892
+lagrangian,1,"network, not trained",10,0.3,1,0.87891,1,0.691
+lagrangian,1,"network, not trained",10,0.3,2,0.86068,1,0.723
+lagrangian,1,"network, not trained",10,0.4,0,0.95638,1,0.093
+lagrangian,1,"network, not trained",10,0.4,1,1.0,6,0.641
+lagrangian,1,"network, not trained",10,0.4,2,0.99609,1,0.088
+lagrangian,1,"network, not trained",10,0.6,0,1.0,2,0.385
+lagrangian,1,"network, not trained",10,0.6,1,0.9681,1,0.678
+lagrangian,1,"network, not trained",10,0.6,2,0.9567,3,0.626
+lagrangian,1,"network, not trained",10,0.9,0,1.0,75,12.186
+lagrangian,1,"network, not trained",10,0.9,1,1.0,33,3.284
+lagrangian,1,"network, not trained",10,0.9,2,1.0,40,4.636
+lagrangian,1,"network, not trained",11,0.1,0,1.0,2,0.25
+lagrangian,1,"network, not trained",11,0.1,1,1.0,3,1.835
+lagrangian,1,"network, not trained",11,0.1,2,0.97107,2,2.033
+lagrangian,1,"network, not trained",11,0.3,0,0.9057,1,0.889
+lagrangian,1,"network, not trained",11,0.3,1,1.0,1,0.086
+lagrangian,1,"network, not trained",11,0.3,2,0.93471,4,0.619
+lagrangian,1,"network, not trained",11,0.4,0,1.0,5,0.902
+lagrangian,1,"network, not trained",11,0.4,1,0.98714,4,0.362
+lagrangian,1,"network, not trained",11,0.4,2,0.90784,1,0.553
+lagrangian,1,"network, not trained",11,0.6,0,0.98931,2,0.628
+lagrangian,1,"network, not trained",11,0.6,1,0.94213,1,0.155
+lagrangian,1,"network, not trained",11,0.6,2,0.99357,1,0.09
+lagrangian,1,"network, not trained",11,0.9,0,1.0,27,5.191
+lagrangian,1,"network, not trained",11,0.9,1,1.0,26,4.203
+lagrangian,1,"network, not trained",11,0.9,2,1.0,12,1.501
+lagrangian,1,"network, not trained",12,0.1,0,1.0,1,0.253
+lagrangian,1,"network, not trained",12,0.1,1,0.98397,1,0.172
+lagrangian,1,"network, not trained",12,0.1,2,1.0,1,0.579
+lagrangian,1,"network, not trained",12,0.3,0,0.95191,1,1.299
+lagrangian,1,"network, not trained",12,0.3,1,0.99198,2,0.469
+lagrangian,1,"network, not trained",12,0.3,2,1.0,1,0.089
+lagrangian,1,"network, not trained",12,0.4,0,0.98397,1,0.109
+lagrangian,1,"network, not trained",12,0.4,1,0.93788,2,0.931
+lagrangian,1,"network, not trained",12,0.4,2,1.0,5,1.255
+lagrangian,1,"network, not trained",12,0.6,0,0.97195,1,1.487
+lagrangian,1,"network, not trained",12,0.6,1,0.87176,1,1.591
+lagrangian,1,"network, not trained",12,0.6,2,0.97595,2,0.553
+lagrangian,1,"network, not trained",12,0.9,0,1.0,5,0.624
+lagrangian,1,"network, not trained",12,0.9,1,1.0,4,0.561
+lagrangian,1,"network, not trained",12,0.9,2,1.0,22,2.679
+lagrangian,1,"network, not trained",13,0.1,0,0.99114,1,1.624
+lagrangian,1,"network, not trained",13,0.1,1,0.98424,1,0.217
+lagrangian,1,"network, not trained",13,0.1,2,1.0,2,0.34
+lagrangian,1,"network, not trained",13,0.3,0,0.99376,1,0.471
+lagrangian,1,"network, not trained",13,0.3,1,1.0,2,0.59
+lagrangian,1,"network, not trained",13,0.3,2,1.0,1,0.295
+lagrangian,1,"network, not trained",13,0.4,0,0.97604,1,0.86
+lagrangian,1,"network, not trained",13,0.4,1,0.99606,1,0.479
+lagrangian,1,"network, not trained",13,0.4,2,0.99212,2,0.433
+lagrangian,1,"network, not trained",13,0.6,0,1.0,1,0.413
+lagrangian,1,"network, not trained",13,0.6,1,0.90808,1,1.266
+lagrangian,1,"network, not trained",13,0.6,2,1.0,2,1.145
+lagrangian,1,"network, not trained",13,0.9,0,1.0,14,2.969
+lagrangian,1,"network, not trained",13,0.9,1,1.0,17,5.351
+lagrangian,1,"network, not trained",13,0.9,2,1.0,30,6.057
+lagrangian,1,"simple rule, no rewriting",0,0.1,0,0.80003,1,0.007
+lagrangian,1,"simple rule, no rewriting",0,0.3,0,0.50007,1,0.006
+lagrangian,1,"simple rule, no rewriting",0,0.4,0,1.0,1,0.005
+lagrangian,1,"simple rule, no rewriting",0,0.6,0,1.0,1,0.013
+lagrangian,1,"simple rule, no rewriting",0,0.9,0,1.0,1,0.006
+lagrangian,1,"simple rule, no rewriting",1,0.1,0,0.58428,1,0.005
+lagrangian,1,"simple rule, no rewriting",1,0.3,0,1.0,1,0.015
+lagrangian,1,"simple rule, no rewriting",1,0.4,0,1.0,1,0.005
+lagrangian,1,"simple rule, no rewriting",1,0.6,0,1.0,1,0.006
+lagrangian,1,"simple rule, no rewriting",1,0.9,0,1.0,1,0.008
+lagrangian,1,"simple rule, no rewriting",2,0.1,0,0.62153,1,0.008
+lagrangian,1,"simple rule, no rewriting",2,0.3,0,1.0,1,0.009
+lagrangian,1,"simple rule, no rewriting",2,0.4,0,1.0,1,0.007
+lagrangian,1,"simple rule, no rewriting",2,0.6,0,1.0,1,0.011
+lagrangian,1,"simple rule, no rewriting",2,0.9,0,1.0,1,0.009
+lagrangian,1,"simple rule, no rewriting",3,0.1,0,1.0,1,0.004
+lagrangian,1,"simple rule, no rewriting",3,0.3,0,1.0,1,0.012
+lagrangian,1,"simple rule, no rewriting",3,0.4,0,1.0,1,0.011
+lagrangian,1,"simple rule, no rewriting",3,0.6,0,1.0,1,0.003
+lagrangian,1,"simple rule, no rewriting",3,0.9,0,1.0,1,0.004
+lagrangian,1,"simple rule, no rewriting",4,0.1,0,0.62424,1,0.011
+lagrangian,1,"simple rule, no rewriting",4,0.3,0,1.0,1,0.01
+lagrangian,1,"simple rule, no rewriting",4,0.4,0,1.0,1,0.011
+lagrangian,1,"simple rule, no rewriting",4,0.6,0,1.0,1,0.022
+lagrangian,1,"simple rule, no rewriting",4,0.9,0,1.0,1,0.021
+lagrangian,1,"simple rule, no rewriting",5,0.1,0,0.62056,1,0.009
+lagrangian,1,"simple rule, no rewriting",5,0.3,0,1.0,1,0.01
+lagrangian,1,"simple rule, no rewriting",5,0.4,0,1.0,1,0.009
+lagrangian,1,"simple rule, no rewriting",5,0.6,0,1.0,1,0.009
+lagrangian,1,"simple rule, no rewriting",5,0.9,0,1.0,1,0.01
+lagrangian,1,"simple rule, no rewriting",6,0.1,0,0.37086,1,0.032
+lagrangian,1,"simple rule, no rewriting",6,0.3,0,1.0,1,0.023
+lagrangian,1,"simple rule, no rewriting",6,0.4,0,1.0,1,0.035
+lagrangian,1,"simple rule, no rewriting",6,0.6,0,1.0,1,0.025
+lagrangian,1,"simple rule, no rewriting",6,0.9,0,1.0,1,0.019
+lagrangian,1,"simple rule, no rewriting",7,0.1,0,0.41318,1,0.024
+lagrangian,1,"simple rule, no rewriting",7,0.3,0,0.29118,1,0.027
+lagrangian,1,"simple rule, no rewriting",7,0.4,0,1.0,1,0.024
+lagrangian,1,"simple rule, no rewriting",7,0.6,0,1.0,1,0.016
+lagrangian,1,"simple rule, no rewriting",7,0.9,0,1.0,1,0.016
+lagrangian,1,"simple rule, no rewriting",8,0.1,0,0.43339,1,0.044
+lagrangian,1,"simple rule, no rewriting",8,0.3,0,0.34352,1,0.047
+lagrangian,1,"simple rule, no rewriting",8,0.4,0,1.0,1,0.043
+lagrangian,1,"simple rule, no rewriting",8,0.6,0,1.0,1,0.03
+lagrangian,1,"simple rule, no rewriting",8,0.9,0,1.0,1,0.034
+lagrangian,1,"simple rule, no rewriting",9,0.1,0,0.74147,1,0.106
+lagrangian,1,"simple rule, no rewriting",9,0.3,0,0.56871,1,0.078
+lagrangian,1,"simple rule, no rewriting",9,0.4,0,0.49109,1,0.08
+lagrangian,1,"simple rule, no rewriting",9,0.6,0,0.21566,1,0.105
+lagrangian,1,"simple rule, no rewriting",9,0.9,0,1.0,1,0.069
+lagrangian,1,"simple rule, no rewriting",10,0.1,0,0.71551,1,0.048
+lagrangian,1,"simple rule, no rewriting",10,0.3,0,0.62046,1,0.052
+lagrangian,1,"simple rule, no rewriting",10,0.4,0,0.55276,1,0.054
+lagrangian,1,"simple rule, no rewriting",10,0.6,0,0.36982,1,0.071
+lagrangian,1,"simple rule, no rewriting",10,0.9,0,1.0,1,0.029
+lagrangian,1,"simple rule, no rewriting",11,0.1,0,0.68817,1,0.081
+lagrangian,1,"simple rule, no rewriting",11,0.3,0,0.59816,1,0.075
+lagrangian,1,"simple rule, no rewriting",11,0.4,0,0.53708,1,0.069
+lagrangian,1,"simple rule, no rewriting",11,0.6,0,0.36348,1,0.072
+lagrangian,1,"simple rule, no rewriting",11,0.9,0,1.0,1,0.042
+lagrangian,1,"simple rule, no rewriting",12,0.1,0,0.68541,1,0.132
+lagrangian,1,"simple rule, no rewriting",12,0.3,0,0.61728,1,0.143
+lagrangian,1,"simple rule, no rewriting",12,0.4,0,0.56718,1,0.172
+lagrangian,1,"simple rule, no rewriting",12,0.6,0,0.4149,1,0.201
+lagrangian,1,"simple rule, no rewriting",12,0.9,0,1.0,1,0.052
+lagrangian,1,"simple rule, no rewriting",13,0.1,0,0.7167,1,0.164
+lagrangian,1,"simple rule, no rewriting",13,0.3,0,0.64777,1,0.166
+lagrangian,1,"simple rule, no rewriting",13,0.4,0,0.59656,1,0.162
+lagrangian,1,"simple rule, no rewriting",13,0.6,0,0.43899,1,0.185
+lagrangian,1,"simple rule, no rewriting",13,0.9,0,1.0,1,0.075
+lagrangian,1,"rewrites, then simple rule",0,0.1,0,0.58104,3,0.079
+lagrangian,1,"rewrites, then simple rule",0,0.1,1,0.58104,3,0.066
+lagrangian,1,"rewrites, then simple rule",0,0.3,0,0.34058,3,0.076
+lagrangian,1,"rewrites, then simple rule",0,0.3,1,0.34058,3,0.07
+lagrangian,1,"rewrites, then simple rule",0,0.4,0,1.0,4,0.084
+lagrangian,1,"rewrites, then simple rule",0,0.4,1,1.0,4,0.091
+lagrangian,1,"rewrites, then simple rule",0,0.6,0,1.0,3,0.077
+lagrangian,1,"rewrites, then simple rule",0,0.6,1,1.0,3,0.084
+lagrangian,1,"rewrites, then simple rule",0,0.9,0,1.0,3,0.074
+lagrangian,1,"rewrites, then simple rule",0,0.9,1,1.0,3,0.06
+lagrangian,1,"rewrites, then simple rule",1,0.1,0,0.58428,8,0.078
+lagrangian,1,"rewrites, then simple rule",1,0.1,1,0.58428,9,0.164
+lagrangian,1,"rewrites, then simple rule",1,0.3,0,1.0,7,0.166
+lagrangian,1,"rewrites, then simple rule",1,0.3,1,1.0,8,0.087
+lagrangian,1,"rewrites, then simple rule",1,0.4,0,0.89844,7,0.073
+lagrangian,1,"rewrites, then simple rule",1,0.4,1,1.0,9,0.178
+lagrangian,1,"rewrites, then simple rule",1,0.6,0,0.64328,8,0.074
+lagrangian,1,"rewrites, then simple rule",1,0.6,1,1.0,8,0.151
+lagrangian,1,"rewrites, then simple rule",1,0.9,0,1.0,9,0.171
+lagrangian,1,"rewrites, then simple rule",1,0.9,1,1.0,8,0.147
+lagrangian,1,"rewrites, then simple rule",2,0.1,0,0.62153,6,0.146
+lagrangian,1,"rewrites, then simple rule",2,0.1,1,0.62153,21,0.301
+lagrangian,1,"rewrites, then simple rule",2,0.3,0,1.0,6,0.179
+lagrangian,1,"rewrites, then simple rule",2,0.3,1,1.0,6,0.204
+lagrangian,1,"rewrites, then simple rule",2,0.4,0,1.0,6,0.186
+lagrangian,1,"rewrites, then simple rule",2,0.4,1,1.0,33,0.714
+lagrangian,1,"rewrites, then simple rule",2,0.6,0,0.86199,6,0.175
+lagrangian,1,"rewrites, then simple rule",2,0.6,1,0.86199,8,0.194
+lagrangian,1,"rewrites, then simple rule",2,0.9,0,0.66276,41,0.548
+lagrangian,1,"rewrites, then simple rule",2,0.9,1,0.86199,6,0.145
+lagrangian,1,"rewrites, then simple rule",3,0.1,0,1.0,8,0.109
+lagrangian,1,"rewrites, then simple rule",3,0.1,1,1.0,5,0.06
+lagrangian,1,"rewrites, then simple rule",3,0.3,0,1.0,5,0.074
+lagrangian,1,"rewrites, then simple rule",3,0.3,1,1.0,5,0.057
+lagrangian,1,"rewrites, then simple rule",3,0.4,0,1.0,6,0.07
+lagrangian,1,"rewrites, then simple rule",3,0.4,1,1.0,5,0.063
+lagrangian,1,"rewrites, then simple rule",3,0.6,0,1.0,5,0.061
+lagrangian,1,"rewrites, then simple rule",3,0.6,1,1.0,5,0.054
+lagrangian,1,"rewrites, then simple rule",3,0.9,0,1.0,5,0.054
+lagrangian,1,"rewrites, then simple rule",3,0.9,1,1.0,5,0.069
+lagrangian,1,"rewrites, then simple rule",4,0.1,0,0.62424,42,0.498
+lagrangian,1,"rewrites, then simple rule",4,0.1,1,0.62424,18,0.276
+lagrangian,1,"rewrites, then simple rule",4,0.3,0,0.68227,39,0.528
+lagrangian,1,"rewrites, then simple rule",4,0.3,1,0.46191,13,0.3
+lagrangian,1,"rewrites, then simple rule",4,0.4,0,0.61453,15,0.38
+lagrangian,1,"rewrites, then simple rule",4,0.4,1,0.63443,37,0.562
+lagrangian,1,"rewrites, then simple rule",4,0.6,0,0.53874,34,0.472
+lagrangian,1,"rewrites, then simple rule",4,0.6,1,0.53874,37,0.5
+lagrangian,1,"rewrites, then simple rule",4,0.9,0,0.53874,40,0.548
+lagrangian,1,"rewrites, then simple rule",4,0.9,1,0.32749,15,0.272
+lagrangian,1,"rewrites, then simple rule",5,0.1,0,0.62056,41,0.869
+lagrangian,1,"rewrites, then simple rule",5,0.1,1,0.62056,44,0.856
+lagrangian,1,"rewrites, then simple rule",5,0.3,0,1.0,49,1.338
+lagrangian,1,"rewrites, then simple rule",5,0.3,1,0.99703,37,0.971
+lagrangian,1,"rewrites, then simple rule",5,0.4,0,0.8891,46,1.006
+lagrangian,1,"rewrites, then simple rule",5,0.4,1,0.94099,50,1.411
+lagrangian,1,"rewrites, then simple rule",5,0.6,0,0.86234,12,0.273
+lagrangian,1,"rewrites, then simple rule",5,0.6,1,0.86234,11,0.295
+lagrangian,1,"rewrites, then simple rule",5,0.9,0,0.71558,46,1.021
+lagrangian,1,"rewrites, then simple rule",5,0.9,1,0.86234,13,0.296
+lagrangian,1,"rewrites, then simple rule",6,0.1,0,0.2989,14,0.452
+lagrangian,1,"rewrites, then simple rule",6,0.1,1,0.2989,51,9.216
+lagrangian,1,"rewrites, then simple rule",6,0.3,0,0.84515,11,0.415
+lagrangian,1,"rewrites, then simple rule",6,0.3,1,0.89729,12,0.463
+lagrangian,1,"rewrites, then simple rule",6,0.4,0,0.67865,51,8.262
+lagrangian,1,"rewrites, then simple rule",6,0.4,1,0.89729,11,0.599
+lagrangian,1,"rewrites, then simple rule",6,0.6,0,0.84515,8,0.282
+lagrangian,1,"rewrites, then simple rule",6,0.6,1,0.81354,10,0.327
+lagrangian,1,"rewrites, then simple rule",6,0.9,0,0.88692,10,0.367
+lagrangian,1,"rewrites, then simple rule",6,0.9,1,0.7396,19,1.011
+lagrangian,1,"rewrites, then simple rule",7,0.1,0,0.41318,50,6.089
+lagrangian,1,"rewrites, then simple rule",7,0.1,1,0.41318,49,2.252
+lagrangian,1,"rewrites, then simple rule",7,0.3,0,0.29118,29,1.305
+lagrangian,1,"rewrites, then simple rule",7,0.3,1,0.29118,50,2.388
+lagrangian,1,"rewrites, then simple rule",7,0.4,0,1.0,50,5.137
+lagrangian,1,"rewrites, then simple rule",7,0.4,1,1.0,50,2.624
+lagrangian,1,"rewrites, then simple rule",7,0.6,0,1.0,32,0.826
+lagrangian,1,"rewrites, then simple rule",7,0.6,1,0.71181,51,2.841
+lagrangian,1,"rewrites, then simple rule",7,0.9,0,1.0,33,0.912
+lagrangian,1,"rewrites, then simple rule",7,0.9,1,1.0,31,0.906
+lagrangian,1,"rewrites, then simple rule",8,0.1,0,0.43339,46,13.452
+lagrangian,1,"rewrites, then simple rule",8,0.1,1,0.43339,50,8.357
+lagrangian,1,"rewrites, then simple rule",8,0.3,0,0.34352,50,9.486
+lagrangian,1,"rewrites, then simple rule",8,0.3,1,0.34352,50,8.852
+lagrangian,1,"rewrites, then simple rule",8,0.4,0,1.0,44,5.923
+lagrangian,1,"rewrites, then simple rule",8,0.4,1,0.43797,49,18.862
+lagrangian,1,"rewrites, then simple rule",8,0.6,0,0.55813,49,9.099
+lagrangian,1,"rewrites, then simple rule",8,0.6,1,0.54659,51,12.312
+lagrangian,1,"rewrites, then simple rule",8,0.9,0,1.0,48,5.298
+lagrangian,1,"rewrites, then simple rule",8,0.9,1,1.0,48,5.303
+lagrangian,1,"rewrites, then simple rule",9,0.1,0,0.74147,51,22.196
+lagrangian,1,"rewrites, then simple rule",9,0.1,1,0.74147,50,14.492
+lagrangian,1,"rewrites, then simple rule",9,0.3,0,0.35463,51,17.609
+lagrangian,1,"rewrites, then simple rule",9,0.3,1,0.4577,49,13.325
+lagrangian,1,"rewrites, then simple rule",9,0.4,0,0.30505,51,16.381
+lagrangian,1,"rewrites, then simple rule",9,0.4,1,0.28176,50,14.981
+lagrangian,1,"rewrites, then simple rule",9,0.6,0,0.21566,51,24.473
+lagrangian,1,"rewrites, then simple rule",9,0.6,1,0.20815,51,13.488
+lagrangian,1,"rewrites, then simple rule",9,0.9,0,1.0,50,11.82
+lagrangian,1,"rewrites, then simple rule",9,0.9,1,1.0,51,11.133
+lagrangian,1,"rewrites, then simple rule",10,0.1,0,0.68817,51,6.24
+lagrangian,1,"rewrites, then simple rule",10,0.1,1,0.71551,50,8.966
+lagrangian,1,"rewrites, then simple rule",10,0.3,0,0.46257,50,6.864
+lagrangian,1,"rewrites, then simple rule",10,0.3,1,0.56471,51,8.299
+lagrangian,1,"rewrites, then simple rule",10,0.4,0,0.47779,50,9.963
+lagrangian,1,"rewrites, then simple rule",10,0.4,1,0.35047,50,7.221
+lagrangian,1,"rewrites, then simple rule",10,0.6,0,0.25729,49,5.876
+lagrangian,1,"rewrites, then simple rule",10,0.6,1,0.31623,51,7.114
+lagrangian,1,"rewrites, then simple rule",10,0.9,0,1.0,51,6.713
+lagrangian,1,"rewrites, then simple rule",10,0.9,1,1.0,49,4.401
+lagrangian,1,"rewrites, then simple rule",11,0.1,0,0.68817,51,8.039
+lagrangian,1,"rewrites, then simple rule",11,0.1,1,0.68817,50,7.915
+lagrangian,1,"rewrites, then simple rule",11,0.3,0,0.58323,51,17.735
+lagrangian,1,"rewrites, then simple rule",11,0.3,1,0.53923,50,11.475
+lagrangian,1,"rewrites, then simple rule",11,0.4,0,0.53708,51,15.367
+lagrangian,1,"rewrites, then simple rule",11,0.4,1,0.49858,51,11.879
+lagrangian,1,"rewrites, then simple rule",11,0.6,0,0.33134,51,17.773
+lagrangian,1,"rewrites, then simple rule",11,0.6,1,0.36348,51,13.919
+lagrangian,1,"rewrites, then simple rule",11,0.9,0,1.0,50,7.3
+lagrangian,1,"rewrites, then simple rule",11,0.9,1,1.0,50,7.505
+lagrangian,1,"rewrites, then simple rule",12,0.1,0,0.68541,51,17.663
+lagrangian,1,"rewrites, then simple rule",12,0.1,1,0.68541,51,13.951
+lagrangian,1,"rewrites, then simple rule",12,0.3,0,0.60346,51,15.169
+lagrangian,1,"rewrites, then simple rule",12,0.3,1,0.58921,51,19.698
+lagrangian,1,"rewrites, then simple rule",12,0.4,0,0.51099,51,16.655
+lagrangian,1,"rewrites, then simple rule",12,0.4,1,0.55776,51,22.793
+lagrangian,1,"rewrites, then simple rule",12,0.6,0,0.29847,50,14.13
+lagrangian,1,"rewrites, then simple rule",12,0.6,1,0.35875,50,20.901
+lagrangian,1,"rewrites, then simple rule",12,0.9,0,1.0,50,6.137
+lagrangian,1,"rewrites, then simple rule",12,0.9,1,1.0,50,9.879
+lagrangian,1,"rewrites, then simple rule",13,0.1,0,0.69751,46,29.605
+lagrangian,1,"rewrites, then simple rule",13,0.1,1,0.7167,50,17.126
+lagrangian,1,"rewrites, then simple rule",13,0.3,0,0.61046,50,23.444
+lagrangian,1,"rewrites, then simple rule",13,0.3,1,0.58011,51,18.406
+lagrangian,1,"rewrites, then simple rule",13,0.4,0,0.53201,51,25.39
+lagrangian,1,"rewrites, then simple rule",13,0.4,1,0.54398,51,23.179
+lagrangian,1,"rewrites, then simple rule",13,0.6,0,0.36796,50,35.781
+lagrangian,1,"rewrites, then simple rule",13,0.6,1,0.43899,49,23.199
+lagrangian,1,"rewrites, then simple rule",13,0.9,0,1.0,51,21.171
+lagrangian,1,"rewrites, then simple rule",13,0.9,1,1.0,51,12.189
+lagrangian,1,"guided rewrites, then rule",0,0.1,0,0.58104,5,0.099
+lagrangian,1,"guided rewrites, then rule",0,0.1,1,0.58104,5,0.126
+lagrangian,1,"guided rewrites, then rule",0,0.3,0,0.3001,5,0.091
+lagrangian,1,"guided rewrites, then rule",0,0.3,1,0.3001,5,0.103
+lagrangian,1,"guided rewrites, then rule",0,0.4,0,1.0,5,0.094
+lagrangian,1,"guided rewrites, then rule",0,0.4,1,1.0,5,0.089
+lagrangian,1,"guided rewrites, then rule",0,0.6,0,1.0,5,0.077
+lagrangian,1,"guided rewrites, then rule",0,0.6,1,1.0,5,0.084
+lagrangian,1,"guided rewrites, then rule",0,0.9,0,1.0,5,0.081
+lagrangian,1,"guided rewrites, then rule",0,0.9,1,1.0,5,0.076
+lagrangian,1,"guided rewrites, then rule",1,0.1,0,0.58428,27,0.23
+lagrangian,1,"guided rewrites, then rule",1,0.1,1,0.58428,28,0.259
+lagrangian,1,"guided rewrites, then rule",1,0.3,0,1.0,28,0.248
+lagrangian,1,"guided rewrites, then rule",1,0.3,1,1.0,29,0.242
+lagrangian,1,"guided rewrites, then rule",1,0.4,0,0.89844,30,0.262
+lagrangian,1,"guided rewrites, then rule",1,0.4,1,0.89844,30,0.248
+lagrangian,1,"guided rewrites, then rule",1,0.6,0,0.64328,36,0.488
+lagrangian,1,"guided rewrites, then rule",1,0.6,1,0.64328,36,0.324
+lagrangian,1,"guided rewrites, then rule",1,0.9,0,0.53997,31,0.274
+lagrangian,1,"guided rewrites, then rule",1,0.9,1,0.53997,31,0.379
+lagrangian,1,"guided rewrites, then rule",2,0.1,0,0.62153,28,0.302
+lagrangian,1,"guided rewrites, then rule",2,0.1,1,0.62153,28,0.323
+lagrangian,1,"guided rewrites, then rule",2,0.3,0,0.99365,30,0.35
+lagrangian,1,"guided rewrites, then rule",2,0.3,1,0.99365,31,0.356
+lagrangian,1,"guided rewrites, then rule",2,0.4,0,0.84056,31,0.361
+lagrangian,1,"guided rewrites, then rule",2,0.4,1,0.84056,33,0.379
+lagrangian,1,"guided rewrites, then rule",2,0.6,0,0.6518,30,0.352
+lagrangian,1,"guided rewrites, then rule",2,0.6,1,0.6518,31,0.344
+lagrangian,1,"guided rewrites, then rule",2,0.9,0,0.6518,33,0.374
+lagrangian,1,"guided rewrites, then rule",2,0.9,1,0.6518,31,0.366
+lagrangian,1,"guided rewrites, then rule",3,0.1,0,1.0,36,0.336
+lagrangian,1,"guided rewrites, then rule",3,0.1,1,1.0,37,0.338
+lagrangian,1,"guided rewrites, then rule",3,0.3,0,1.0,37,0.351
+lagrangian,1,"guided rewrites, then rule",3,0.3,1,1.0,37,0.316
+lagrangian,1,"guided rewrites, then rule",3,0.4,0,1.0,36,0.328
+lagrangian,1,"guided rewrites, then rule",3,0.4,1,1.0,36,0.33
+lagrangian,1,"guided rewrites, then rule",3,0.6,0,1.0,40,0.375
+lagrangian,1,"guided rewrites, then rule",3,0.6,1,1.0,40,0.367
+lagrangian,1,"guided rewrites, then rule",3,0.9,0,1.0,36,0.297
+lagrangian,1,"guided rewrites, then rule",3,0.9,1,1.0,36,0.308
+lagrangian,1,"guided rewrites, then rule",4,0.1,0,0.62424,25,0.371
+lagrangian,1,"guided rewrites, then rule",4,0.1,1,0.62424,25,0.365
+lagrangian,1,"guided rewrites, then rule",4,0.3,0,0.46191,38,0.464
+lagrangian,1,"guided rewrites, then rule",4,0.3,1,0.46191,38,0.502
+lagrangian,1,"guided rewrites, then rule",4,0.4,0,0.46191,40,0.497
+lagrangian,1,"guided rewrites, then rule",4,0.4,1,0.46191,39,0.505
+lagrangian,1,"guided rewrites, then rule",4,0.6,0,0.32749,35,0.441
+lagrangian,1,"guided rewrites, then rule",4,0.6,1,0.32749,35,0.418
+lagrangian,1,"guided rewrites, then rule",4,0.9,0,0.24123,35,0.443
+lagrangian,1,"guided rewrites, then rule",4,0.9,1,0.24123,36,0.428
+lagrangian,1,"guided rewrites, then rule",5,0.1,0,0.62056,28,0.433
+lagrangian,1,"guided rewrites, then rule",5,0.1,1,0.62056,28,0.439
+lagrangian,1,"guided rewrites, then rule",5,0.3,0,0.99703,32,0.497
+lagrangian,1,"guided rewrites, then rule",5,0.3,1,0.99703,34,0.514
+lagrangian,1,"guided rewrites, then rule",5,0.4,0,0.8891,32,0.509
+lagrangian,1,"guided rewrites, then rule",5,0.4,1,0.8891,32,0.662
+lagrangian,1,"guided rewrites, then rule",5,0.6,0,0.67889,34,0.561
+lagrangian,1,"guided rewrites, then rule",5,0.6,1,0.67889,36,0.563
+lagrangian,1,"guided rewrites, then rule",5,0.9,0,0.65323,38,0.589
+lagrangian,1,"guided rewrites, then rule",5,0.9,1,0.65323,36,0.523
+lagrangian,1,"guided rewrites, then rule",6,0.1,0,0.271,35,1.18
+lagrangian,1,"guided rewrites, then rule",6,0.1,1,0.271,35,1.066
+lagrangian,1,"guided rewrites, then rule",6,0.3,0,0.81354,38,1.109
+lagrangian,1,"guided rewrites, then rule",6,0.3,1,0.81354,39,1.119
+lagrangian,1,"guided rewrites, then rule",6,0.4,0,0.77349,39,1.069
+lagrangian,1,"guided rewrites, then rule",6,0.4,1,0.77349,38,1.056
+lagrangian,1,"guided rewrites, then rule",6,0.6,0,0.67222,39,1.249
+lagrangian,1,"guided rewrites, then rule",6,0.6,1,0.67222,39,1.159
+lagrangian,1,"guided rewrites, then rule",6,0.9,0,0.64073,42,1.595
+lagrangian,1,"guided rewrites, then rule",6,0.9,1,0.67222,37,1.184
+lagrangian,1,"guided rewrites, then rule",7,0.1,0,0.3829,40,1.022
+lagrangian,1,"guided rewrites, then rule",7,0.1,1,0.3829,41,1.087
+lagrangian,1,"guided rewrites, then rule",7,0.3,0,0.28228,38,1.045
+lagrangian,1,"guided rewrites, then rule",7,0.3,1,0.28228,40,1.205
+lagrangian,1,"guided rewrites, then rule",7,0.4,0,1.0,35,0.803
+lagrangian,1,"guided rewrites, then rule",7,0.4,1,1.0,36,0.861
+lagrangian,1,"guided rewrites, then rule",7,0.6,0,1.0,35,0.778
+lagrangian,1,"guided rewrites, then rule",7,0.6,1,1.0,36,0.726
+lagrangian,1,"guided rewrites, then rule",7,0.9,0,1.0,35,0.742
+lagrangian,1,"guided rewrites, then rule",7,0.9,1,1.0,36,0.934
+lagrangian,1,"guided rewrites, then rule",8,0.1,0,0.43339,51,4.983
+lagrangian,1,"guided rewrites, then rule",8,0.1,1,0.43339,51,4.707
+lagrangian,1,"guided rewrites, then rule",8,0.3,0,0.2189,51,4.92
+lagrangian,1,"guided rewrites, then rule",8,0.3,1,0.13549,51,5.761
+lagrangian,1,"guided rewrites, then rule",8,0.4,0,0.43797,51,4.203
+lagrangian,1,"guided rewrites, then rule",8,0.4,1,0.43797,51,4.288
+lagrangian,1,"guided rewrites, then rule",8,0.6,0,0.32558,51,4.191
+lagrangian,1,"guided rewrites, then rule",8,0.6,1,0.32558,51,4.092
+lagrangian,1,"guided rewrites, then rule",8,0.9,0,0.54659,51,3.729
+lagrangian,1,"guided rewrites, then rule",8,0.9,1,0.54659,51,3.676
+lagrangian,1,"guided rewrites, then rule",9,0.1,0,0.68138,51,11.65
+lagrangian,1,"guided rewrites, then rule",9,0.1,1,0.68138,51,11.178
+lagrangian,1,"guided rewrites, then rule",9,0.3,0,0.3709,51,11.753
+lagrangian,1,"guided rewrites, then rule",9,0.3,1,0.44852,51,11.501
+lagrangian,1,"guided rewrites, then rule",9,0.4,0,0.25322,51,11.757
+lagrangian,1,"guided rewrites, then rule",9,0.4,1,0.31331,51,11.622
+lagrangian,1,"guided rewrites, then rule",9,0.6,0,0.20815,51,11.119
+lagrangian,1,"guided rewrites, then rule",9,0.6,1,0.20815,51,11.29
+lagrangian,1,"guided rewrites, then rule",9,0.9,0,1.0,50,10.042
+lagrangian,1,"guided rewrites, then rule",9,0.9,1,1.0,51,10.024
+lagrangian,1,"guided rewrites, then rule",10,0.1,0,0.58531,51,4.637
+lagrangian,1,"guided rewrites, then rule",10,0.1,1,0.60614,51,4.709
+lagrangian,1,"guided rewrites, then rule",10,0.3,0,0.47268,51,4.887
+lagrangian,1,"guided rewrites, then rule",10,0.3,1,0.44696,51,4.905
+lagrangian,1,"guided rewrites, then rule",10,0.4,0,0.4437,51,4.823
+lagrangian,1,"guided rewrites, then rule",10,0.4,1,0.43719,51,4.987
+lagrangian,1,"guided rewrites, then rule",10,0.6,0,0.23571,50,4.728
+lagrangian,1,"guided rewrites, then rule",10,0.6,1,0.23571,51,4.718
+lagrangian,1,"guided rewrites, then rule",10,0.9,0,1.0,50,3.604
+lagrangian,1,"guided rewrites, then rule",10,0.9,1,1.0,51,3.827
+lagrangian,1,"guided rewrites, then rule",11,0.1,0,0.61102,51,8.405
+lagrangian,1,"guided rewrites, then rule",11,0.1,1,0.66245,51,8.038
+lagrangian,1,"guided rewrites, then rule",11,0.3,0,0.47715,51,8.56
+lagrangian,1,"guided rewrites, then rule",11,0.3,1,0.45992,51,8.48
+lagrangian,1,"guided rewrites, then rule",11,0.4,0,0.40849,50,8.401
+lagrangian,1,"guided rewrites, then rule",11,0.4,1,0.36991,51,8.323
+lagrangian,1,"guided rewrites, then rule",11,0.6,0,0.25648,50,8.08
+lagrangian,1,"guided rewrites, then rule",11,0.6,1,0.23489,51,8.512
+lagrangian,1,"guided rewrites, then rule",11,0.9,0,1.0,51,6.6
+lagrangian,1,"guided rewrites, then rule",11,0.9,1,1.0,51,6.97
+lagrangian,1,"guided rewrites, then rule",12,0.1,0,0.6313,51,10.046
+lagrangian,1,"guided rewrites, then rule",12,0.1,1,0.63531,51,9.874
+lagrangian,1,"guided rewrites, then rule",12,0.3,0,0.501,51,10.488
+lagrangian,1,"guided rewrites, then rule",12,0.3,1,0.51498,51,10.512
+lagrangian,1,"guided rewrites, then rule",12,0.4,0,0.42881,51,10.928
+lagrangian,1,"guided rewrites, then rule",12,0.4,1,0.43889,51,10.827
+lagrangian,1,"guided rewrites, then rule",12,0.6,0,0.28454,51,11.852
+lagrangian,1,"guided rewrites, then rule",12,0.6,1,0.28249,51,12.119
+lagrangian,1,"guided rewrites, then rule",12,0.9,0,1.0,51,6.038
+lagrangian,1,"guided rewrites, then rule",12,0.9,1,1.0,51,6.083
+lagrangian,1,"guided rewrites, then rule",13,0.1,0,0.66156,51,15.62
+lagrangian,1,"guided rewrites, then rule",13,0.1,1,0.65105,51,15.33
+lagrangian,1,"guided rewrites, then rule",13,0.3,0,0.53435,51,16.224
+lagrangian,1,"guided rewrites, then rule",13,0.3,1,0.52399,51,16.125
+lagrangian,1,"guided rewrites, then rule",13,0.4,0,0.47361,51,16.386
+lagrangian,1,"guided rewrites, then rule",13,0.4,1,0.44686,50,15.869
+lagrangian,1,"guided rewrites, then rule",13,0.6,0,0.24268,51,17.557
+lagrangian,1,"guided rewrites, then rule",13,0.6,1,0.28697,51,18.088
+lagrangian,1,"guided rewrites, then rule",13,0.9,0,1.0,51,11.283
+lagrangian,1,"guided rewrites, then rule",13,0.9,1,1.0,50,12.189
+lagrangian,1,"network, trained",0,0.1,0,0.60006,2,0.918
+lagrangian,1,"network, trained",0,0.1,1,0.48106,3,0.997
+lagrangian,1,"network, trained",0,0.1,2,0.48106,3,0.994
+lagrangian,1,"network, trained",0,0.3,0,0.3001,2,0.148
+lagrangian,1,"network, trained",0,0.3,1,0.3001,2,0.145
+lagrangian,1,"network, trained",0,0.3,2,0.38107,3,0.205
+lagrangian,1,"network, trained",0,0.4,0,1.0,4,0.217
+lagrangian,1,"network, trained",0,0.4,1,1.0,3,0.165
+lagrangian,1,"network, trained",0,0.4,2,1.0,4,0.231
+lagrangian,1,"network, trained",0,0.6,0,1.0,4,0.228
+lagrangian,1,"network, trained",0,0.6,1,1.0,3,0.188
+lagrangian,1,"network, trained",0,0.6,2,1.0,3,0.178
+lagrangian,1,"network, trained",0,0.9,0,1.0,3,0.17
+lagrangian,1,"network, trained",0,0.9,1,1.0,4,0.226
+lagrangian,1,"network, trained",0,0.9,2,1.0,4,0.22
+lagrangian,1,"network, trained",1,0.1,0,0.58428,1,0.821
+lagrangian,1,"network, trained",1,0.1,1,0.58428,1,0.818
+lagrangian,1,"network, trained",1,0.1,2,0.58428,1,0.821
+lagrangian,1,"network, trained",1,0.3,0,1.0,2,0.957
+lagrangian,1,"network, trained",1,0.3,1,1.0,4,1.011
+lagrangian,1,"network, trained",1,0.3,2,1.0,2,0.881
+lagrangian,1,"network, trained",1,0.4,0,0.89844,7,0.521
+lagrangian,1,"network, trained",1,0.4,1,1.0,2,0.957
+lagrangian,1,"network, trained",1,0.4,2,0.89844,4,0.245
+lagrangian,1,"network, trained",1,0.6,0,0.64328,6,0.285
+lagrangian,1,"network, trained",1,0.6,1,0.64328,6,0.293
+lagrangian,1,"network, trained",1,0.6,2,1.0,7,1.255
+lagrangian,1,"network, trained",1,0.9,0,0.53997,7,0.348
+lagrangian,1,"network, trained",1,0.9,1,0.53997,6,0.285
+lagrangian,1,"network, trained",1,0.9,2,0.53997,7,0.337
+lagrangian,1,"network, trained",2,0.1,0,0.69034,1,0.912
+lagrangian,1,"network, trained",2,0.1,1,0.65593,1,0.89
+lagrangian,1,"network, trained",2,0.1,2,0.62153,1,0.862
+lagrangian,1,"network, trained",2,0.3,0,1.0,2,0.977
+lagrangian,1,"network, trained",2,0.3,1,1.0,2,0.965
+lagrangian,1,"network, trained",2,0.3,2,1.0,5,1.174
+lagrangian,1,"network, trained",2,0.4,0,0.84056,7,1.284
+lagrangian,1,"network, trained",2,0.4,1,1.0,2,0.932
+lagrangian,1,"network, trained",2,0.4,2,1.0,2,0.946
+lagrangian,1,"network, trained",2,0.6,0,0.68747,20,2.202
+lagrangian,1,"network, trained",2,0.6,1,0.68747,20,2.212
+lagrangian,1,"network, trained",2,0.6,2,0.68747,20,2.254
+lagrangian,1,"network, trained",2,0.9,0,0.68747,23,2.443
+lagrangian,1,"network, trained",2,0.9,1,0.68747,20,2.263
+lagrangian,1,"network, trained",2,0.9,2,0.68747,23,2.397
+lagrangian,1,"network, trained",3,0.1,0,1.0,5,0.197
+lagrangian,1,"network, trained",3,0.1,1,1.0,2,0.107
+lagrangian,1,"network, trained",3,0.1,2,1.0,5,0.231
+lagrangian,1,"network, trained",3,0.3,0,1.0,5,0.27
+lagrangian,1,"network, trained",3,0.3,1,1.0,2,0.121
+lagrangian,1,"network, trained",3,0.3,2,1.0,2,0.116
+lagrangian,1,"network, trained",3,0.4,0,1.0,5,0.205
+lagrangian,1,"network, trained",3,0.4,1,1.0,5,0.2
+lagrangian,1,"network, trained",3,0.4,2,1.0,5,0.368
+lagrangian,1,"network, trained",3,0.6,0,1.0,5,0.179
+lagrangian,1,"network, trained",3,0.6,1,1.0,2,0.136
+lagrangian,1,"network, trained",3,0.6,2,1.0,5,0.177
+lagrangian,1,"network, trained",3,0.9,0,1.0,5,0.181
+lagrangian,1,"network, trained",3,0.9,1,1.0,5,0.205
+lagrangian,1,"network, trained",3,0.9,2,1.0,5,0.176
+lagrangian,1,"network, trained",4,0.1,0,0.70774,1,1.068
+lagrangian,1,"network, trained",4,0.1,1,0.70774,1,1.088
+lagrangian,1,"network, trained",4,0.1,2,0.66599,1,1.062
+lagrangian,1,"network, trained",4,0.3,0,0.56702,5,0.482
+lagrangian,1,"network, trained",4,0.3,1,0.68227,2,1.018
+lagrangian,1,"network, trained",4,0.3,2,0.73011,2,1.201
+lagrangian,1,"network, trained",4,0.4,0,0.63443,2,1.001
+lagrangian,1,"network, trained",4,0.4,1,0.63443,2,1.001
+lagrangian,1,"network, trained",4,0.4,2,0.56702,5,0.5
+lagrangian,1,"network, trained",4,0.6,0,0.27998,9,1.727
+lagrangian,1,"network, trained",4,0.6,1,0.27998,12,3.727
+lagrangian,1,"network, trained",4,0.6,2,0.27998,9,1.596
+lagrangian,1,"network, trained",4,0.9,0,0.27998,13,3.79
+lagrangian,1,"network, trained",4,0.9,1,0.27998,13,3.635
+lagrangian,1,"network, trained",4,0.9,2,0.27998,12,2.4
+lagrangian,1,"network, trained",5,0.1,0,0.62056,1,1.001
+lagrangian,1,"network, trained",5,0.1,1,0.62056,1,0.962
+lagrangian,1,"network, trained",5,0.1,2,0.62056,1,0.926
+lagrangian,1,"network, trained",5,0.3,0,1.0,2,1.03
+lagrangian,1,"network, trained",5,0.3,1,1.0,4,1.227
+lagrangian,1,"network, trained",5,0.3,2,1.0,2,1.061
+lagrangian,1,"network, trained",5,0.4,0,0.84307,7,1.614
+lagrangian,1,"network, trained",5,0.4,1,0.84307,5,1.34
+lagrangian,1,"network, trained",5,0.4,2,0.8891,6,1.461
+lagrangian,1,"network, trained",5,0.6,0,0.6891,14,2.824
+lagrangian,1,"network, trained",5,0.6,1,0.6891,38,6.169
+lagrangian,1,"network, trained",5,0.6,2,0.6891,21,2.623
+lagrangian,1,"network, trained",5,0.9,0,0.72469,44,7.175
+lagrangian,1,"network, trained",5,0.9,1,0.6891,64,9.517
+lagrangian,1,"network, trained",5,0.9,2,0.6891,81,11.595
+lagrangian,1,"network, trained",6,0.1,0,0.38134,1,1.158
+lagrangian,1,"network, trained",6,0.1,1,0.39392,1,1.273
+lagrangian,1,"network, trained",6,0.1,2,0.37086,1,1.231
+lagrangian,1,"network, trained",6,0.3,0,0.77993,10,1.603
+lagrangian,1,"network, trained",6,0.3,1,0.77993,9,1.285
+lagrangian,1,"network, trained",6,0.3,2,0.77993,10,1.563
+lagrangian,1,"network, trained",6,0.4,0,0.77349,11,1.679
+lagrangian,1,"network, trained",6,0.4,1,0.77349,10,1.439
+lagrangian,1,"network, trained",6,0.4,2,0.77349,11,1.959
+lagrangian,1,"network, trained",6,0.6,0,0.77349,10,1.673
+lagrangian,1,"network, trained",6,0.6,1,0.77349,9,1.433
+lagrangian,1,"network, trained",6,0.6,2,0.77349,11,1.742
+lagrangian,1,"network, trained",6,0.9,0,0.84515,11,1.906
+lagrangian,1,"network, trained",6,0.9,1,0.77349,11,1.695
+lagrangian,1,"network, trained",6,0.9,2,0.77349,11,1.646
+lagrangian,1,"network, trained",7,0.1,0,0.44969,1,1.178
+lagrangian,1,"network, trained",7,0.1,1,0.47373,1,1.148
+lagrangian,1,"network, trained",7,0.1,2,0.45681,1,1.183
+lagrangian,1,"network, trained",7,0.3,0,0.29563,1,1.326
+lagrangian,1,"network, trained",7,0.3,1,0.29118,1,1.148
+lagrangian,1,"network, trained",7,0.3,2,0.30009,1,1.119
+lagrangian,1,"network, trained",7,0.4,0,1.0,3,1.409
+lagrangian,1,"network, trained",7,0.4,1,1.0,4,1.589
+lagrangian,1,"network, trained",7,0.4,2,1.0,9,3.372
+lagrangian,1,"network, trained",7,0.6,0,0.86865,7,2.296
+lagrangian,1,"network, trained",7,0.6,1,0.74247,5,2.064
+lagrangian,1,"network, trained",7,0.6,2,0.86865,6,1.989
+lagrangian,1,"network, trained",7,0.9,0,0.71181,45,18.055
+lagrangian,1,"network, trained",7,0.9,1,0.71181,105,26.81
+lagrangian,1,"network, trained",7,0.9,2,0.71181,74,21.191
+lagrangian,1,"network, trained",8,0.1,0,0.48365,1,1.332
+lagrangian,1,"network, trained",8,0.1,1,0.46842,1,1.367
+lagrangian,1,"network, trained",8,0.1,2,0.4867,1,1.372
+lagrangian,1,"network, trained",8,0.3,0,0.40211,2,1.514
+lagrangian,1,"network, trained",8,0.3,1,0.36942,1,1.487
+lagrangian,1,"network, trained",8,0.3,2,0.37094,1,1.29
+lagrangian,1,"network, trained",8,0.4,0,1.0,3,1.651
+lagrangian,1,"network, trained",8,0.4,1,0.6257,5,1.89
+lagrangian,1,"network, trained",8,0.4,2,0.38262,20,6.817
+lagrangian,1,"network, trained",8,0.6,0,0.34849,123,48.114
+lagrangian,1,"network, trained",8,0.6,1,0.34849,105,36.184
+lagrangian,1,"network, trained",8,0.6,2,0.34849,97,45.1
+lagrangian,1,"network, trained",8,0.9,0,0.34849,132,56.282
+lagrangian,1,"network, trained",8,0.9,1,0.34849,98,33.066
+lagrangian,1,"network, trained",8,0.9,2,0.34849,119,52.8
+lagrangian,1,"network, trained",9,0.1,0,0.63756,5,2.485
+lagrangian,1,"network, trained",9,0.1,1,0.55869,5,2.541
+lagrangian,1,"network, trained",9,0.1,2,0.50361,5,2.369
+lagrangian,1,"network, trained",9,0.3,0,0.39346,4,2.316
+lagrangian,1,"network, trained",9,0.3,1,0.24195,7,2.888
+lagrangian,1,"network, trained",9,0.3,2,0.372,6,2.746
+lagrangian,1,"network, trained",9,0.4,0,0.23819,5,2.555
+lagrangian,1,"network, trained",9,0.4,1,0.24826,6,1.612
+lagrangian,1,"network, trained",9,0.4,2,0.2432,5,2.465
+lagrangian,1,"network, trained",9,0.6,0,0.20815,6,1.654
+lagrangian,1,"network, trained",9,0.6,1,0.24826,6,1.658
+lagrangian,1,"network, trained",9,0.6,2,0.20815,7,1.948
+lagrangian,1,"network, trained",9,0.9,0,1.0,142,35.329
+lagrangian,1,"network, trained",9,0.9,1,1.0,100,35.184
+lagrangian,1,"network, trained",9,0.9,2,1.0,122,32.769
+lagrangian,1,"network, trained",10,0.1,0,0.58524,14,2.26
+lagrangian,1,"network, trained",10,0.1,1,0.92568,13,2.314
+lagrangian,1,"network, trained",10,0.1,2,0.82906,13,2.18
+lagrangian,1,"network, trained",10,0.3,0,0.31024,14,2.068
+lagrangian,1,"network, trained",10,0.3,1,0.41016,11,2.038
+lagrangian,1,"network, trained",10,0.3,2,0.38511,11,2.126
+lagrangian,1,"network, trained",10,0.4,0,0.29913,13,2.211
+lagrangian,1,"network, trained",10,0.4,1,0.30468,12,2.077
+lagrangian,1,"network, trained",10,0.4,2,0.28124,14,1.277
+lagrangian,1,"network, trained",10,0.6,0,0.28124,12,1.431
+lagrangian,1,"network, trained",10,0.6,1,0.25848,13,1.495
+lagrangian,1,"network, trained",10,0.6,2,0.33402,2,1.484
+lagrangian,1,"network, trained",10,0.9,0,1.0,40,3.111
+lagrangian,1,"network, trained",10,0.9,1,1.0,50,3.697
+lagrangian,1,"network, trained",10,0.9,2,1.0,98,10.324
+lagrangian,1,"network, trained",11,0.1,0,0.97865,13,3.112
+lagrangian,1,"network, trained",11,0.1,1,0.99038,11,2.84
+lagrangian,1,"network, trained",11,0.1,2,0.65495,7,2.318
+lagrangian,1,"network, trained",11,0.3,0,0.49346,11,2.833
+lagrangian,1,"network, trained",11,0.3,1,0.33486,14,3.15
+lagrangian,1,"network, trained",11,0.3,2,0.40015,12,2.665
+lagrangian,1,"network, trained",11,0.4,0,0.32093,11,2.81
+lagrangian,1,"network, trained",11,0.4,1,0.31657,11,2.742
+lagrangian,1,"network, trained",11,0.4,2,0.23489,13,2.131
+lagrangian,1,"network, trained",11,0.6,0,0.26727,12,1.87
+lagrangian,1,"network, trained",11,0.6,1,0.24568,13,2.076
+lagrangian,1,"network, trained",11,0.6,2,0.26727,13,2.273
+lagrangian,1,"network, trained",11,0.9,0,1.0,51,7.071
+lagrangian,1,"network, trained",11,0.9,1,1.0,151,37.84
+lagrangian,1,"network, trained",11,0.9,2,1.0,61,9.876
+lagrangian,1,"network, trained",12,0.1,0,0.83542,16,3.661
+lagrangian,1,"network, trained",12,0.1,1,0.80071,27,4.715
+lagrangian,1,"network, trained",12,0.1,2,0.91423,26,4.64
+lagrangian,1,"network, trained",12,0.3,0,0.52847,25,4.458
+lagrangian,1,"network, trained",12,0.3,1,0.57418,27,4.634
+lagrangian,1,"network, trained",12,0.3,2,0.47642,27,4.553
+lagrangian,1,"network, trained",12,0.4,0,0.37027,27,4.419
+lagrangian,1,"network, trained",12,0.4,1,0.44604,25,4.187
+lagrangian,1,"network, trained",12,0.4,2,0.46982,28,4.534
+lagrangian,1,"network, trained",12,0.6,0,0.37992,26,4.395
+lagrangian,1,"network, trained",12,0.6,1,0.56958,26,4.466
+lagrangian,1,"network, trained",12,0.6,2,0.42194,27,4.47
+lagrangian,1,"network, trained",12,0.9,0,1.0,13,1.29
+lagrangian,1,"network, trained",12,0.9,1,1.0,86,13.965
+lagrangian,1,"network, trained",12,0.9,2,1.0,44,4.806
+lagrangian,1,"network, trained",13,0.1,0,0.9895,28,7.74
+lagrangian,1,"network, trained",13,0.1,1,0.78753,26,7.065
+lagrangian,1,"network, trained",13,0.1,2,0.98852,27,7.482
+lagrangian,1,"network, trained",13,0.3,0,0.56769,27,7.472
+lagrangian,1,"network, trained",13,0.3,1,0.50781,26,7.033
+lagrangian,1,"network, trained",13,0.3,2,0.7389,28,7.824
+lagrangian,1,"network, trained",13,0.4,0,0.46055,25,6.893
+lagrangian,1,"network, trained",13,0.4,1,0.41398,24,6.696
+lagrangian,1,"network, trained",13,0.4,2,0.34228,25,6.808
+lagrangian,1,"network, trained",13,0.6,0,0.49808,27,7.382
+lagrangian,1,"network, trained",13,0.6,1,0.32977,26,7.106
+lagrangian,1,"network, trained",13,0.6,2,0.4766,27,7.415
+lagrangian,1,"network, trained",13,0.9,0,1.0,32,9.851
+lagrangian,1,"network, trained",13,0.9,1,1.0,42,8.88
+lagrangian,1,"network, trained",13,0.9,2,1.0,149,108.275
+lagrangian,1,"network, trained, best choice",0,0.1,0,0.48106,3,0.987
+lagrangian,1,"network, trained, best choice",0,0.3,0,0.38107,3,0.207
+lagrangian,1,"network, trained, best choice",0,0.4,0,1.0,3,0.161
+lagrangian,1,"network, trained, best choice",0,0.6,0,1.0,3,0.168
+lagrangian,1,"network, trained, best choice",0,0.9,0,1.0,4,0.21
+lagrangian,1,"network, trained, best choice",1,0.1,0,0.58428,1,0.86
+lagrangian,1,"network, trained, best choice",1,0.3,0,1.0,6,0.417
+lagrangian,1,"network, trained, best choice",1,0.4,0,0.89844,6,0.427
+lagrangian,1,"network, trained, best choice",1,0.6,0,0.64328,6,0.257
+lagrangian,1,"network, trained, best choice",1,0.9,0,0.53997,6,0.295
+lagrangian,1,"network, trained, best choice",2,0.1,0,0.62153,1,0.946
+lagrangian,1,"network, trained, best choice",2,0.3,0,1.0,6,1.222
+lagrangian,1,"network, trained, best choice",2,0.4,0,1.0,6,1.216
+lagrangian,1,"network, trained, best choice",2,0.6,0,0.68747,6,1.25
+lagrangian,1,"network, trained, best choice",2,0.9,0,0.68747,6,1.372
+lagrangian,1,"network, trained, best choice",3,0.1,0,1.0,5,0.236
+lagrangian,1,"network, trained, best choice",3,0.3,0,1.0,5,0.198
+lagrangian,1,"network, trained, best choice",3,0.4,0,1.0,5,0.192
+lagrangian,1,"network, trained, best choice",3,0.6,0,1.0,5,0.187
+lagrangian,1,"network, trained, best choice",3,0.9,0,1.0,5,0.183
+lagrangian,1,"network, trained, best choice",4,0.1,0,0.62424,1,0.988
+lagrangian,1,"network, trained, best choice",4,0.3,0,1.0,9,2.298
+lagrangian,1,"network, trained, best choice",4,0.4,0,1.0,9,2.249
+lagrangian,1,"network, trained, best choice",4,0.6,0,0.27998,11,2.671
+lagrangian,1,"network, trained, best choice",4,0.9,0,0.27998,10,2.493
+lagrangian,1,"network, trained, best choice",5,0.1,0,0.62056,1,1.011
+lagrangian,1,"network, trained, best choice",5,0.3,0,1.0,10,2.192
+lagrangian,1,"network, trained, best choice",5,0.4,0,1.0,10,2.206
+lagrangian,1,"network, trained, best choice",5,0.6,0,0.6891,10,2.218
+lagrangian,1,"network, trained, best choice",5,0.9,0,0.6891,10,2.136
+lagrangian,1,"network, trained, best choice",6,0.1,0,0.37086,1,1.491
+lagrangian,1,"network, trained, best choice",6,0.3,0,0.77993,9,1.521
+lagrangian,1,"network, trained, best choice",6,0.4,0,0.77349,9,1.613
+lagrangian,1,"network, trained, best choice",6,0.6,0,0.77349,9,1.604
+lagrangian,1,"network, trained, best choice",6,0.9,0,0.77349,9,1.427
+lagrangian,1,"network, trained, best choice",7,0.1,0,0.41318,1,1.237
+lagrangian,1,"network, trained, best choice",7,0.3,0,0.29118,1,1.048
+lagrangian,1,"network, trained, best choice",7,0.4,0,1.0,36,16.676
+lagrangian,1,"network, trained, best choice",7,0.6,0,0.74247,39,19.52
+lagrangian,1,"network, trained, best choice",7,0.9,0,0.71181,39,19.176
+lagrangian,1,"network, trained, best choice",8,0.1,0,0.43339,1,1.628
+lagrangian,1,"network, trained, best choice",8,0.3,0,0.34657,1,1.266
+lagrangian,1,"network, trained, best choice",8,0.4,0,0.38262,8,23.197
+lagrangian,1,"network, trained, best choice",8,0.6,0,0.34849,8,23.402
+lagrangian,1,"network, trained, best choice",8,0.9,0,0.34849,8,24.179
+lagrangian,1,"network, trained, best choice",9,0.1,0,0.35838,7,2.933
+lagrangian,1,"network, trained, best choice",9,0.3,0,0.23819,7,2.77
+lagrangian,1,"network, trained, best choice",9,0.4,0,0.20815,7,1.784
+lagrangian,1,"network, trained, best choice",9,0.6,0,0.20815,7,1.799
+lagrangian,1,"network, trained, best choice",9,0.9,0,1.0,20,19.088
+lagrangian,1,"network, trained, best choice",10,0.1,0,0.83914,14,2.492
+lagrangian,1,"network, trained, best choice",10,0.3,0,0.33005,14,2.218
+lagrangian,1,"network, trained, best choice",10,0.4,0,0.30401,14,1.558
+lagrangian,1,"network, trained, best choice",10,0.6,0,0.30401,14,1.391
+lagrangian,1,"network, trained, best choice",10,0.9,0,1.0,125,10.523
+lagrangian,1,"network, trained, best choice",11,0.1,0,0.80116,14,3.276
+lagrangian,1,"network, trained, best choice",11,0.3,0,0.32859,14,2.835
+lagrangian,1,"network, trained, best choice",11,0.4,0,0.29966,14,2.283
+lagrangian,1,"network, trained, best choice",11,0.6,0,0.29966,14,2.206
+lagrangian,1,"network, trained, best choice",11,0.9,0,1.0,70,17.169
+lagrangian,1,"network, trained, best choice",12,0.1,0,0.94389,28,4.83
+lagrangian,1,"network, trained, best choice",12,0.3,0,0.41198,28,4.444
+lagrangian,1,"network, trained, best choice",12,0.4,0,0.37791,28,4.576
+lagrangian,1,"network, trained, best choice",12,0.6,0,0.36594,28,4.384
+lagrangian,1,"network, trained, best choice",12,0.9,0,1.0,151,20.49
+lagrangian,1,"network, trained, best choice",13,0.1,0,0.92647,28,7.339
+lagrangian,1,"network, trained, best choice",13,0.3,0,0.38457,28,7.163
+lagrangian,1,"network, trained, best choice",13,0.4,0,0.35667,28,7.255
+lagrangian,1,"network, trained, best choice",13,0.6,0,0.45592,29,7.276
+lagrangian,1,"network, trained, best choice",13,0.9,0,1.0,151,63.585

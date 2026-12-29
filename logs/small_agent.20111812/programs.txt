@@ -1,0 +1,14 @@
+rotations
+dot_product_3
+dot_product_5
+lin_reg_4
+dot_product_8
+l2_distance_5
+unnamed_28
+max_4
+fc_2layer_4
+mlp_8_8_x2
+dense_16_x4
+dense_16_x8
+dense_32_x2
+dense_32_x4

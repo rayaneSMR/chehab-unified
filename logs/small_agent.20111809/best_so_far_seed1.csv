@@ -1,0 +1,1051 @@
+reward,seed,method,program,budget_share,episode,time_over_start,compilations,seconds
+best_so_far,1,random actions,0,0.1,0,0.79768,3,0.298
+best_so_far,1,random actions,0,0.1,1,0.76435,4,0.344
+best_so_far,1,random actions,0,0.1,2,0.78101,3,0.295
+best_so_far,1,random actions,0,0.3,0,0.38107,4,0.267
+best_so_far,1,random actions,0,0.3,1,0.38107,3,0.209
+best_so_far,1,random actions,0,0.3,2,0.38107,3,0.2
+best_so_far,1,random actions,0,0.4,0,1.0,4,0.224
+best_so_far,1,random actions,0,0.4,1,1.0,3,0.162
+best_so_far,1,random actions,0,0.4,2,1.0,4,0.23
+best_so_far,1,random actions,0,0.6,0,1.0,3,0.17
+best_so_far,1,random actions,0,0.6,1,1.0,3,0.159
+best_so_far,1,random actions,0,0.6,2,1.0,3,0.164
+best_so_far,1,random actions,0,0.9,0,1.0,4,0.233
+best_so_far,1,random actions,0,0.9,1,1.0,4,0.213
+best_so_far,1,random actions,0,0.9,2,1.0,4,0.212
+best_so_far,1,random actions,1,0.1,0,1.0,6,0.276
+best_so_far,1,random actions,1,0.1,1,1.0,8,0.567
+best_so_far,1,random actions,1,0.1,2,0.94061,9,0.509
+best_so_far,1,random actions,1,0.3,0,1.0,8,0.398
+best_so_far,1,random actions,1,0.3,1,1.0,8,0.421
+best_so_far,1,random actions,1,0.3,2,1.0,8,0.596
+best_so_far,1,random actions,1,0.4,0,1.0,8,0.589
+best_so_far,1,random actions,1,0.4,1,1.0,7,0.485
+best_so_far,1,random actions,1,0.4,2,1.0,7,0.485
+best_so_far,1,random actions,1,0.6,0,0.64328,8,0.329
+best_so_far,1,random actions,1,0.6,1,0.64328,10,0.57
+best_so_far,1,random actions,1,0.6,2,1.0,8,0.516
+best_so_far,1,random actions,1,0.9,0,1.0,9,0.576
+best_so_far,1,random actions,1,0.9,1,1.0,10,0.609
+best_so_far,1,random actions,1,0.9,2,1.0,8,0.54
+best_so_far,1,random actions,2,0.1,0,1.0,19,1.378
+best_so_far,1,random actions,2,0.1,1,0.93119,24,1.68
+best_so_far,1,random actions,2,0.1,2,1.0,6,0.424
+best_so_far,1,random actions,2,0.3,0,1.0,7,0.445
+best_so_far,1,random actions,2,0.3,1,1.0,8,0.489
+best_so_far,1,random actions,2,0.3,2,0.99365,22,1.431
+best_so_far,1,random actions,2,0.4,0,1.0,6,0.416
+best_so_far,1,random actions,2,0.4,1,0.84056,23,1.607
+best_so_far,1,random actions,2,0.4,2,1.0,29,3.025
+best_so_far,1,random actions,2,0.6,0,0.86199,5,0.415
+best_so_far,1,random actions,2,0.6,1,0.72398,85,10.284
+best_so_far,1,random actions,2,0.6,2,0.86199,6,0.462
+best_so_far,1,random actions,2,0.9,0,0.68747,25,1.881
+best_so_far,1,random actions,2,0.9,1,0.86199,7,0.505
+best_so_far,1,random actions,2,0.9,2,0.86199,9,0.603
+best_so_far,1,random actions,3,0.1,0,1.0,5,0.17
+best_so_far,1,random actions,3,0.1,1,1.0,5,0.169
+best_so_far,1,random actions,3,0.1,2,1.0,7,0.367
+best_so_far,1,random actions,3,0.3,0,1.0,7,0.369
+best_so_far,1,random actions,3,0.3,1,1.0,6,0.31
+best_so_far,1,random actions,3,0.3,2,1.0,9,0.842
+best_so_far,1,random actions,3,0.4,0,1.0,11,1.686
+best_so_far,1,random actions,3,0.4,1,1.0,5,0.172
+best_so_far,1,random actions,3,0.4,2,1.0,8,0.454
+best_so_far,1,random actions,3,0.6,0,1.0,9,0.87
+best_so_far,1,random actions,3,0.6,1,1.0,7,0.386
+best_so_far,1,random actions,3,0.6,2,1.0,5,0.194
+best_so_far,1,random actions,3,0.9,0,1.0,7,0.352
+best_so_far,1,random actions,3,0.9,1,1.0,5,0.177
+best_so_far,1,random actions,3,0.9,2,1.0,5,0.169
+best_so_far,1,random actions,4,0.1,0,0.95825,30,2.457
+best_so_far,1,random actions,4,0.1,1,0.95825,40,2.479
+best_so_far,1,random actions,4,0.1,2,0.87475,15,2.129
+best_so_far,1,random actions,4,0.3,0,1.0,24,2.484
+best_so_far,1,random actions,4,0.3,1,0.46191,33,2.675
+best_so_far,1,random actions,4,0.3,2,1.0,40,2.413
+best_so_far,1,random actions,4,0.4,0,0.63443,33,2.058
+best_so_far,1,random actions,4,0.4,1,0.73011,47,2.874
+best_so_far,1,random actions,4,0.4,2,0.63443,42,2.607
+best_so_far,1,random actions,4,0.6,0,0.53874,66,4.329
+best_so_far,1,random actions,4,0.6,1,0.32749,11,1.12
+best_so_far,1,random actions,4,0.6,2,0.32749,23,1.829
+best_so_far,1,random actions,4,0.9,0,0.32749,27,2.568
+best_so_far,1,random actions,4,0.9,1,0.53874,79,4.775
+best_so_far,1,random actions,4,0.9,2,0.32749,21,1.767
+best_so_far,1,random actions,5,0.1,0,0.82753,31,3.668
+best_so_far,1,random actions,5,0.1,1,0.83903,42,8.197
+best_so_far,1,random actions,5,0.1,2,1.0,14,1.198
+best_so_far,1,random actions,5,0.3,0,1.0,31,4.05
+best_so_far,1,random actions,5,0.3,1,1.0,13,1.006
+best_so_far,1,random actions,5,0.3,2,1.0,13,0.917
+best_so_far,1,random actions,5,0.4,0,0.94099,47,6.269
+best_so_far,1,random actions,5,0.4,1,1.0,11,0.913
+best_so_far,1,random actions,5,0.4,2,1.0,45,6.153
+best_so_far,1,random actions,5,0.6,0,0.72469,48,24.684
+best_so_far,1,random actions,5,0.6,1,0.86234,12,1.087
+best_so_far,1,random actions,5,0.6,2,0.86234,10,0.972
+best_so_far,1,random actions,5,0.9,0,0.71558,147,96.586
+best_so_far,1,random actions,5,0.9,1,0.86234,12,1.064
+best_so_far,1,random actions,5,0.9,2,0.72469,137,22.266
+best_so_far,1,random actions,6,0.1,0,0.82952,10,1.93
+best_so_far,1,random actions,6,0.1,1,0.81694,34,14.895
+best_so_far,1,random actions,6,0.1,2,0.6765,10,1.73
+best_so_far,1,random actions,6,0.3,0,0.84515,8,1.459
+best_so_far,1,random actions,6,0.3,1,1.0,12,2.559
+best_so_far,1,random actions,6,0.3,2,0.84515,9,1.664
+best_so_far,1,random actions,6,0.4,0,0.77349,11,1.65
+best_so_far,1,random actions,6,0.4,1,0.77993,12,2.093
+best_so_far,1,random actions,6,0.4,2,1.0,12,4.024
+best_so_far,1,random actions,6,0.6,0,0.77993,12,2.1
+best_so_far,1,random actions,6,0.6,1,0.81998,49,9.904
+best_so_far,1,random actions,6,0.6,2,0.77349,12,1.9
+best_so_far,1,random actions,6,0.9,0,0.77349,12,1.659
+best_so_far,1,random actions,6,0.9,1,0.77349,11,1.458
+best_so_far,1,random actions,6,0.9,2,0.77349,10,1.241
+best_so_far,1,random actions,7,0.1,0,0.97952,39,12.905
+best_so_far,1,random actions,7,0.1,1,0.9911,35,3.503
+best_so_far,1,random actions,7,0.1,2,0.95726,34,3.416
+best_so_far,1,random actions,7,0.3,0,0.9626,40,6.821
+best_so_far,1,random actions,7,0.3,1,0.80677,31,3.11
+best_so_far,1,random actions,7,0.3,2,1.0,31,3.006
+best_so_far,1,random actions,7,0.4,0,1.0,29,2.645
+best_so_far,1,random actions,7,0.4,1,1.0,28,2.742
+best_so_far,1,random actions,7,0.4,2,1.0,39,3.464
+best_so_far,1,random actions,7,0.6,0,1.0,61,5.987
+best_so_far,1,random actions,7,0.6,1,0.86865,63,11.685
+best_so_far,1,random actions,7,0.6,2,0.87975,79,25.879
+best_so_far,1,random actions,7,0.9,0,1.0,63,6.704
+best_so_far,1,random actions,7,0.9,1,1.0,59,6.554
+best_so_far,1,random actions,7,0.9,2,0.71181,150,61.644
+best_so_far,1,random actions,8,0.1,0,0.99543,53,6.267
+best_so_far,1,random actions,8,0.1,1,0.97258,53,6.542
+best_so_far,1,random actions,8,0.1,2,1.0,38,4.698
+best_so_far,1,random actions,8,0.3,0,1.0,54,4.628
+best_so_far,1,random actions,8,0.3,1,0.9802,45,4.831
+best_so_far,1,random actions,8,0.3,2,0.99086,41,3.509
+best_so_far,1,random actions,8,0.4,0,1.0,72,7.947
+best_so_far,1,random actions,8,0.4,1,1.0,65,6.283
+best_so_far,1,random actions,8,0.4,2,0.74159,64,9.224
+best_so_far,1,random actions,8,0.6,0,1.0,107,11.245
+best_so_far,1,random actions,8,0.6,1,1.0,106,12.491
+best_so_far,1,random actions,8,0.6,2,1.0,133,16.088
+best_so_far,1,random actions,8,0.9,0,1.0,148,17.954
+best_so_far,1,random actions,8,0.9,1,1.0,149,16.963
+best_so_far,1,random actions,8,0.9,2,0.34849,150,41.575
+best_so_far,1,random actions,9,0.1,0,1.0,53,28.598
+best_so_far,1,random actions,9,0.1,1,0.99249,60,28.612
+best_so_far,1,random actions,9,0.1,2,1.0,52,25.525
+best_so_far,1,random actions,9,0.3,0,0.95066,56,12.827
+best_so_far,1,random actions,9,0.3,1,0.92739,52,12.942
+best_so_far,1,random actions,9,0.3,2,1.0,65,22.154
+best_so_far,1,random actions,9,0.4,0,0.99624,53,13.767
+best_so_far,1,random actions,9,0.4,1,0.96307,54,12.461
+best_so_far,1,random actions,9,0.4,2,1.0,49,12.301
+best_so_far,1,random actions,9,0.6,0,0.99061,52,12.612
+best_so_far,1,random actions,9,0.6,1,0.97997,63,20.855
+best_so_far,1,random actions,9,0.6,2,1.0,53,13.46
+best_so_far,1,random actions,9,0.9,0,1.0,150,47.193
+best_so_far,1,random actions,9,0.9,1,1.0,151,46.336
+best_so_far,1,random actions,9,0.9,2,1.0,149,52.78
+best_so_far,1,random actions,10,0.1,0,0.99706,57,4.929
+best_so_far,1,random actions,10,0.1,1,1.0,59,6.311
+best_so_far,1,random actions,10,0.1,2,0.97266,53,4.637
+best_so_far,1,random actions,10,0.3,0,0.95443,60,5.148
+best_so_far,1,random actions,10,0.3,1,0.99609,54,5.062
+best_so_far,1,random actions,10,0.3,2,0.97136,51,5.5
+best_so_far,1,random actions,10,0.4,0,1.0,61,5.118
+best_so_far,1,random actions,10,0.4,1,0.95183,57,4.398
+best_so_far,1,random actions,10,0.4,2,0.99609,52,7.229
+best_so_far,1,random actions,10,0.6,0,0.96224,57,4.551
+best_so_far,1,random actions,10,0.6,1,0.97136,66,7.194
+best_so_far,1,random actions,10,0.6,2,1.0,54,5.532
+best_so_far,1,random actions,10,0.9,0,1.0,151,21.658
+best_so_far,1,random actions,10,0.9,1,1.0,151,21.871
+best_so_far,1,random actions,10,0.9,2,1.0,150,23.36
+best_so_far,1,random actions,11,0.1,0,0.98071,54,8.925
+best_so_far,1,random actions,11,0.1,1,0.98285,48,8.995
+best_so_far,1,random actions,11,0.1,2,1.0,39,6.43
+best_so_far,1,random actions,11,0.3,0,1.0,59,9.369
+best_so_far,1,random actions,11,0.3,1,1.0,62,13.32
+best_so_far,1,random actions,11,0.3,2,1.0,64,11.553
+best_so_far,1,random actions,11,0.4,0,0.99679,57,11.952
+best_so_far,1,random actions,11,0.4,1,0.94642,51,7.553
+best_so_far,1,random actions,11,0.4,2,1.0,60,12.908
+best_so_far,1,random actions,11,0.6,0,1.0,66,21.791
+best_so_far,1,random actions,11,0.6,1,1.0,58,8.495
+best_so_far,1,random actions,11,0.6,2,0.98071,49,8.589
+best_so_far,1,random actions,11,0.9,0,1.0,151,37.881
+best_so_far,1,random actions,11,0.9,1,1.0,149,67.077
+best_so_far,1,random actions,11,0.9,2,1.0,151,90.192
+best_so_far,1,random actions,12,0.1,0,1.0,68,8.498
+best_so_far,1,random actions,12,0.1,1,0.99599,71,9.175
+best_so_far,1,random actions,12,0.1,2,0.99399,64,8.199
+best_so_far,1,random actions,12,0.3,0,0.99198,73,12.478
+best_so_far,1,random actions,12,0.3,1,0.99599,72,9.043
+best_so_far,1,random actions,12,0.3,2,0.99399,68,8.666
+best_so_far,1,random actions,12,0.4,0,0.97996,77,10.297
+best_so_far,1,random actions,12,0.4,1,1.0,64,8.141
+best_so_far,1,random actions,12,0.4,2,0.97595,72,8.947
+best_so_far,1,random actions,12,0.6,0,0.96794,69,8.6
+best_so_far,1,random actions,12,0.6,1,1.0,80,25.395
+best_so_far,1,random actions,12,0.6,2,0.98792,62,7.685
+best_so_far,1,random actions,12,0.9,0,1.0,149,77.019
+best_so_far,1,random actions,12,0.9,1,1.0,150,42.011
+best_so_far,1,random actions,12,0.9,2,1.0,149,30.799
+best_so_far,1,random actions,13,0.1,0,0.99015,56,14.607
+best_so_far,1,random actions,13,0.1,1,0.98753,58,13.753
+best_so_far,1,random actions,13,0.1,2,1.0,68,18.24
+best_so_far,1,random actions,13,0.3,0,0.97768,75,18.183
+best_so_far,1,random actions,13,0.3,1,0.97243,71,21.143
+best_so_far,1,random actions,13,0.3,2,0.99311,62,13.964
+best_so_far,1,random actions,13,0.4,0,0.99478,73,19.031
+best_so_far,1,random actions,13,0.4,1,1.0,68,19.475
+best_so_far,1,random actions,13,0.4,2,1.0,66,15.473
+best_so_far,1,random actions,13,0.6,0,1.0,62,14.396
+best_so_far,1,random actions,13,0.6,1,0.99836,62,13.99
+best_so_far,1,random actions,13,0.6,2,1.0,66,15.869
+best_so_far,1,random actions,13,0.9,0,1.0,151,35.948
+best_so_far,1,random actions,13,0.9,1,1.0,151,135.265
+best_so_far,1,random actions,13,0.9,2,1.0,151,48.524
+best_so_far,1,"network, not trained",0,0.1,0,0.90001,2,0.128
+best_so_far,1,"network, not trained",0,0.1,1,0.73102,4,0.547
+best_so_far,1,"network, not trained",0,0.1,2,0.86669,4,0.526
+best_so_far,1,"network, not trained",0,0.3,0,0.53105,4,0.477
+best_so_far,1,"network, not trained",0,0.3,1,0.38107,3,0.281
+best_so_far,1,"network, not trained",0,0.3,2,0.90001,3,0.228
+best_so_far,1,"network, not trained",0,0.4,0,1.0,2,0.112
+best_so_far,1,"network, not trained",0,0.4,1,1.0,3,0.156
+best_so_far,1,"network, not trained",0,0.4,2,1.0,4,0.235
+best_so_far,1,"network, not trained",0,0.6,0,1.0,3,0.182
+best_so_far,1,"network, not trained",0,0.6,1,1.0,3,0.181
+best_so_far,1,"network, not trained",0,0.6,2,1.0,1,0.064
+best_so_far,1,"network, not trained",0,0.9,0,1.0,4,0.229
+best_so_far,1,"network, not trained",0,0.9,1,1.0,4,0.234
+best_so_far,1,"network, not trained",0,0.9,2,1.0,4,0.228
+best_so_far,1,"network, not trained",1,0.1,0,1.0,8,0.781
+best_so_far,1,"network, not trained",1,0.1,1,0.94061,8,0.746
+best_so_far,1,"network, not trained",1,0.1,2,0.70306,9,0.663
+best_so_far,1,"network, not trained",1,0.3,0,1.0,8,0.455
+best_so_far,1,"network, not trained",1,0.3,1,1.0,10,1.099
+best_so_far,1,"network, not trained",1,0.3,2,1.0,7,0.463
+best_so_far,1,"network, not trained",1,0.4,0,1.0,3,0.134
+best_so_far,1,"network, not trained",1,0.4,1,1.0,8,0.735
+best_so_far,1,"network, not trained",1,0.4,2,1.0,2,0.081
+best_so_far,1,"network, not trained",1,0.6,0,1.0,7,0.865
+best_so_far,1,"network, not trained",1,0.6,1,1.0,7,0.556
+best_so_far,1,"network, not trained",1,0.6,2,1.0,8,0.486
+best_so_far,1,"network, not trained",1,0.9,0,0.53997,9,0.565
+best_so_far,1,"network, not trained",1,0.9,1,0.53997,7,0.477
+best_so_far,1,"network, not trained",1,0.9,2,0.53997,6,0.292
+best_so_far,1,"network, not trained",2,0.1,0,0.96559,31,3.907
+best_so_far,1,"network, not trained",2,0.1,1,1.0,6,0.754
+best_so_far,1,"network, not trained",2,0.1,2,0.93119,10,0.732
+best_so_far,1,"network, not trained",2,0.3,0,1.0,5,0.379
+best_so_far,1,"network, not trained",2,0.3,1,1.0,6,0.938
+best_so_far,1,"network, not trained",2,0.3,2,1.0,8,0.58
+best_so_far,1,"network, not trained",2,0.4,0,0.84056,20,1.663
+best_so_far,1,"network, not trained",2,0.4,1,1.0,3,0.125
+best_so_far,1,"network, not trained",2,0.4,2,1.0,12,1.351
+best_so_far,1,"network, not trained",2,0.6,0,0.86199,6,0.311
+best_so_far,1,"network, not trained",2,0.6,1,0.86199,2,0.095
+best_so_far,1,"network, not trained",2,0.6,2,0.68747,15,1.049
+best_so_far,1,"network, not trained",2,0.9,0,0.86199,7,0.347
+best_so_far,1,"network, not trained",2,0.9,1,0.68747,23,2.005
+best_so_far,1,"network, not trained",2,0.9,2,0.86199,6,0.509
+best_so_far,1,"network, not trained",3,0.1,0,1.0,5,0.191
+best_so_far,1,"network, not trained",3,0.1,1,1.0,6,0.363
+best_so_far,1,"network, not trained",3,0.1,2,1.0,7,0.457
+best_so_far,1,"network, not trained",3,0.3,0,1.0,10,1.747
+best_so_far,1,"network, not trained",3,0.3,1,1.0,10,1.132
+best_so_far,1,"network, not trained",3,0.3,2,1.0,5,0.211
+best_so_far,1,"network, not trained",3,0.4,0,1.0,5,0.207
+best_so_far,1,"network, not trained",3,0.4,1,1.0,2,0.122
+best_so_far,1,"network, not trained",3,0.4,2,1.0,5,0.202
+best_so_far,1,"network, not trained",3,0.6,0,1.0,5,0.187
+best_so_far,1,"network, not trained",3,0.6,1,1.0,5,0.192
+best_so_far,1,"network, not trained",3,0.6,2,1.0,5,0.194
+best_so_far,1,"network, not trained",3,0.9,0,1.0,6,0.333
+best_so_far,1,"network, not trained",3,0.9,1,1.0,1,0.05
+best_so_far,1,"network, not trained",3,0.9,2,1.0,11,1.727
+best_so_far,1,"network, not trained",4,0.1,0,1.0,11,1.083
+best_so_far,1,"network, not trained",4,0.1,1,0.93737,23,2.094
+best_so_far,1,"network, not trained",4,0.1,2,0.95825,16,1.193
+best_so_far,1,"network, not trained",4,0.3,0,1.0,2,0.113
+best_so_far,1,"network, not trained",4,0.3,1,0.46191,16,1.554
+best_so_far,1,"network, not trained",4,0.3,2,1.0,15,1.61
+best_so_far,1,"network, not trained",4,0.4,0,1.0,14,1.076
+best_so_far,1,"network, not trained",4,0.4,1,1.0,2,0.198
+best_so_far,1,"network, not trained",4,0.4,2,1.0,8,0.664
+best_so_far,1,"network, not trained",4,0.6,0,0.53874,54,3.893
+best_so_far,1,"network, not trained",4,0.6,1,0.32749,18,1.655
+best_so_far,1,"network, not trained",4,0.6,2,0.32749,14,1.216
+best_so_far,1,"network, not trained",4,0.9,0,0.24123,9,1.011
+best_so_far,1,"network, not trained",4,0.9,1,0.53874,25,1.584
+best_so_far,1,"network, not trained",4,0.9,2,0.32749,15,1.229
+best_so_far,1,"network, not trained",5,0.1,0,0.96551,8,1.261
+best_so_far,1,"network, not trained",5,0.1,1,0.93101,6,0.482
+best_so_far,1,"network, not trained",5,0.1,2,1.0,8,1.372
+best_so_far,1,"network, not trained",5,0.3,0,1.0,4,0.4
+best_so_far,1,"network, not trained",5,0.3,1,1.0,3,0.272
+best_so_far,1,"network, not trained",5,0.3,2,1.0,14,5.381
+best_so_far,1,"network, not trained",5,0.4,0,1.0,9,1.726
+best_so_far,1,"network, not trained",5,0.4,1,1.0,12,1.177
+best_so_far,1,"network, not trained",5,0.4,2,1.0,10,1.066
+best_so_far,1,"network, not trained",5,0.6,0,0.86234,5,0.395
+best_so_far,1,"network, not trained",5,0.6,1,0.86234,5,0.342
+best_so_far,1,"network, not trained",5,0.6,2,0.86234,4,0.322
+best_so_far,1,"network, not trained",5,0.9,0,0.86234,2,0.135
+best_so_far,1,"network, not trained",5,0.9,1,0.86234,4,0.281
+best_so_far,1,"network, not trained",5,0.9,2,0.86234,16,1.634
+best_so_far,1,"network, not trained",6,0.1,0,0.99664,12,3.33
+best_so_far,1,"network, not trained",6,0.1,1,0.80436,29,4.425
+best_so_far,1,"network, not trained",6,0.1,2,0.96728,7,0.824
+best_so_far,1,"network, not trained",6,0.3,0,1.0,11,2.392
+best_so_far,1,"network, not trained",6,0.3,1,0.81354,19,2.165
+best_so_far,1,"network, not trained",6,0.3,2,0.84515,8,1.085
+best_so_far,1,"network, not trained",6,0.4,0,0.84515,9,2.067
+best_so_far,1,"network, not trained",6,0.4,1,1.0,2,0.211
+best_so_far,1,"network, not trained",6,0.4,2,0.81354,18,6.352
+best_so_far,1,"network, not trained",6,0.6,0,1.0,1,0.081
+best_so_far,1,"network, not trained",6,0.6,1,0.9315,12,3.786
+best_so_far,1,"network, not trained",6,0.6,2,0.77349,10,1.631
+best_so_far,1,"network, not trained",6,0.9,0,0.81354,32,13.625
+best_so_far,1,"network, not trained",6,0.9,1,0.9315,11,1.888
+best_so_far,1,"network, not trained",6,0.9,2,0.89729,2,0.153
+best_so_far,1,"network, not trained",7,0.1,0,0.94123,14,1.731
+best_so_far,1,"network, not trained",7,0.1,1,1.0,12,1.225
+best_so_far,1,"network, not trained",7,0.1,2,0.98219,10,0.922
+best_so_far,1,"network, not trained",7,0.3,0,1.0,21,2.646
+best_so_far,1,"network, not trained",7,0.3,1,0.97863,26,3.109
+best_so_far,1,"network, not trained",7,0.3,2,0.71295,45,8.759
+best_so_far,1,"network, not trained",7,0.4,0,1.0,6,0.578
+best_so_far,1,"network, not trained",7,0.4,1,1.0,22,3.387
+best_so_far,1,"network, not trained",7,0.4,2,1.0,6,0.612
+best_so_far,1,"network, not trained",7,0.6,0,1.0,4,0.354
+best_so_far,1,"network, not trained",7,0.6,1,1.0,3,0.268
+best_so_far,1,"network, not trained",7,0.6,2,1.0,4,0.272
+best_so_far,1,"network, not trained",7,0.9,0,0.71181,30,9.843
+best_so_far,1,"network, not trained",7,0.9,1,1.0,3,0.259
+best_so_far,1,"network, not trained",7,0.9,2,1.0,6,0.449
+best_so_far,1,"network, not trained",8,0.1,0,0.96801,7,0.587
+best_so_far,1,"network, not trained",8,0.1,1,1.0,32,4.24
+best_so_far,1,"network, not trained",8,0.1,2,1.0,1,0.064
+best_so_far,1,"network, not trained",8,0.3,0,0.95317,38,5.191
+best_so_far,1,"network, not trained",8,0.3,1,0.5386,13,1.811
+best_so_far,1,"network, not trained",8,0.3,2,0.33116,18,5.002
+best_so_far,1,"network, not trained",8,0.4,0,1.0,21,2.738
+best_so_far,1,"network, not trained",8,0.4,1,1.0,30,8.966
+best_so_far,1,"network, not trained",8,0.4,2,1.0,5,0.596
+best_so_far,1,"network, not trained",8,0.6,0,0.55813,38,6.66
+best_so_far,1,"network, not trained",8,0.6,1,0.34849,81,27.738
+best_so_far,1,"network, not trained",8,0.6,2,1.0,13,1.046
+best_so_far,1,"network, not trained",8,0.9,0,1.0,19,2.0
+best_so_far,1,"network, not trained",8,0.9,1,1.0,90,10.48
+best_so_far,1,"network, not trained",8,0.9,2,1.0,16,1.421
+best_so_far,1,"network, not trained",9,0.1,0,1.0,7,1.278
+best_so_far,1,"network, not trained",9,0.1,1,1.0,10,1.931
+best_so_far,1,"network, not trained",9,0.1,2,0.95743,4,0.742
+best_so_far,1,"network, not trained",9,0.3,0,0.94491,2,0.28
+best_so_far,1,"network, not trained",9,0.3,1,0.93991,10,2.583
+best_so_far,1,"network, not trained",9,0.3,2,0.89797,12,2.402
+best_so_far,1,"network, not trained",9,0.4,0,0.94992,2,0.33
+best_so_far,1,"network, not trained",9,0.4,1,0.99195,24,5.234
+best_so_far,1,"network, not trained",9,0.4,2,1.0,29,7.187
+best_so_far,1,"network, not trained",9,0.6,0,0.95743,25,5.759
+best_so_far,1,"network, not trained",9,0.6,1,0.96228,32,8.252
+best_so_far,1,"network, not trained",9,0.6,2,0.95743,2,0.266
+best_so_far,1,"network, not trained",9,0.9,0,1.0,44,9.96
+best_so_far,1,"network, not trained",9,0.9,1,1.0,20,4.558
+best_so_far,1,"network, not trained",9,0.9,2,1.0,24,5.194
+best_so_far,1,"network, not trained",10,0.1,0,0.97917,34,3.591
+best_so_far,1,"network, not trained",10,0.1,1,1.0,55,6.957
+best_so_far,1,"network, not trained",10,0.1,2,1.0,32,4.541
+best_so_far,1,"network, not trained",10,0.3,0,0.98307,16,1.312
+best_so_far,1,"network, not trained",10,0.3,1,0.95183,38,5.987
+best_so_far,1,"network, not trained",10,0.3,2,0.95899,46,4.822
+best_so_far,1,"network, not trained",10,0.4,0,0.99023,32,3.533
+best_so_far,1,"network, not trained",10,0.4,1,1.0,28,2.244
+best_so_far,1,"network, not trained",10,0.4,2,0.9349,42,4.466
+best_so_far,1,"network, not trained",10,0.6,0,1.0,15,1.454
+best_so_far,1,"network, not trained",10,0.6,1,0.97266,59,6.672
+best_so_far,1,"network, not trained",10,0.6,2,1.0,38,5.897
+best_so_far,1,"network, not trained",10,0.9,0,1.0,75,11.825
+best_so_far,1,"network, not trained",10,0.9,1,1.0,33,3.147
+best_so_far,1,"network, not trained",10,0.9,2,1.0,40,4.339
+best_so_far,1,"network, not trained",11,0.1,0,1.0,37,5.485
+best_so_far,1,"network, not trained",11,0.1,1,1.0,29,4.289
+best_so_far,1,"network, not trained",11,0.1,2,0.97428,56,9.997
+best_so_far,1,"network, not trained",11,0.3,0,0.97214,21,3.068
+best_so_far,1,"network, not trained",11,0.3,1,1.0,1,0.102
+best_so_far,1,"network, not trained",11,0.3,2,0.95829,19,2.324
+best_so_far,1,"network, not trained",11,0.4,0,1.0,22,2.981
+best_so_far,1,"network, not trained",11,0.4,1,0.98714,16,2.231
+best_so_far,1,"network, not trained",11,0.4,2,0.99571,16,2.777
+best_so_far,1,"network, not trained",11,0.6,0,1.0,30,10.84
+best_so_far,1,"network, not trained",11,0.6,1,0.97428,66,13.958
+best_so_far,1,"network, not trained",11,0.6,2,0.99357,1,0.101
+best_so_far,1,"network, not trained",11,0.9,0,1.0,48,8.102
+best_so_far,1,"network, not trained",11,0.9,1,1.0,26,4.026
+best_so_far,1,"network, not trained",11,0.9,2,1.0,12,1.268
+best_so_far,1,"network, not trained",12,0.1,0,1.0,43,7.791
+best_so_far,1,"network, not trained",12,0.1,1,0.98397,36,5.908
+best_so_far,1,"network, not trained",12,0.1,2,0.99393,22,3.043
+best_so_far,1,"network, not trained",12,0.3,0,1.0,69,20.735
+best_so_far,1,"network, not trained",12,0.3,1,0.96182,69,11.795
+best_so_far,1,"network, not trained",12,0.3,2,1.0,1,0.244
+best_so_far,1,"network, not trained",12,0.4,0,0.99599,31,5.0
+best_so_far,1,"network, not trained",12,0.4,1,0.98798,10,1.153
+best_so_far,1,"network, not trained",12,0.4,2,1.0,38,4.782
+best_so_far,1,"network, not trained",12,0.6,0,1.0,41,9.097
+best_so_far,1,"network, not trained",12,0.6,1,1.0,27,4.296
+best_so_far,1,"network, not trained",12,0.6,2,0.98998,56,11.369
+best_so_far,1,"network, not trained",12,0.9,0,1.0,5,0.468
+best_so_far,1,"network, not trained",12,0.9,1,1.0,4,0.352
+best_so_far,1,"network, not trained",12,0.9,2,1.0,22,2.598
+best_so_far,1,"network, not trained",13,0.1,0,0.96914,46,11.915
+best_so_far,1,"network, not trained",13,0.1,1,0.98621,3,0.641
+best_so_far,1,"network, not trained",13,0.1,2,1.0,2,0.343
+best_so_far,1,"network, not trained",13,0.3,0,0.97571,16,4.073
+best_so_far,1,"network, not trained",13,0.3,1,1.0,3,0.544
+best_so_far,1,"network, not trained",13,0.3,2,1.0,1,0.143
+best_so_far,1,"network, not trained",13,0.4,0,0.98785,36,8.97
+best_so_far,1,"network, not trained",13,0.4,1,0.98291,17,3.805
+best_so_far,1,"network, not trained",13,0.4,2,0.97077,49,18.669
+best_so_far,1,"network, not trained",13,0.6,0,1.0,12,2.45
+best_so_far,1,"network, not trained",13,0.6,1,0.9675,23,6.681
+best_so_far,1,"network, not trained",13,0.6,2,1.0,20,6.165
+best_so_far,1,"network, not trained",13,0.9,0,1.0,14,3.008
+best_so_far,1,"network, not trained",13,0.9,1,1.0,17,5.245
+best_so_far,1,"network, not trained",13,0.9,2,1.0,30,6.087
+best_so_far,1,"simple rule, no rewriting",0,0.1,0,0.80003,1,0.006
+best_so_far,1,"simple rule, no rewriting",0,0.3,0,0.50007,1,0.006
+best_so_far,1,"simple rule, no rewriting",0,0.4,0,1.0,1,0.006
+best_so_far,1,"simple rule, no rewriting",0,0.6,0,1.0,1,0.006
+best_so_far,1,"simple rule, no rewriting",0,0.9,0,1.0,1,0.005
+best_so_far,1,"simple rule, no rewriting",1,0.1,0,0.58428,1,0.011
+best_so_far,1,"simple rule, no rewriting",1,0.3,0,1.0,1,0.005
+best_so_far,1,"simple rule, no rewriting",1,0.4,0,1.0,1,0.009
+best_so_far,1,"simple rule, no rewriting",1,0.6,0,1.0,1,0.005
+best_so_far,1,"simple rule, no rewriting",1,0.9,0,1.0,1,0.005
+best_so_far,1,"simple rule, no rewriting",2,0.1,0,0.62153,1,0.008
+best_so_far,1,"simple rule, no rewriting",2,0.3,0,1.0,1,0.008
+best_so_far,1,"simple rule, no rewriting",2,0.4,0,1.0,1,0.007
+best_so_far,1,"simple rule, no rewriting",2,0.6,0,1.0,1,0.01
+best_so_far,1,"simple rule, no rewriting",2,0.9,0,1.0,1,0.007
+best_so_far,1,"simple rule, no rewriting",3,0.1,0,1.0,1,0.007
+best_so_far,1,"simple rule, no rewriting",3,0.3,0,1.0,1,0.003
+best_so_far,1,"simple rule, no rewriting",3,0.4,0,1.0,1,0.007
+best_so_far,1,"simple rule, no rewriting",3,0.6,0,1.0,1,0.005
+best_so_far,1,"simple rule, no rewriting",3,0.9,0,1.0,1,0.004
+best_so_far,1,"simple rule, no rewriting",4,0.1,0,0.62424,1,0.012
+best_so_far,1,"simple rule, no rewriting",4,0.3,0,1.0,1,0.014
+best_so_far,1,"simple rule, no rewriting",4,0.4,0,1.0,1,0.018
+best_so_far,1,"simple rule, no rewriting",4,0.6,0,1.0,1,0.01
+best_so_far,1,"simple rule, no rewriting",4,0.9,0,1.0,1,0.015
+best_so_far,1,"simple rule, no rewriting",5,0.1,0,0.62056,1,0.017
+best_so_far,1,"simple rule, no rewriting",5,0.3,0,1.0,1,0.009
+best_so_far,1,"simple rule, no rewriting",5,0.4,0,1.0,1,0.01
+best_so_far,1,"simple rule, no rewriting",5,0.6,0,1.0,1,0.009
+best_so_far,1,"simple rule, no rewriting",5,0.9,0,1.0,1,0.008
+best_so_far,1,"simple rule, no rewriting",6,0.1,0,0.37086,1,0.031
+best_so_far,1,"simple rule, no rewriting",6,0.3,0,1.0,1,0.021
+best_so_far,1,"simple rule, no rewriting",6,0.4,0,1.0,1,0.029
+best_so_far,1,"simple rule, no rewriting",6,0.6,0,1.0,1,0.02
+best_so_far,1,"simple rule, no rewriting",6,0.9,0,1.0,1,0.019
+best_so_far,1,"simple rule, no rewriting",7,0.1,0,0.41318,1,0.03
+best_so_far,1,"simple rule, no rewriting",7,0.3,0,0.29118,1,0.031
+best_so_far,1,"simple rule, no rewriting",7,0.4,0,1.0,1,0.018
+best_so_far,1,"simple rule, no rewriting",7,0.6,0,1.0,1,0.022
+best_so_far,1,"simple rule, no rewriting",7,0.9,0,1.0,1,0.024
+best_so_far,1,"simple rule, no rewriting",8,0.1,0,0.43339,1,0.047
+best_so_far,1,"simple rule, no rewriting",8,0.3,0,0.34352,1,0.052
+best_so_far,1,"simple rule, no rewriting",8,0.4,0,1.0,1,0.03
+best_so_far,1,"simple rule, no rewriting",8,0.6,0,1.0,1,0.044
+best_so_far,1,"simple rule, no rewriting",8,0.9,0,1.0,1,0.032
+best_so_far,1,"simple rule, no rewriting",9,0.1,0,0.74147,1,0.08
+best_so_far,1,"simple rule, no rewriting",9,0.3,0,0.56871,1,0.08
+best_so_far,1,"simple rule, no rewriting",9,0.4,0,0.49109,1,0.231
+best_so_far,1,"simple rule, no rewriting",9,0.6,0,0.21566,1,0.095
+best_so_far,1,"simple rule, no rewriting",9,0.9,0,1.0,1,0.069
+best_so_far,1,"simple rule, no rewriting",10,0.1,0,0.71551,1,0.054
+best_so_far,1,"simple rule, no rewriting",10,0.3,0,0.62046,1,0.055
+best_so_far,1,"simple rule, no rewriting",10,0.4,0,0.55276,1,0.052
+best_so_far,1,"simple rule, no rewriting",10,0.6,0,0.36982,1,0.055
+best_so_far,1,"simple rule, no rewriting",10,0.9,0,1.0,1,0.043
+best_so_far,1,"simple rule, no rewriting",11,0.1,0,0.68817,1,0.07
+best_so_far,1,"simple rule, no rewriting",11,0.3,0,0.59816,1,0.067
+best_so_far,1,"simple rule, no rewriting",11,0.4,0,0.53708,1,0.067
+best_so_far,1,"simple rule, no rewriting",11,0.6,0,0.36348,1,0.079
+best_so_far,1,"simple rule, no rewriting",11,0.9,0,1.0,1,0.043
+best_so_far,1,"simple rule, no rewriting",12,0.1,0,0.68541,1,0.133
+best_so_far,1,"simple rule, no rewriting",12,0.3,0,0.61728,1,0.141
+best_so_far,1,"simple rule, no rewriting",12,0.4,0,0.56718,1,0.149
+best_so_far,1,"simple rule, no rewriting",12,0.6,0,0.4149,1,0.167
+best_so_far,1,"simple rule, no rewriting",12,0.9,0,1.0,1,0.059
+best_so_far,1,"simple rule, no rewriting",13,0.1,0,0.7167,1,0.157
+best_so_far,1,"simple rule, no rewriting",13,0.3,0,0.64777,1,0.161
+best_so_far,1,"simple rule, no rewriting",13,0.4,0,0.59656,1,0.161
+best_so_far,1,"simple rule, no rewriting",13,0.6,0,0.43899,1,0.198
+best_so_far,1,"simple rule, no rewriting",13,0.9,0,1.0,1,0.091
+best_so_far,1,"rewrites, then simple rule",0,0.1,0,0.58104,3,0.066
+best_so_far,1,"rewrites, then simple rule",0,0.1,1,0.58104,3,0.064
+best_so_far,1,"rewrites, then simple rule",0,0.3,0,0.34058,3,0.063
+best_so_far,1,"rewrites, then simple rule",0,0.3,1,0.34058,3,0.072
+best_so_far,1,"rewrites, then simple rule",0,0.4,0,1.0,4,0.077
+best_so_far,1,"rewrites, then simple rule",0,0.4,1,1.0,4,0.083
+best_so_far,1,"rewrites, then simple rule",0,0.6,0,1.0,3,0.071
+best_so_far,1,"rewrites, then simple rule",0,0.6,1,1.0,3,0.063
+best_so_far,1,"rewrites, then simple rule",0,0.9,0,1.0,3,0.07
+best_so_far,1,"rewrites, then simple rule",0,0.9,1,1.0,3,0.066
+best_so_far,1,"rewrites, then simple rule",1,0.1,0,0.58428,8,0.077
+best_so_far,1,"rewrites, then simple rule",1,0.1,1,0.58428,9,0.14
+best_so_far,1,"rewrites, then simple rule",1,0.3,0,1.0,7,0.159
+best_so_far,1,"rewrites, then simple rule",1,0.3,1,1.0,8,0.067
+best_so_far,1,"rewrites, then simple rule",1,0.4,0,0.89844,7,0.071
+best_so_far,1,"rewrites, then simple rule",1,0.4,1,1.0,9,0.318
+best_so_far,1,"rewrites, then simple rule",1,0.6,0,0.64328,8,0.082
+best_so_far,1,"rewrites, then simple rule",1,0.6,1,1.0,8,0.145
+best_so_far,1,"rewrites, then simple rule",1,0.9,0,1.0,9,0.159
+best_so_far,1,"rewrites, then simple rule",1,0.9,1,1.0,8,0.148
+best_so_far,1,"rewrites, then simple rule",2,0.1,0,0.62153,6,0.134
+best_so_far,1,"rewrites, then simple rule",2,0.1,1,0.62153,21,0.245
+best_so_far,1,"rewrites, then simple rule",2,0.3,0,1.0,6,0.175
+best_so_far,1,"rewrites, then simple rule",2,0.3,1,1.0,6,0.172
+best_so_far,1,"rewrites, then simple rule",2,0.4,0,1.0,6,0.178
+best_so_far,1,"rewrites, then simple rule",2,0.4,1,1.0,33,0.457
+best_so_far,1,"rewrites, then simple rule",2,0.6,0,0.86199,6,0.138
+best_so_far,1,"rewrites, then simple rule",2,0.6,1,0.86199,8,0.161
+best_so_far,1,"rewrites, then simple rule",2,0.9,0,0.66276,41,0.5
+best_so_far,1,"rewrites, then simple rule",2,0.9,1,0.86199,6,0.141
+best_so_far,1,"rewrites, then simple rule",3,0.1,0,1.0,8,0.081
+best_so_far,1,"rewrites, then simple rule",3,0.1,1,1.0,5,0.058
+best_so_far,1,"rewrites, then simple rule",3,0.3,0,1.0,5,0.055
+best_so_far,1,"rewrites, then simple rule",3,0.3,1,1.0,5,0.049
+best_so_far,1,"rewrites, then simple rule",3,0.4,0,1.0,6,0.061
+best_so_far,1,"rewrites, then simple rule",3,0.4,1,1.0,5,0.057
+best_so_far,1,"rewrites, then simple rule",3,0.6,0,1.0,5,0.053
+best_so_far,1,"rewrites, then simple rule",3,0.6,1,1.0,5,0.057
+best_so_far,1,"rewrites, then simple rule",3,0.9,0,1.0,5,0.051
+best_so_far,1,"rewrites, then simple rule",3,0.9,1,1.0,5,0.057
+best_so_far,1,"rewrites, then simple rule",4,0.1,0,0.62424,42,0.463
+best_so_far,1,"rewrites, then simple rule",4,0.1,1,0.62424,18,0.269
+best_so_far,1,"rewrites, then simple rule",4,0.3,0,0.68227,39,0.471
+best_so_far,1,"rewrites, then simple rule",4,0.3,1,0.46191,13,0.252
+best_so_far,1,"rewrites, then simple rule",4,0.4,0,0.61453,15,0.375
+best_so_far,1,"rewrites, then simple rule",4,0.4,1,0.63443,37,0.459
+best_so_far,1,"rewrites, then simple rule",4,0.6,0,0.53874,34,0.4
+best_so_far,1,"rewrites, then simple rule",4,0.6,1,0.53874,37,0.442
+best_so_far,1,"rewrites, then simple rule",4,0.9,0,0.53874,40,0.452
+best_so_far,1,"rewrites, then simple rule",4,0.9,1,0.32749,15,0.228
+best_so_far,1,"rewrites, then simple rule",5,0.1,0,0.62056,41,0.764
+best_so_far,1,"rewrites, then simple rule",5,0.1,1,0.62056,44,0.734
+best_so_far,1,"rewrites, then simple rule",5,0.3,0,1.0,49,1.209
+best_so_far,1,"rewrites, then simple rule",5,0.3,1,0.99703,37,0.758
+best_so_far,1,"rewrites, then simple rule",5,0.4,0,0.8891,46,0.952
+best_so_far,1,"rewrites, then simple rule",5,0.4,1,0.94099,50,1.347
+best_so_far,1,"rewrites, then simple rule",5,0.6,0,0.86234,12,0.261
+best_so_far,1,"rewrites, then simple rule",5,0.6,1,0.86234,11,0.25
+best_so_far,1,"rewrites, then simple rule",5,0.9,0,0.71558,46,0.926
+best_so_far,1,"rewrites, then simple rule",5,0.9,1,0.86234,13,0.253
+best_so_far,1,"rewrites, then simple rule",6,0.1,0,0.2989,14,0.412
+best_so_far,1,"rewrites, then simple rule",6,0.1,1,0.2989,51,9.071
+best_so_far,1,"rewrites, then simple rule",6,0.3,0,0.84515,11,0.414
+best_so_far,1,"rewrites, then simple rule",6,0.3,1,0.89729,12,0.429
+best_so_far,1,"rewrites, then simple rule",6,0.4,0,0.67865,51,8.051
+best_so_far,1,"rewrites, then simple rule",6,0.4,1,0.89729,11,0.403
+best_so_far,1,"rewrites, then simple rule",6,0.6,0,0.84515,8,0.251
+best_so_far,1,"rewrites, then simple rule",6,0.6,1,0.81354,10,0.328
+best_so_far,1,"rewrites, then simple rule",6,0.9,0,0.88692,10,0.344
+best_so_far,1,"rewrites, then simple rule",6,0.9,1,0.7396,19,1.056
+best_so_far,1,"rewrites, then simple rule",7,0.1,0,0.41318,50,6.066
+best_so_far,1,"rewrites, then simple rule",7,0.1,1,0.41318,49,1.993
+best_so_far,1,"rewrites, then simple rule",7,0.3,0,0.29118,29,1.229
+best_so_far,1,"rewrites, then simple rule",7,0.3,1,0.29118,50,2.422
+best_so_far,1,"rewrites, then simple rule",7,0.4,0,1.0,50,5.008
+best_so_far,1,"rewrites, then simple rule",7,0.4,1,1.0,50,2.531
+best_so_far,1,"rewrites, then simple rule",7,0.6,0,1.0,32,0.773
+best_so_far,1,"rewrites, then simple rule",7,0.6,1,0.71181,51,2.675
+best_so_far,1,"rewrites, then simple rule",7,0.9,0,1.0,33,0.794
+best_so_far,1,"rewrites, then simple rule",7,0.9,1,1.0,31,0.77
+best_so_far,1,"rewrites, then simple rule",8,0.1,0,0.43339,46,13.004
+best_so_far,1,"rewrites, then simple rule",8,0.1,1,0.43339,50,8.417
+best_so_far,1,"rewrites, then simple rule",8,0.3,0,0.34352,50,9.398
+best_so_far,1,"rewrites, then simple rule",8,0.3,1,0.34352,50,8.651
+best_so_far,1,"rewrites, then simple rule",8,0.4,0,1.0,44,5.866
+best_so_far,1,"rewrites, then simple rule",8,0.4,1,0.43797,49,18.575
+best_so_far,1,"rewrites, then simple rule",8,0.6,0,0.55813,49,8.906
+best_so_far,1,"rewrites, then simple rule",8,0.6,1,0.54659,51,12.079
+best_so_far,1,"rewrites, then simple rule",8,0.9,0,1.0,48,5.059
+best_so_far,1,"rewrites, then simple rule",8,0.9,1,1.0,48,5.097
+best_so_far,1,"rewrites, then simple rule",9,0.1,0,0.74147,51,21.595
+best_so_far,1,"rewrites, then simple rule",9,0.1,1,0.74147,50,13.928
+best_so_far,1,"rewrites, then simple rule",9,0.3,0,0.35463,51,17.23
+best_so_far,1,"rewrites, then simple rule",9,0.3,1,0.4577,49,13.106
+best_so_far,1,"rewrites, then simple rule",9,0.4,0,0.30505,51,15.884
+best_so_far,1,"rewrites, then simple rule",9,0.4,1,0.28176,50,14.646
+best_so_far,1,"rewrites, then simple rule",9,0.6,0,0.21566,51,23.858
+best_so_far,1,"rewrites, then simple rule",9,0.6,1,0.20815,51,13.251
+best_so_far,1,"rewrites, then simple rule",9,0.9,0,1.0,50,11.454
+best_so_far,1,"rewrites, then simple rule",9,0.9,1,1.0,51,10.971
+best_so_far,1,"rewrites, then simple rule",10,0.1,0,0.68817,51,5.96
+best_so_far,1,"rewrites, then simple rule",10,0.1,1,0.71551,50,8.708
+best_so_far,1,"rewrites, then simple rule",10,0.3,0,0.46257,50,6.912
+best_so_far,1,"rewrites, then simple rule",10,0.3,1,0.56471,51,8.122
+best_so_far,1,"rewrites, then simple rule",10,0.4,0,0.47779,50,9.694
+best_so_far,1,"rewrites, then simple rule",10,0.4,1,0.35047,50,7.022
+best_so_far,1,"rewrites, then simple rule",10,0.6,0,0.25729,49,5.686
+best_so_far,1,"rewrites, then simple rule",10,0.6,1,0.31623,51,6.965
+best_so_far,1,"rewrites, then simple rule",10,0.9,0,1.0,51,6.348
+best_so_far,1,"rewrites, then simple rule",10,0.9,1,1.0,49,4.225
+best_so_far,1,"rewrites, then simple rule",11,0.1,0,0.68817,51,7.342
+best_so_far,1,"rewrites, then simple rule",11,0.1,1,0.68817,50,7.231
+best_so_far,1,"rewrites, then simple rule",11,0.3,0,0.58323,51,16.818
+best_so_far,1,"rewrites, then simple rule",11,0.3,1,0.53923,50,11.046
+best_so_far,1,"rewrites, then simple rule",11,0.4,0,0.53708,51,14.585
+best_so_far,1,"rewrites, then simple rule",11,0.4,1,0.49858,51,11.385
+best_so_far,1,"rewrites, then simple rule",11,0.6,0,0.33134,51,17.156
+best_so_far,1,"rewrites, then simple rule",11,0.6,1,0.36348,51,13.41
+best_so_far,1,"rewrites, then simple rule",11,0.9,0,1.0,50,6.759
+best_so_far,1,"rewrites, then simple rule",11,0.9,1,1.0,50,7.389
+best_so_far,1,"rewrites, then simple rule",12,0.1,0,0.68541,51,16.863
+best_so_far,1,"rewrites, then simple rule",12,0.1,1,0.68541,51,13.392
+best_so_far,1,"rewrites, then simple rule",12,0.3,0,0.60346,51,14.596
+best_so_far,1,"rewrites, then simple rule",12,0.3,1,0.58921,51,19.007
+best_so_far,1,"rewrites, then simple rule",12,0.4,0,0.51099,51,16.286
+best_so_far,1,"rewrites, then simple rule",12,0.4,1,0.55776,51,21.797
+best_so_far,1,"rewrites, then simple rule",12,0.6,0,0.29847,50,13.555
+best_so_far,1,"rewrites, then simple rule",12,0.6,1,0.35875,50,20.185
+best_so_far,1,"rewrites, then simple rule",12,0.9,0,1.0,50,5.934
+best_so_far,1,"rewrites, then simple rule",12,0.9,1,1.0,50,9.242
+best_so_far,1,"rewrites, then simple rule",13,0.1,0,0.69751,46,29.344
+best_so_far,1,"rewrites, then simple rule",13,0.1,1,0.7167,50,17.079
+best_so_far,1,"rewrites, then simple rule",13,0.3,0,0.61046,50,23.306
+best_so_far,1,"rewrites, then simple rule",13,0.3,1,0.58011,51,17.918
+best_so_far,1,"rewrites, then simple rule",13,0.4,0,0.53201,51,25.004
+best_so_far,1,"rewrites, then simple rule",13,0.4,1,0.54398,51,22.512
+best_so_far,1,"rewrites, then simple rule",13,0.6,0,0.36796,50,34.549
+best_so_far,1,"rewrites, then simple rule",13,0.6,1,0.43899,49,22.378
+best_so_far,1,"rewrites, then simple rule",13,0.9,0,1.0,51,19.906
+best_so_far,1,"rewrites, then simple rule",13,0.9,1,1.0,51,11.305
+best_so_far,1,"guided rewrites, then rule",0,0.1,0,0.58104,5,0.082
+best_so_far,1,"guided rewrites, then rule",0,0.1,1,0.58104,5,0.082
+best_so_far,1,"guided rewrites, then rule",0,0.3,0,0.3001,5,0.082
+best_so_far,1,"guided rewrites, then rule",0,0.3,1,0.3001,5,0.083
+best_so_far,1,"guided rewrites, then rule",0,0.4,0,1.0,5,0.093
+best_so_far,1,"guided rewrites, then rule",0,0.4,1,1.0,5,0.079
+best_so_far,1,"guided rewrites, then rule",0,0.6,0,1.0,5,0.08
+best_so_far,1,"guided rewrites, then rule",0,0.6,1,1.0,5,0.089
+best_so_far,1,"guided rewrites, then rule",0,0.9,0,1.0,5,0.088
+best_so_far,1,"guided rewrites, then rule",0,0.9,1,1.0,5,0.073
+best_so_far,1,"guided rewrites, then rule",1,0.1,0,0.58428,27,0.203
+best_so_far,1,"guided rewrites, then rule",1,0.1,1,0.58428,28,0.203
+best_so_far,1,"guided rewrites, then rule",1,0.3,0,1.0,28,0.239
+best_so_far,1,"guided rewrites, then rule",1,0.3,1,1.0,29,0.245
+best_so_far,1,"guided rewrites, then rule",1,0.4,0,0.89844,30,0.237
+best_so_far,1,"guided rewrites, then rule",1,0.4,1,0.89844,30,0.229
+best_so_far,1,"guided rewrites, then rule",1,0.6,0,0.64328,36,0.279
+best_so_far,1,"guided rewrites, then rule",1,0.6,1,0.64328,36,0.279
+best_so_far,1,"guided rewrites, then rule",1,0.9,0,0.53997,31,0.235
+best_so_far,1,"guided rewrites, then rule",1,0.9,1,0.53997,31,0.25
+best_so_far,1,"guided rewrites, then rule",2,0.1,0,0.62153,28,0.27
+best_so_far,1,"guided rewrites, then rule",2,0.1,1,0.62153,28,0.281
+best_so_far,1,"guided rewrites, then rule",2,0.3,0,0.99365,30,0.327
+best_so_far,1,"guided rewrites, then rule",2,0.3,1,0.99365,31,0.32
+best_so_far,1,"guided rewrites, then rule",2,0.4,0,0.84056,31,0.314
+best_so_far,1,"guided rewrites, then rule",2,0.4,1,0.84056,33,0.344
+best_so_far,1,"guided rewrites, then rule",2,0.6,0,0.6518,30,0.446
+best_so_far,1,"guided rewrites, then rule",2,0.6,1,0.6518,31,0.311
+best_so_far,1,"guided rewrites, then rule",2,0.9,0,0.6518,33,0.332
+best_so_far,1,"guided rewrites, then rule",2,0.9,1,0.6518,31,0.31
+best_so_far,1,"guided rewrites, then rule",3,0.1,0,1.0,36,0.277
+best_so_far,1,"guided rewrites, then rule",3,0.1,1,1.0,37,0.286
+best_so_far,1,"guided rewrites, then rule",3,0.3,0,1.0,37,0.291
+best_so_far,1,"guided rewrites, then rule",3,0.3,1,1.0,37,0.287
+best_so_far,1,"guided rewrites, then rule",3,0.4,0,1.0,36,0.284
+best_so_far,1,"guided rewrites, then rule",3,0.4,1,1.0,36,0.279
+best_so_far,1,"guided rewrites, then rule",3,0.6,0,1.0,40,0.326
+best_so_far,1,"guided rewrites, then rule",3,0.6,1,1.0,40,0.326
+best_so_far,1,"guided rewrites, then rule",3,0.9,0,1.0,36,0.275
+best_so_far,1,"guided rewrites, then rule",3,0.9,1,1.0,36,0.297
+best_so_far,1,"guided rewrites, then rule",4,0.1,0,0.62424,25,0.331
+best_so_far,1,"guided rewrites, then rule",4,0.1,1,0.62424,25,0.337
+best_so_far,1,"guided rewrites, then rule",4,0.3,0,0.46191,38,0.426
+best_so_far,1,"guided rewrites, then rule",4,0.3,1,0.46191,38,0.43
+best_so_far,1,"guided rewrites, then rule",4,0.4,0,0.46191,40,0.444
+best_so_far,1,"guided rewrites, then rule",4,0.4,1,0.46191,39,0.439
+best_so_far,1,"guided rewrites, then rule",4,0.6,0,0.32749,35,0.378
+best_so_far,1,"guided rewrites, then rule",4,0.6,1,0.32749,35,0.389
+best_so_far,1,"guided rewrites, then rule",4,0.9,0,0.24123,35,0.391
+best_so_far,1,"guided rewrites, then rule",4,0.9,1,0.24123,36,0.392
+best_so_far,1,"guided rewrites, then rule",5,0.1,0,0.62056,28,0.367
+best_so_far,1,"guided rewrites, then rule",5,0.1,1,0.62056,28,0.369
+best_so_far,1,"guided rewrites, then rule",5,0.3,0,0.99703,32,0.431
+best_so_far,1,"guided rewrites, then rule",5,0.3,1,0.99703,34,0.464
+best_so_far,1,"guided rewrites, then rule",5,0.4,0,0.8891,32,0.442
+best_so_far,1,"guided rewrites, then rule",5,0.4,1,0.8891,32,0.433
+best_so_far,1,"guided rewrites, then rule",5,0.6,0,0.67889,34,0.47
+best_so_far,1,"guided rewrites, then rule",5,0.6,1,0.67889,36,0.639
+best_so_far,1,"guided rewrites, then rule",5,0.9,0,0.65323,38,0.5
+best_so_far,1,"guided rewrites, then rule",5,0.9,1,0.65323,36,0.472
+best_so_far,1,"guided rewrites, then rule",6,0.1,0,0.271,35,0.993
+best_so_far,1,"guided rewrites, then rule",6,0.1,1,0.271,35,0.982
+best_so_far,1,"guided rewrites, then rule",6,0.3,0,0.81354,38,1.035
+best_so_far,1,"guided rewrites, then rule",6,0.3,1,0.81354,39,1.034
+best_so_far,1,"guided rewrites, then rule",6,0.4,0,0.77349,39,1.039
+best_so_far,1,"guided rewrites, then rule",6,0.4,1,0.77349,38,1.014
+best_so_far,1,"guided rewrites, then rule",6,0.6,0,0.67222,39,1.218
+best_so_far,1,"guided rewrites, then rule",6,0.6,1,0.67222,39,1.062
+best_so_far,1,"guided rewrites, then rule",6,0.9,0,0.64073,42,1.457
+best_so_far,1,"guided rewrites, then rule",6,0.9,1,0.67222,37,0.979
+best_so_far,1,"guided rewrites, then rule",7,0.1,0,0.3829,40,0.977
+best_so_far,1,"guided rewrites, then rule",7,0.1,1,0.3829,41,0.993
+best_so_far,1,"guided rewrites, then rule",7,0.3,0,0.28228,38,0.961
+best_so_far,1,"guided rewrites, then rule",7,0.3,1,0.28228,40,1.106
+best_so_far,1,"guided rewrites, then rule",7,0.4,0,1.0,35,0.736
+best_so_far,1,"guided rewrites, then rule",7,0.4,1,1.0,36,0.754
+best_so_far,1,"guided rewrites, then rule",7,0.6,0,1.0,35,0.677
+best_so_far,1,"guided rewrites, then rule",7,0.6,1,1.0,36,0.693
+best_so_far,1,"guided rewrites, then rule",7,0.9,0,1.0,35,0.868
+best_so_far,1,"guided rewrites, then rule",7,0.9,1,1.0,36,0.857
+best_so_far,1,"guided rewrites, then rule",8,0.1,0,0.43339,51,4.782
+best_so_far,1,"guided rewrites, then rule",8,0.1,1,0.43339,51,4.449
+best_so_far,1,"guided rewrites, then rule",8,0.3,0,0.2189,51,4.913
+best_so_far,1,"guided rewrites, then rule",8,0.3,1,0.13549,51,5.54
+best_so_far,1,"guided rewrites, then rule",8,0.4,0,0.43797,51,3.859
+best_so_far,1,"guided rewrites, then rule",8,0.4,1,0.43797,51,4.119
+best_so_far,1,"guided rewrites, then rule",8,0.6,0,0.32558,51,3.956
+best_so_far,1,"guided rewrites, then rule",8,0.6,1,0.32558,51,3.886
+best_so_far,1,"guided rewrites, then rule",8,0.9,0,0.54659,51,3.52
+best_so_far,1,"guided rewrites, then rule",8,0.9,1,0.54659,51,3.537
+best_so_far,1,"guided rewrites, then rule",9,0.1,0,0.68138,51,11.564
+best_so_far,1,"guided rewrites, then rule",9,0.1,1,0.68138,51,11.511
+best_so_far,1,"guided rewrites, then rule",9,0.3,0,0.3709,51,11.721
+best_so_far,1,"guided rewrites, then rule",9,0.3,1,0.44852,51,11.321
+best_so_far,1,"guided rewrites, then rule",9,0.4,0,0.25322,51,11.313
+best_so_far,1,"guided rewrites, then rule",9,0.4,1,0.31331,51,11.426
+best_so_far,1,"guided rewrites, then rule",9,0.6,0,0.20815,51,11.22
+best_so_far,1,"guided rewrites, then rule",9,0.6,1,0.20815,51,11.118
+best_so_far,1,"guided rewrites, then rule",9,0.9,0,1.0,50,10.095
+best_so_far,1,"guided rewrites, then rule",9,0.9,1,1.0,51,9.969
+best_so_far,1,"guided rewrites, then rule",10,0.1,0,0.58531,51,4.256
+best_so_far,1,"guided rewrites, then rule",10,0.1,1,0.60614,51,4.434
+best_so_far,1,"guided rewrites, then rule",10,0.3,0,0.47268,51,4.872
+best_so_far,1,"guided rewrites, then rule",10,0.3,1,0.44696,51,4.782
+best_so_far,1,"guided rewrites, then rule",10,0.4,0,0.4437,51,4.727
+best_so_far,1,"guided rewrites, then rule",10,0.4,1,0.43719,51,4.799
+best_so_far,1,"guided rewrites, then rule",10,0.6,0,0.23571,50,4.53
+best_so_far,1,"guided rewrites, then rule",10,0.6,1,0.23571,51,4.573
+best_so_far,1,"guided rewrites, then rule",10,0.9,0,1.0,50,3.341
+best_so_far,1,"guided rewrites, then rule",10,0.9,1,1.0,51,3.406
+best_so_far,1,"guided rewrites, then rule",11,0.1,0,0.61102,51,7.766
+best_so_far,1,"guided rewrites, then rule",11,0.1,1,0.66245,51,7.414
+best_so_far,1,"guided rewrites, then rule",11,0.3,0,0.47715,51,7.994
+best_so_far,1,"guided rewrites, then rule",11,0.3,1,0.45992,51,8.199
+best_so_far,1,"guided rewrites, then rule",11,0.4,0,0.40849,50,7.972
+best_so_far,1,"guided rewrites, then rule",11,0.4,1,0.36991,51,8.003
+best_so_far,1,"guided rewrites, then rule",11,0.6,0,0.25648,50,7.863
+best_so_far,1,"guided rewrites, then rule",11,0.6,1,0.23489,51,8.011
+best_so_far,1,"guided rewrites, then rule",11,0.9,0,1.0,51,6.649
+best_so_far,1,"guided rewrites, then rule",11,0.9,1,1.0,51,6.722
+best_so_far,1,"guided rewrites, then rule",12,0.1,0,0.6313,51,9.408
+best_so_far,1,"guided rewrites, then rule",12,0.1,1,0.63531,51,9.347
+best_so_far,1,"guided rewrites, then rule",12,0.3,0,0.501,51,10.012
+best_so_far,1,"guided rewrites, then rule",12,0.3,1,0.51498,51,10.257
+best_so_far,1,"guided rewrites, then rule",12,0.4,0,0.42881,51,10.419
+best_so_far,1,"guided rewrites, then rule",12,0.4,1,0.43889,51,10.563
+best_so_far,1,"guided rewrites, then rule",12,0.6,0,0.28454,51,11.42
+best_so_far,1,"guided rewrites, then rule",12,0.6,1,0.28249,51,11.55
+best_so_far,1,"guided rewrites, then rule",12,0.9,0,1.0,51,5.441
+best_so_far,1,"guided rewrites, then rule",12,0.9,1,1.0,51,5.682
+best_so_far,1,"guided rewrites, then rule",13,0.1,0,0.66156,51,14.921
+best_so_far,1,"guided rewrites, then rule",13,0.1,1,0.65105,51,14.82
+best_so_far,1,"guided rewrites, then rule",13,0.3,0,0.53435,51,15.429
+best_so_far,1,"guided rewrites, then rule",13,0.3,1,0.52399,51,16.024
+best_so_far,1,"guided rewrites, then rule",13,0.4,0,0.47361,51,15.97
+best_so_far,1,"guided rewrites, then rule",13,0.4,1,0.44686,50,15.525
+best_so_far,1,"guided rewrites, then rule",13,0.6,0,0.24268,51,16.83
+best_so_far,1,"guided rewrites, then rule",13,0.6,1,0.28697,51,17.303
+best_so_far,1,"guided rewrites, then rule",13,0.9,0,1.0,51,10.866
+best_so_far,1,"guided rewrites, then rule",13,0.9,1,1.0,50,11.04
+best_so_far,1,"network, trained",0,0.1,0,0.48106,3,1.045
+best_so_far,1,"network, trained",0,0.1,1,0.48106,3,1.026
+best_so_far,1,"network, trained",0,0.1,2,0.48106,3,1.029
+best_so_far,1,"network, trained",0,0.3,0,0.33343,4,0.411
+best_so_far,1,"network, trained",0,0.3,1,0.38107,3,0.232
+best_so_far,1,"network, trained",0,0.3,2,0.3001,4,0.296
+best_so_far,1,"network, trained",0,0.4,0,1.0,4,0.227
+best_so_far,1,"network, trained",0,0.4,1,1.0,3,0.167
+best_so_far,1,"network, trained",0,0.4,2,1.0,4,0.23
+best_so_far,1,"network, trained",0,0.6,0,1.0,4,0.239
+best_so_far,1,"network, trained",0,0.6,1,1.0,4,0.219
+best_so_far,1,"network, trained",0,0.6,2,1.0,3,0.174
+best_so_far,1,"network, trained",0,0.9,0,1.0,3,0.185
+best_so_far,1,"network, trained",0,0.9,1,1.0,4,0.23
+best_so_far,1,"network, trained",0,0.9,2,1.0,4,0.235
+best_so_far,1,"network, trained",1,0.1,0,0.58428,9,0.532
+best_so_far,1,"network, trained",1,0.1,1,0.58428,10,0.742
+best_so_far,1,"network, trained",1,0.1,2,0.58428,7,0.458
+best_so_far,1,"network, trained",1,0.3,0,1.0,7,0.358
+best_so_far,1,"network, trained",1,0.3,1,1.0,7,1.081
+best_so_far,1,"network, trained",1,0.3,2,1.0,10,1.077
+best_so_far,1,"network, trained",1,0.4,0,0.89844,7,0.542
+best_so_far,1,"network, trained",1,0.4,1,0.89844,8,0.542
+best_so_far,1,"network, trained",1,0.4,2,0.89844,6,0.512
+best_so_far,1,"network, trained",1,0.6,0,0.64328,8,0.371
+best_so_far,1,"network, trained",1,0.6,1,0.64328,8,0.364
+best_so_far,1,"network, trained",1,0.6,2,0.64328,9,0.634
+best_so_far,1,"network, trained",1,0.9,0,0.53997,8,0.388
+best_so_far,1,"network, trained",1,0.9,1,0.53997,7,0.351
+best_so_far,1,"network, trained",1,0.9,2,0.53997,8,0.505
+best_so_far,1,"network, trained",2,0.1,0,0.62153,18,2.22
+best_so_far,1,"network, trained",2,0.1,1,0.89678,23,2.375
+best_so_far,1,"network, trained",2,0.1,2,0.62153,10,0.869
+best_so_far,1,"network, trained",2,0.3,0,1.0,7,0.574
+best_so_far,1,"network, trained",2,0.3,1,0.99365,19,2.124
+best_so_far,1,"network, trained",2,0.3,2,1.0,2,0.084
+best_so_far,1,"network, trained",2,0.4,0,0.84056,16,1.921
+best_so_far,1,"network, trained",2,0.4,1,0.84056,17,1.971
+best_so_far,1,"network, trained",2,0.4,2,0.93906,28,3.841
+best_so_far,1,"network, trained",2,0.6,0,0.69843,88,10.925
+best_so_far,1,"network, trained",2,0.6,1,0.68747,28,2.702
+best_so_far,1,"network, trained",2,0.6,2,0.68747,25,2.701
+best_so_far,1,"network, trained",2,0.9,0,0.68747,21,2.407
+best_so_far,1,"network, trained",2,0.9,1,0.68747,19,1.533
+best_so_far,1,"network, trained",2,0.9,2,0.69843,30,3.284
+best_so_far,1,"network, trained",3,0.1,0,1.0,6,0.367
+best_so_far,1,"network, trained",3,0.1,1,1.0,10,0.991
+best_so_far,1,"network, trained",3,0.1,2,1.0,13,2.18
+best_so_far,1,"network, trained",3,0.3,0,1.0,2,0.126
+best_so_far,1,"network, trained",3,0.3,1,1.0,9,0.902
+best_so_far,1,"network, trained",3,0.3,2,1.0,6,0.401
+best_so_far,1,"network, trained",3,0.4,0,1.0,8,0.821
+best_so_far,1,"network, trained",3,0.4,1,1.0,5,0.206
+best_so_far,1,"network, trained",3,0.4,2,1.0,10,1.514
+best_so_far,1,"network, trained",3,0.6,0,1.0,9,1.05
+best_so_far,1,"network, trained",3,0.6,1,1.0,8,0.842
+best_so_far,1,"network, trained",3,0.6,2,1.0,11,1.289
+best_so_far,1,"network, trained",3,0.9,0,1.0,11,1.058
+best_so_far,1,"network, trained",3,0.9,1,1.0,7,0.397
+best_so_far,1,"network, trained",3,0.9,2,1.0,11,1.05
+best_so_far,1,"network, trained",4,0.1,0,0.81212,27,2.401
+best_so_far,1,"network, trained",4,0.1,1,0.74949,24,2.895
+best_so_far,1,"network, trained",4,0.1,2,0.79124,27,3.148
+best_so_far,1,"network, trained",4,0.3,0,0.73011,29,2.511
+best_so_far,1,"network, trained",4,0.3,1,0.49189,15,2.116
+best_so_far,1,"network, trained",4,0.3,2,0.46191,31,3.716
+best_so_far,1,"network, trained",4,0.4,0,0.46191,15,3.511
+best_so_far,1,"network, trained",4,0.4,1,0.46191,13,3.449
+best_so_far,1,"network, trained",4,0.4,2,0.49189,15,2.817
+best_so_far,1,"network, trained",4,0.6,0,0.27998,14,1.89
+best_so_far,1,"network, trained",4,0.6,1,0.27998,12,2.28
+best_so_far,1,"network, trained",4,0.6,2,0.27998,12,1.81
+best_so_far,1,"network, trained",4,0.9,0,0.27998,13,3.895
+best_so_far,1,"network, trained",4,0.9,1,0.27998,12,3.59
+best_so_far,1,"network, trained",4,0.9,2,0.27998,11,2.062
+best_so_far,1,"network, trained",5,0.1,0,0.62056,13,1.492
+best_so_far,1,"network, trained",5,0.1,1,0.62056,20,2.994
+best_so_far,1,"network, trained",5,0.1,2,0.62056,20,3.198
+best_so_far,1,"network, trained",5,0.3,0,1.0,17,2.32
+best_so_far,1,"network, trained",5,0.3,1,1.0,45,10.818
+best_so_far,1,"network, trained",5,0.3,2,1.0,53,7.643
+best_so_far,1,"network, trained",5,0.4,0,1.0,3,0.311
+best_so_far,1,"network, trained",5,0.4,1,1.0,32,5.334
+best_so_far,1,"network, trained",5,0.4,2,1.0,38,6.006
+best_so_far,1,"network, trained",5,0.6,0,0.72469,87,19.08
+best_so_far,1,"network, trained",5,0.6,1,0.6891,23,2.948
+best_so_far,1,"network, trained",5,0.6,2,0.6891,19,2.267
+best_so_far,1,"network, trained",5,0.9,0,0.72469,135,84.102
+best_so_far,1,"network, trained",5,0.9,1,0.72469,45,25.504
+best_so_far,1,"network, trained",5,0.9,2,0.72469,89,12.823
+best_so_far,1,"network, trained",6,0.1,0,0.2989,13,4.5
+best_so_far,1,"network, trained",6,0.1,1,0.51389,8,1.888
+best_so_far,1,"network, trained",6,0.1,2,0.31928,7,1.929
+best_so_far,1,"network, trained",6,0.3,0,0.77993,11,2.482
+best_so_far,1,"network, trained",6,0.3,1,0.77993,12,1.856
+best_so_far,1,"network, trained",6,0.3,2,0.77993,11,1.806
+best_so_far,1,"network, trained",6,0.4,0,0.77349,11,1.518
+best_so_far,1,"network, trained",6,0.4,1,0.77349,12,1.733
+best_so_far,1,"network, trained",6,0.4,2,0.67865,34,15.479
+best_so_far,1,"network, trained",6,0.6,0,0.67865,38,18.642
+best_so_far,1,"network, trained",6,0.6,1,0.67865,28,11.374
+best_so_far,1,"network, trained",6,0.6,2,0.77349,11,1.551
+best_so_far,1,"network, trained",6,0.9,0,0.84515,10,1.676
+best_so_far,1,"network, trained",6,0.9,1,0.77349,13,2.099
+best_so_far,1,"network, trained",6,0.9,2,0.84515,10,1.177
+best_so_far,1,"network, trained",7,0.1,0,0.68121,13,2.122
+best_so_far,1,"network, trained",7,0.1,1,0.92965,17,2.504
+best_so_far,1,"network, trained",7,0.1,2,0.94657,13,2.295
+best_so_far,1,"network, trained",7,0.3,0,0.49774,10,1.895
+best_so_far,1,"network, trained",7,0.3,1,0.5761,12,2.088
+best_so_far,1,"network, trained",7,0.3,2,0.5975,13,2.22
+best_so_far,1,"network, trained",7,0.4,0,1.0,32,4.038
+best_so_far,1,"network, trained",7,0.4,1,1.0,18,3.018
+best_so_far,1,"network, trained",7,0.4,2,1.0,42,6.872
+best_so_far,1,"network, trained",7,0.6,0,0.86865,40,16.856
+best_so_far,1,"network, trained",7,0.6,1,1.0,59,6.736
+best_so_far,1,"network, trained",7,0.6,2,1.0,59,6.898
+best_so_far,1,"network, trained",7,0.9,0,0.62179,58,11.047
+best_so_far,1,"network, trained",7,0.9,1,0.62179,84,18.187
+best_so_far,1,"network, trained",7,0.9,2,0.71181,76,39.422
+best_so_far,1,"network, trained",8,0.1,0,0.79894,16,2.714
+best_so_far,1,"network, trained",8,0.1,1,0.50193,17,2.599
+best_so_far,1,"network, trained",8,0.1,2,0.73802,15,2.62
+best_so_far,1,"network, trained",8,0.3,0,0.15725,13,3.061
+best_so_far,1,"network, trained",8,0.3,1,0.18727,11,2.381
+best_so_far,1,"network, trained",8,0.3,2,0.36637,7,1.955
+best_so_far,1,"network, trained",8,0.4,0,1.0,46,4.923
+best_so_far,1,"network, trained",8,0.4,1,0.33696,34,22.822
+best_so_far,1,"network, trained",8,0.4,2,0.33696,26,7.501
+best_so_far,1,"network, trained",8,0.6,0,0.34849,111,33.711
+best_so_far,1,"network, trained",8,0.6,1,0.32558,43,19.154
+best_so_far,1,"network, trained",8,0.6,2,1.0,126,11.232
+best_so_far,1,"network, trained",8,0.9,0,0.37125,147,43.353
+best_so_far,1,"network, trained",8,0.9,1,0.32558,101,40.627
+best_so_far,1,"network, trained",8,0.9,2,0.54659,108,19.488
+best_so_far,1,"network, trained",9,0.1,0,0.65597,16,4.983
+best_so_far,1,"network, trained",9,0.1,1,0.79656,12,3.907
+best_so_far,1,"network, trained",9,0.1,2,0.6348,14,4.374
+best_so_far,1,"network, trained",9,0.3,0,0.4092,16,5.096
+best_so_far,1,"network, trained",9,0.3,1,0.50774,11,3.564
+best_so_far,1,"network, trained",9,0.3,2,0.49482,10,3.457
+best_so_far,1,"network, trained",9,0.4,0,0.28446,18,5.0
+best_so_far,1,"network, trained",9,0.4,1,0.27299,13,4.301
+best_so_far,1,"network, trained",9,0.4,2,0.25928,13,4.065
+best_so_far,1,"network, trained",9,0.6,0,0.22543,14,4.328
+best_so_far,1,"network, trained",9,0.6,1,0.25045,11,3.521
+best_so_far,1,"network, trained",9,0.6,2,0.53265,13,4.119
+best_so_far,1,"network, trained",9,0.9,0,1.0,151,37.674
+best_so_far,1,"network, trained",9,0.9,1,1.0,149,58.592
+best_so_far,1,"network, trained",9,0.9,2,1.0,120,33.926
+best_so_far,1,"network, trained",10,0.1,0,0.91472,22,2.714
+best_so_far,1,"network, trained",10,0.1,1,0.78126,24,2.97
+best_so_far,1,"network, trained",10,0.1,2,0.63472,17,2.435
+best_so_far,1,"network, trained",10,0.3,0,0.55602,23,3.605
+best_so_far,1,"network, trained",10,0.3,1,0.3351,19,2.601
+best_so_far,1,"network, trained",10,0.3,2,0.43553,20,2.611
+best_so_far,1,"network, trained",10,0.4,0,0.34567,19,2.51
+best_so_far,1,"network, trained",10,0.4,1,0.52744,18,2.403
+best_so_far,1,"network, trained",10,0.4,2,0.46615,20,2.578
+best_so_far,1,"network, trained",10,0.6,0,0.32689,19,2.602
+best_so_far,1,"network, trained",10,0.6,1,0.63705,19,2.549
+best_so_far,1,"network, trained",10,0.6,2,0.39651,15,2.253
+best_so_far,1,"network, trained",10,0.9,0,1.0,108,13.721
+best_so_far,1,"network, trained",10,0.9,1,1.0,94,7.645
+best_so_far,1,"network, trained",10,0.9,2,1.0,150,13.836
+best_so_far,1,"network, trained",11,0.1,0,0.94428,31,5.736
+best_so_far,1,"network, trained",11,0.1,1,0.82648,19,3.486
+best_so_far,1,"network, trained",11,0.1,2,0.94971,47,9.466
+best_so_far,1,"network, trained",11,0.3,0,0.66567,17,3.372
+best_so_far,1,"network, trained",11,0.3,1,0.86498,23,4.578
+best_so_far,1,"network, trained",11,0.3,2,0.87784,20,3.857
+best_so_far,1,"network, trained",11,0.4,0,0.62852,18,3.471
+best_so_far,1,"network, trained",11,0.4,1,0.70043,19,3.582
+best_so_far,1,"network, trained",11,0.4,2,0.70754,21,4.182
+best_so_far,1,"network, trained",11,0.6,0,0.36801,19,3.838
+best_so_far,1,"network, trained",11,0.6,1,0.39659,16,3.471
+best_so_far,1,"network, trained",11,0.6,2,0.96153,21,4.167
+best_so_far,1,"network, trained",11,0.9,0,1.0,52,7.81
+best_so_far,1,"network, trained",11,0.9,1,1.0,150,31.828
+best_so_far,1,"network, trained",11,0.9,2,1.0,88,14.324
+best_so_far,1,"network, trained",12,0.1,0,0.95391,33,5.267
+best_so_far,1,"network, trained",12,0.1,1,0.91785,34,5.268
+best_so_far,1,"network, trained",12,0.1,2,0.89775,27,4.504
+best_so_far,1,"network, trained",12,0.3,0,0.83569,31,5.473
+best_so_far,1,"network, trained",12,0.3,1,0.88773,30,4.868
+best_so_far,1,"network, trained",12,0.3,2,0.81733,26,4.419
+best_so_far,1,"network, trained",12,0.4,0,0.80098,23,4.164
+best_so_far,1,"network, trained",12,0.4,1,0.80358,30,4.711
+best_so_far,1,"network, trained",12,0.4,2,0.79161,30,4.899
+best_so_far,1,"network, trained",12,0.6,0,0.72917,29,4.739
+best_so_far,1,"network, trained",12,0.6,1,0.80548,27,4.558
+best_so_far,1,"network, trained",12,0.6,2,0.75928,32,5.014
+best_so_far,1,"network, trained",12,0.9,0,1.0,95,13.6
+best_so_far,1,"network, trained",12,0.9,1,1.0,91,13.353
+best_so_far,1,"network, trained",12,0.9,2,1.0,150,28.042
+best_so_far,1,"network, trained",13,0.1,0,0.92023,29,7.619
+best_so_far,1,"network, trained",13,0.1,1,0.9263,29,7.609
+best_so_far,1,"network, trained",13,0.1,2,0.86866,29,7.804
+best_so_far,1,"network, trained",13,0.3,0,0.83258,29,7.535
+best_so_far,1,"network, trained",13,0.3,1,0.83323,34,8.52
+best_so_far,1,"network, trained",13,0.3,2,0.85339,23,6.407
+best_so_far,1,"network, trained",13,0.4,0,0.74993,30,7.882
+best_so_far,1,"network, trained",13,0.4,1,0.77445,32,7.987
+best_so_far,1,"network, trained",13,0.4,2,0.82125,34,8.783
+best_so_far,1,"network, trained",13,0.6,0,0.61957,22,6.077
+best_so_far,1,"network, trained",13,0.6,1,0.81058,24,6.573
+best_so_far,1,"network, trained",13,0.6,2,0.60359,19,5.731
+best_so_far,1,"network, trained",13,0.9,0,1.0,149,65.08
+best_so_far,1,"network, trained",13,0.9,1,1.0,151,45.904
+best_so_far,1,"network, trained",13,0.9,2,1.0,151,78.108
+best_so_far,1,"network, trained, best choice",0,0.1,0,0.48106,4,0.979
+best_so_far,1,"network, trained, best choice",0,0.3,0,0.3001,4,0.312
+best_so_far,1,"network, trained, best choice",0,0.4,0,1.0,4,0.21
+best_so_far,1,"network, trained, best choice",0,0.6,0,1.0,4,0.206
+best_so_far,1,"network, trained, best choice",0,0.9,0,1.0,4,0.212
+best_so_far,1,"network, trained, best choice",1,0.1,0,0.58428,3,0.881
+best_so_far,1,"network, trained, best choice",1,0.3,0,1.0,7,0.758
+best_so_far,1,"network, trained, best choice",1,0.4,0,0.89844,7,0.898
+best_so_far,1,"network, trained, best choice",1,0.6,0,0.64328,7,0.315
+best_so_far,1,"network, trained, best choice",1,0.9,0,0.53997,7,0.318
+best_so_far,1,"network, trained, best choice",2,0.1,0,0.62153,2,0.858
+best_so_far,1,"network, trained, best choice",2,0.3,0,1.0,4,0.972
+best_so_far,1,"network, trained, best choice",2,0.4,0,0.93906,4,0.956
+best_so_far,1,"network, trained, best choice",2,0.6,0,0.68747,9,1.402
+best_so_far,1,"network, trained, best choice",2,0.9,0,0.68747,7,1.273
+best_so_far,1,"network, trained, best choice",3,0.1,0,1.0,7,1.451
+best_so_far,1,"network, trained, best choice",3,0.3,0,1.0,7,1.363
+best_so_far,1,"network, trained, best choice",3,0.4,0,1.0,7,1.337
+best_so_far,1,"network, trained, best choice",3,0.6,0,1.0,7,1.298
+best_so_far,1,"network, trained, best choice",3,0.9,0,1.0,10,0.856
+best_so_far,1,"network, trained, best choice",4,0.1,0,0.62424,1,0.903
+best_so_far,1,"network, trained, best choice",4,0.3,0,1.0,3,1.072
+best_so_far,1,"network, trained, best choice",4,0.4,0,0.46191,4,1.039
+best_so_far,1,"network, trained, best choice",4,0.6,0,0.27998,12,2.455
+best_so_far,1,"network, trained, best choice",4,0.9,0,0.27998,15,4.1
+best_so_far,1,"network, trained, best choice",5,0.1,0,0.62056,2,0.884
+best_so_far,1,"network, trained, best choice",5,0.3,0,1.0,4,1.073
+best_so_far,1,"network, trained, best choice",5,0.4,0,0.94099,4,1.124
+best_so_far,1,"network, trained, best choice",5,0.6,0,0.6891,8,1.777
+best_so_far,1,"network, trained, best choice",5,0.9,0,0.6891,9,1.818
+best_so_far,1,"network, trained, best choice",6,0.1,0,0.37086,1,1.005
+best_so_far,1,"network, trained, best choice",6,0.3,0,0.77993,12,1.638
+best_so_far,1,"network, trained, best choice",6,0.4,0,0.77349,12,1.634
+best_so_far,1,"network, trained, best choice",6,0.6,0,0.77349,12,1.641
+best_so_far,1,"network, trained, best choice",6,0.9,0,0.77349,12,1.636
+best_so_far,1,"network, trained, best choice",7,0.1,0,0.4577,1,1.043
+best_so_far,1,"network, trained, best choice",7,0.3,0,0.29118,2,1.115
+best_so_far,1,"network, trained, best choice",7,0.4,0,1.0,2,1.131
+best_so_far,1,"network, trained, best choice",7,0.6,0,1.0,4,1.573
+best_so_far,1,"network, trained, best choice",7,0.9,0,1.0,4,1.573
+best_so_far,1,"network, trained, best choice",8,0.1,0,0.48518,1,1.212
+best_so_far,1,"network, trained, best choice",8,0.3,0,0.36942,1,1.352
+best_so_far,1,"network, trained, best choice",8,0.4,0,0.33696,12,8.56
+best_so_far,1,"network, trained, best choice",8,0.6,0,0.32558,25,24.812
+best_so_far,1,"network, trained, best choice",8,0.9,0,0.32558,36,26.379
+best_so_far,1,"network, trained, best choice",9,0.1,0,0.62129,4,2.088
+best_so_far,1,"network, trained, best choice",9,0.3,0,0.35838,4,2.235
+best_so_far,1,"network, trained, best choice",9,0.4,0,0.26073,4,2.094
+best_so_far,1,"network, trained, best choice",9,0.6,0,0.20815,4,2.179
+best_so_far,1,"network, trained, best choice",9,0.9,0,1.0,105,27.261
+best_so_far,1,"network, trained, best choice",10,0.1,0,0.6771,8,1.664
+best_so_far,1,"network, trained, best choice",10,0.3,0,0.44534,8,1.666
+best_so_far,1,"network, trained, best choice",10,0.4,0,0.36331,8,1.812
+best_so_far,1,"network, trained, best choice",10,0.6,0,0.23897,6,1.567
+best_so_far,1,"network, trained, best choice",10,0.9,0,1.0,57,7.134
+best_so_far,1,"network, trained, best choice",11,0.1,0,0.64423,8,2.282
+best_so_far,1,"network, trained, best choice",11,0.3,0,0.46207,8,2.26
+best_so_far,1,"network, trained, best choice",11,0.4,0,0.35705,8,2.274
+best_so_far,1,"network, trained, best choice",11,0.6,0,0.24132,6,2.119
+best_so_far,1,"network, trained, best choice",11,0.9,0,1.0,101,14.285
+best_so_far,1,"network, trained, best choice",12,0.1,0,0.68541,5,2.431
+best_so_far,1,"network, trained, best choice",12,0.3,0,0.6273,5,2.413
+best_so_far,1,"network, trained, best choice",12,0.4,0,0.55516,4,2.329
+best_so_far,1,"network, trained, best choice",12,0.6,0,0.39686,4,2.347
+best_so_far,1,"network, trained, best choice",12,0.9,0,1.0,108,15.578
+best_so_far,1,"network, trained, best choice",13,0.1,0,0.71309,5,3.016
+best_so_far,1,"network, trained, best choice",13,0.3,0,0.63891,4,3.019
+best_so_far,1,"network, trained, best choice",13,0.4,0,0.63956,6,3.298
+best_so_far,1,"network, trained, best choice",13,0.6,0,0.4078,4,2.883
+best_so_far,1,"network, trained, best choice",13,0.9,0,1.0,137,33.111
