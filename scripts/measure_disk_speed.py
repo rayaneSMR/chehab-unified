@@ -127,7 +127,7 @@ def main():
     if not DIRECT:
         print("WARNING: this system has no O_DIRECT: the cache can be measured instead of the disk")
     sizes, rng, rows = [int(float(s) * MB) // 4096 * 4096 for s in a.sizes.split(",")], random.Random(0), []
-    file_size = int(a.file_gb * 1024 * MB) // (16 * MB) * (16 * MB)
+    largest, wanted = max(sizes), int(a.file_gb * 1024 * MB)
     summary = []
     for folder in a.folders:
         folder = folder.resolve()
@@ -136,7 +136,8 @@ def main():
             print(f"\n{folder}: not a folder where this job can write")
             continue
         free = shutil.disk_usage(folder).free
-        if free < 2 * file_size:
+        file_size = min(wanted, int(0.4 * free)) // (16 * MB) * (16 * MB)       # never more than 40% of the free space
+        if file_size < min(wanted, 4 * largest):
             print(f"\n{folder}: {free / 1e9:.0f} GB free, too little")
             continue
         try:
@@ -145,7 +146,7 @@ def main():
             os.close(fd)
             ram = kind_of(folder).split()[0] in ("tmpfs", "ramfs")
             state = "THIS IS RAM, NOT A DISK" if ram else f"cache avoided: {'yes' if direct else 'NO'}"
-            print(f"\n{folder} | {kind_of(folder)} | {free / 1e9:.0f} GB free | {state} | writing the file: {speed / 1000:.2f} GB/s", flush=True)
+            print(f"\n{folder} | {kind_of(folder)} | {free / 1e9:.0f} GB free | file of {file_size / 1024 / MB:.1f} GB | {state} | writing it: {speed / 1000:.2f} GB/s", flush=True)
             print(f"{'MB':>7s} {'read ms':>9s} {'90%':>8s} {'GB/s':>6s} | {'4 at once GB/s':>14s} | {'write ms':>9s} {'GB/s':>6s}")
             points = {}
             for size in sizes:

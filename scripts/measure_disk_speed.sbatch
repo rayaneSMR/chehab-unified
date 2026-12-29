@@ -9,7 +9,7 @@
 #SBATCH -o disk_speed.%j.log
 #SBATCH -e disk_speed.%j.log
 
-# Speed of the disks of a compute node, for the memory plans on a CPU (scripts/measure_disk_speed.py). It writes one file of 8 GB in each
+# Speed of the disks of a compute node, for the memory plans on a CPU (scripts/measure_disk_speed.py). It writes one file of 8 GB at most in each
 # folder, and deletes it. To run on 2 or 3 different nodes: the disk of a node is shared with the other jobs there.
 #
 #   sbatch scripts/measure_disk_speed.sbatch
