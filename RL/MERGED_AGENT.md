@@ -297,7 +297,7 @@ pooling, which uses the same weights several times: the compiler stores them onc
 **The program that is kept** when a trained agent is used: the best one it went through, not the last one. Within the budget the fastest, and if none is
 within, the closest to it (the same order as the score). So the result never has a worse score than the starting program. The training is unchanged.
 
-**Reward**: 100 times the change of this score at each action:
+**Reward**: the change of this score at each action:
 
     within the budget    ln(1 + time at the start / time now)
     over the budget      - ln(peak RAM / budget)
@@ -305,6 +305,16 @@ within, the closest to it (the same order as the score). So the result never has
 The first is positive and the second negative, so a form within the budget always ranks above one over it (the feasibility
 rules of Deb, 2000), and forms within it rank by speed. No penalty weight is needed. The logarithms keep the rewards of
 networks, whose start is far from a good form, on the scale of those of the arithmetic programs.
+
+The reward used to be 100 times this change. The estimate of the future reward, learned by the same networks as the choice of the
+actions, then had gradients about 300 to 3,800 times larger than those of the choice, and the total is clipped to 0.5. Without the factor they are
+0.4 to 10 times as large. On one small network of 2 layers without bootstrapping (286 diagonals, one run each, 98,304 actions, batches of 256):
+
+| training | rotations | time | peak RAM (budget 514 MB) |
+|---|---|---|---|
+| 100 times the change | 276 | 41,476 | 383 |
+| the change | 50 | 10,782 | 460 |
+| simple method that fits | 37 | 8,470 | 436 |
 
 **Training**: PPO. At each step 8 arithmetic programs and 56 networks advance by one action; one update uses both.
 1,500,000 actions on programs come with 10,500,000 on networks. Discount 0.99, learning rate 1e-4, 15 passes over each rollout

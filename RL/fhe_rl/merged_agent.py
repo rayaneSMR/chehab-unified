@@ -483,7 +483,6 @@ class Both(VecEnv):
     def step_wait(self):
         a = self.actions[self.programs:]
         reward, done = self.batch.step(np.where(a >= self.sites, a - self.sites, self.batch.next))  # first: they do not wait
-        reward *= 100
         self.left -= 1
         done |= self.left <= 0
         infos = [{} for _ in a]
@@ -493,8 +492,8 @@ class Both(VecEnv):
             self.start(i)
         obs = None
         if self.arithmetic:
-            obs, r, d, i = self.arithmetic.step_wait()
-            reward, done, infos = np.concatenate([r, reward]), np.concatenate([d, done]), [*i, *infos]
+            obs, r, d, i = self.arithmetic.step_wait()  # env_unified pays 100 times the change of the score, a network the change
+            reward, done, infos = np.concatenate([r / 100, reward]), np.concatenate([d, done]), [*i, *infos]
         return self.together(obs), reward.astype(np.float32), done, infos
 
     def close(self):
@@ -641,7 +640,7 @@ class Report(BaseCallback):
         text = f"step {self.num_timesteps:>11,} {(time.time() - self.t0) / 60:7.1f} min"
         for name, returns, ends in zip(("programs", "networks"), self.returns, self.ends):
             if returns:
-                text += f" | {name}: {len(returns)} episodes, return {np.mean(returns):.1f}"
+                text += f" | {name}: {len(returns)} episodes, return {np.mean(returns):.3f}"
                 timed = [e[1] for e in ends if e[1]]  # a program can take no operation at all: no ratio
                 text += f", within budget {100 * np.mean([e[0] for e in ends]):.1f}%, time x {np.exp(np.mean(np.log(timed))) if timed else float('nan'):.3f}"
         print(text, flush=True)
@@ -653,7 +652,7 @@ def train(args):
     env = Both(args.programs, args.networks, args.seed, args.dataset, args.training_networks)
     print(f"{args.programs} arithmetic programs and {args.networks} networks at a time | {len(env.names)} rules and share, "
           f"fold, key, split | {len(env.data.networks)} training networks", flush=True)
-    model = PPO(MergedPolicy, env, learning_rate=1e-4, n_steps=args.rollout, 
+    model = PPO(MergedPolicy, env, learning_rate=1e-4, n_steps=args.rollout,
                 batch_size=256 * env.num_envs // args.programs if args.programs else 2048, gamma=0.99, gae_lambda=0.98, n_epochs=args.epochs, clip_range=0.1, ent_coef=0.01, seed=args.seed, device="cpu",
                 policy_kwargs=dict(rule_dim=len(env.names), max_positions=POSITIONS,
                                    sizes=(env.batch.shares, env.batch.folds, env.batch.keys, env.batch.splits)))
