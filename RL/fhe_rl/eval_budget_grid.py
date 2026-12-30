@@ -1,8 +1,9 @@
 """Evaluate memory-constrained policies over a grid of budgets, relative (r = B / M0) or in MB or GB.
 
 For each policy, each program and each r (and once unconstrained), the policy rewrites the program
-from its starting peak M0 with the budget B = r * M0, deterministically and without rollback (the
-policy's own result, not the deployment safety net). Per r it reports:
+from its starting peak M0 with the budget B = r * M0, deterministically. The result is the best program
+of the episode, the starting one included (env_unified.standing): the fastest within the budget, or the
+closest to it if none is within. The columns last_* keep the program the policy ended on. Per r it reports:
 
 A budget is a number r, or an amount of memory such as 64MB or 2GB (1 GB = 1024 MB), the same for every
 program, which the policy gets as r = B / M0.
@@ -63,20 +64,20 @@ def episode(model, env, expression: str, budget, preference) -> dict:
     m0, c0 = float(fhe.initial_constraint), float(fhe.initial_cost)
     names = list(fhe.rules.keys())
     done, actions, memory = False, [], []
+    best = fhe.standing(), {"m": m0, "c": c0, "final": expression}
     while not done:
         action, _ = model.predict(obs, deterministic=True)
         actions.append(names[int(action[0]) // fhe.max_positions])
         obs, _, dones, infos = env.step(action)
-        done = bool(dones[0])
+        done, info = bool(dones[0]), infos[0]
+        last = {"m": float(info["constraint_value"]), "c": float(info["cost"]), "final": info["expression"]}
         if not done:
-            memory.append(f"{float(fhe.curr_constraint):.1f}")
-    info = infos[0]
+            memory.append(f"{last['m']:.1f}")
+        if info["standing"] > best[0]:
+            best = info["standing"], last
     # The rules chosen, in order, and the memory after each (MB): what the policy did, not only where it ended.
-    # final: the final program (the step's info is built before the vectorized environment resets).
-    return {"m0": m0, "c0": c0, "m": float(info.get("constraint_value", fhe.curr_constraint)),
-            "c": float(info.get("cost", fhe.current_cost)), "budget": float(info.get("budget")),
-            "actions": " ".join(actions), "memory_path": " ".join(memory),
-            "final": info.get("expression", "")}
+    return {"m0": m0, "c0": c0, **best[1], "budget": float(info["budget"]), "actions": " ".join(actions),
+            "memory_path": " ".join(memory), **{f"last_{k}": v for k, v in last.items()}}
 
 
 def main():

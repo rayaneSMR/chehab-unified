@@ -107,7 +107,7 @@ def evaluate(label: str, path: Path, out: Path, ratios: str, args) -> str | None
     """Run eval_budget_grid.py on one model; None, or what went wrong."""
     # The parameters are part of the name's stamp: a result of another model or grid is computed again.
     stamp = out.with_suffix(".done")
-    key = f"{path} {ratios} {args.dataset} {args.payoff} {args.preference} {args.env_key}\n"
+    key = f"{path} {ratios} {args.dataset} {args.payoff} {args.preference} {args.env_key} best\n"
     if out.exists() and stamp.exists() and stamp.read_text() == key:
         print(f"{label}: already in {out}", flush=True)
         return None

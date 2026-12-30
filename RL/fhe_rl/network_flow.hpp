@@ -22,10 +22,11 @@ struct Node {
 struct Step {  // of the network, in the order it is written
   enum { LINEAR, SCALING, POLYNOMIAL, SQUARING, PRODUCT, SUM };
   int kind, a, b, c;  // a, b: the steps read (-1: the input). LINEAR: b its layer, c whether it adds a bias. SCALING: c whether
-                      // it adds a constant. POLYNOMIAL: b its number, c the slots it covers. PRODUCT, SUM: a and b
+                      // it adds a constant. POLYNOMIAL: b its number, c the slots it covers. PRODUCT, SUM: a and b,
+                      // then for PRODUCT c, the whole number that multiplies it by additions
 };
-struct Costs {  // modular multiplications per coefficient at each level (joint_dp.Work), and of a bootstrap (0: none)
-  vector<double> decompose, rotate, product, rescale, multiply, square;
+struct Costs {  // modular operations per coefficient at each level (exec_cost.work), and of a bootstrap (0: none)
+  vector<double> decompose, rotate, product, rescale, multiply, square, add;
   double bootstrap = 0;
 };
 struct Flow {
@@ -137,7 +138,14 @@ static Flow flow_of(const vector<Step> &steps, int layers, const vector<vector<d
       f.constants += ones.insert(s.c).second;
       at++;
     } else if (s.kind == Step::SQUARING) r = add(SQUARE, node(s.a), node(s.a));
-    else r = add(s.kind == Step::PRODUCT ? MULTIPLY : ADD, node(s.a), node(s.b));
+    else if (s.kind == Step::PRODUCT) {
+      int power = add(MULTIPLY, node(s.a), node(s.b)), sum = -1;
+      for (int k = s.c; k > 0; k >>= 1) {  // by doubling and adding (orion_relu)
+        if (k & 1) sum = sum < 0 ? power : add(ADD, sum, power);
+        if (k > 1) power = add(ADD, power, power);
+      }
+      r = sum;
+    } else r = add(ADD, node(s.a), node(s.b));
     result.push_back(r);
   }
 
@@ -207,6 +215,7 @@ static Flow flow_of(const vector<Step> &steps, int layers, const vector<vector<d
       if (n.kind == RESCALE || n.kind == MULTIPLY || n.kind == SQUARE) f.time += costs.rescale[l];
       if (n.kind == MULTIPLY) f.time += costs.multiply[l];
       if (n.kind == SQUARE) f.time += costs.square[l];
+      if (n.kind == ADD || n.kind == ADD_PLAIN) f.time += costs.add[l];
       f.multiplications += n.kind == MULTIPLY || n.kind == SQUARE;
     }
     live += 1 - ends_a - ends_b;

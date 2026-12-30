@@ -51,6 +51,7 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecEnv
 from torch.distributions import Categorical
 
 from . import network_steps, rotation_agent
+from .exec_cost import work as modular_operations
 from .joint_dp import Work
 from .network_steps import LINEAR, POLYNOMIAL, SQUARING, SUM, Steps
 from .policy import HierarchicalMaskablePolicy
@@ -78,13 +79,13 @@ class Context:
         unused = (q - 1) * (q + p) * n  # evaluator buffers no key switch writes (profiles/lattigo.yaml)
         fixed = profile.baseline(program, ring) / WORD + sum(setup.values()) - unused + ring.ciphertext(q - 1)
         one = profile.setup(self.program([], 1), ring)
-        work = Work(slots.bit_length(), p, q - 1, 0).by_level
+        work = modular_operations(slots.bit_length(), p, q - 1).by_level
         parts = [Work.switch_parts(slots.bit_length(), p, level) for level in range(q)]
         self.sizes = np.array([
             fixed, sum(one.values()) - sum(setup.values()), ring.ciphertext(q - 1), ring.plaintext(), q * (q + p) * n,
             *(network_steps.bootstrapping() if bootstraps else [0] * 5),
             *(s["intt"] + s["decompose"] for s in parts), *(s["inner"] + s["mod_down"] for s in parts),
-            *work["mul_plain"], *work["rescale"], *work["mul"], *work["square"]], np.float64)
+            *work["mul_plain"], *work["rescale"], *work["mul"], *work["square"], *work["add"]], np.float64)
 
     def program(self, terms, keys):
         """As the compiler exports it (chehab-program/1)."""
@@ -172,10 +173,10 @@ class Networks:
         return reward, done > 0
 
     def program(self, i):
-        counts, costs = np.zeros(7, np.int32), np.zeros(3)
+        counts, costs = np.zeros(8, np.int32), np.zeros(3)
         splits, levels = np.zeros(max(1, len(self.networks[i].polynomials)), np.int32), np.zeros(len(self.networks[i].layers), np.int32)
         self.lib.network_now(int(i), self.ints(counts), self.doubles(costs), self.ints(splits), self.ints(levels))
-        names = "keys", "rotations", "decompositions", "products", "bootstraps", "multiplications", "constants"
+        names = "keys", "rotations", "decompositions", "products", "bootstraps", "multiplications", "constants", "additions"
         return {**dict(zip(names, counts.tolist())), "time": costs[0], "ram": costs[1] * WORD / MB, "outside": costs[2],
                 "splits": splits.tolist()[:len(self.networks[i].polynomials)], "levels": levels.tolist()}
 
@@ -592,12 +593,14 @@ class MergedPolicy(HierarchicalMaskablePolicy):
 # ---------------------------------------------------------------------------------------- training and test
 
 def greedy(policy, networks, budgets):
-    """The batch of networks as the policy leaves them, always taking its best action."""
+    """The batch of networks rewritten by the policy, which always takes its best action: each is the best program it went
+    through (within the budget the fastest, else the closest to it), which may not be the last one."""
     names, n, batch = list(rules()), len(networks), Networks(len(networks))
     sites, end = len(names) * POSITIONS, names.index("END") * POSITIONS
     for i, (network, budget) in enumerate(zip(networks, budgets, strict=True)):
         batch.reset(i, network, budget)
     left = np.array([LONGEST * len(network) for network in networks])
+    batch.lib.remember()
     while (left > 0).any():
         f, mask, state = batch.observe()
         obs = {"observation": np.zeros((n, EMBEDDING)), "budget_condition": np.zeros((n, 2)), "noise_ratio": np.zeros((n, 1)),
@@ -607,6 +610,8 @@ def greedy(policy, networks, budgets):
             a = policy({k: torch.as_tensor(v, dtype=torch.float32) for k, v in obs.items()}, deterministic=True)[0].numpy()
         done = batch.step(np.where(left <= 0, -1, np.where(a >= sites, a - sites, batch.next)))[1]
         left = np.where(done, 0, left - 1)
+        batch.lib.remember()
+    batch.lib.recall()
     return batch
 
 
@@ -637,7 +642,7 @@ class Report(BaseCallback):
         for name, returns, ends in zip(("programs", "networks"), self.returns, self.ends):
             if returns:
                 text += f" | {name}: {len(returns)} episodes, return {np.mean(returns):.1f}"
-                timed = [e[1] for e in ends if e[1]]  # a program without products can take no modular multiplication: no ratio
+                timed = [e[1] for e in ends if e[1]]  # a program can take no operation at all: no ratio
                 text += f", within budget {100 * np.mean([e[0] for e in ends]):.1f}%, time x {np.exp(np.mean(np.log(timed))) if timed else float('nan'):.3f}"
         print(text, flush=True)
         self.returns, self.ends = ([], []), ([], [])

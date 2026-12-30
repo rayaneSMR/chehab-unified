@@ -9,7 +9,7 @@ being the numbers of the steps it reads (-1: the input):
     SCALING     a, 0, whether it adds a constant                        brings the values into [-1, 1]
     POLYNOMIAL  a, its number, the slots it covers                      a Chebyshev polynomial
     SQUARING    a
-    PRODUCT     a, b                                                    of two ciphertexts
+    PRODUCT     a, b, the whole number that multiplies it by additions  of two ciphertexts
     SUM         a, b                                                    a shortcut
 """
 import json
@@ -44,12 +44,13 @@ class Steps:
         self.polynomials.append(list(coefficients))
         return self.add(POLYNOMIAL, x, len(self.polynomials) - 1)
 
-    def relu(self, x, sign, scaled=True):
-        """x times the sign of x, a composition of polynomials (orion_relu, matmul.cpp)."""
-        x = y = self.add(SCALING, x) if scaled else x
+    def relu(self, x, sign, bound=2):
+        """x times the sign of x, a composition of polynomials; x is divided by `bound`, a whole number, before, and the
+        result multiplied by it after (orion_relu, matmul.cpp)."""
+        x = y = self.add(SCALING, x) if bound != 1 else x
         for coefficients in sign:
             y = self.polynomial(y, coefficients)
-        return self.add(PRODUCT, x, y)
+        return self.add(PRODUCT, x, y, bound)
 
     def silu(self, x, coefficients):
         return self.polynomial(self.add(SCALING, x, 0, 1), coefficients)
@@ -71,7 +72,7 @@ def read(path):
             elif op in ("conv", "linear", "avgpool"):
                 at[name] = net.linear(x, op != "avgpool")
             elif op == "relu":
-                at[name] = net.relu(x, sign, int(args[1]) != 1)
+                at[name] = net.relu(x, sign, int(args[1]))
             elif op == "chebyshev":
                 if float(args[1]) == 1 or float(args[2]) == 0:
                     raise ValueError(f"{path}: a polynomial without scaling or constant: {name}")

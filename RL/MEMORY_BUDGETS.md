@@ -248,6 +248,8 @@ On 21 of the 27 programs it applies to, the single action goes lower than the be
 
 **Implemented: C_exec of the compiled program (`fhe_rl/exec_cost.py`, `FHE_RL_EXEC_COST=compiled`).** The cost is counted in modular multiplications, on the program the compiler generates for the state (the one the memory estimator compiles anyway, so no extra compilation):
 
+* **Additions:** one modular addition per coefficient and prime of the two polynomials, counted like the multiplications of a product by a plaintext. They were first left out: a program with only additions had a cost of 0, and no slowdown of it was seen by the reward. Measured, an addition takes 0.6 to 0.75 times a product by a plaintext. On 44 CHEHAB benchmarks as written (1.2 ms to 2 s), the measured time per counted operation is between 2.6 and 3.8 ns, and 1.1 ns for the three that only add.
+
 * **Operations:** each one costs what textbook RNS-CKKS with hybrid key switching costs at the level it runs at (`joint_dp.Work`, the model of the joint placement). A key switch at level l works on l + 1 primes: the INTT of the polynomial, the decomposition of its digits into Q + P, the inner product with the key, and the ModDown. The levels are those of the compiler's program, replayed with its bootstraps (`joint_dp.as_compiled`).
 * **Bootstraps:** each one costs the operations of Lattigo v5.0.7's bootstrapping circuit, counted from its source with the same model, on the bootstrapping parameters:
   * ModUp: two key switches (to and from the sparse secret), and the lift to the top level;

@@ -17,7 +17,7 @@ struct Outside {  // what the network needs besides its linear layers (network_s
   double held, ciphertext, during, setup;
 };
 struct Program {
-  int rotations = 0, decompositions = 0, products = 0, live = 0, hoisted = 0;
+  int rotations = 0, decompositions = 0, products = 0, additions = 0, live = 0, hoisted = 0;
 };
 struct Needs {  // what the diagonals need of a form: d = small + big on its block, the big rotation the smallest one
   vector<pair<int, int>> products;  // (big, small), sorted
@@ -33,7 +33,7 @@ struct Part {  // one linear layer of a network
 struct Total {  // the program of a network
   double time = 0, ram = 0, ciphertexts = 0;
   vector<double> times;  // of each layer
-  int keys = 0, rotations = 0, decompositions = 0, products = 0;
+  int keys = 0, rotations = 0, decompositions = 0, products = 0, additions = 0;
   vector<Program> parts;
   vector<vector<int>> own;  // of each layer, the distances that no chosen step reaches
 };
@@ -55,7 +55,7 @@ struct Network {
   bool acted;
   double budget, first_time;  // budget 0: no limit
 };
-static vector<Network> networks;
+static vector<Network> networks, best;  // best: the best program each network had since `remember` was first called
 
 static void unique_sorted(vector<int> &v) { sort(v.begin(), v.end()); v.erase(unique(v.begin(), v.end()), v.end()); }
 
@@ -193,18 +193,18 @@ static Program program_of(const Part &part, bool first, const vector<int> &steps
       rotation(a);
       p.products++;
       if (!read(a)) grow();
-      if (!first) live--;
+      if (!first) { live--; p.additions++; }
       first = false;
     }
     for (int c : children[i]) {
       sum(c);
       p.rotations++; p.decompositions++;
-      if (!first) live--;
+      if (!first) { live--; p.additions++; }
       first = false;
     }
   };
   sum(big.size());
-  for (int i = 0; i < l.folds; i++) { grow(); live--; p.rotations++; p.decompositions++; }
+  for (int i = 0; i < l.folds; i++) { grow(); live--; p.rotations++; p.decompositions++; p.additions++; }
   p.hoisted = decomposed >= 0;
   return p;
 }
@@ -249,8 +249,10 @@ static Total total_of(const Network &w, const vector<int> &steps, const Flow &fl
     t.parts.push_back(program_of(w.parts[i], i == 0, steps, direct_of(w.parts[i], exists)));
     const Program &p = t.parts.back();
     const int l = flow.level[i];
-    t.times.push_back(p.decompositions * w.costs.decompose[l] + p.rotations * w.costs.rotate[l] + p.products * w.costs.product[l] + w.costs.rescale[l]);
+    t.times.push_back(p.decompositions * w.costs.decompose[l] + p.rotations * w.costs.rotate[l] + p.products * w.costs.product[l] +
+                      p.additions * w.costs.add[l] + w.costs.rescale[l]);
     t.time += t.times.back(); t.rotations += p.rotations; t.decompositions += p.decompositions; t.products += p.products;
+    t.additions += p.additions;
     hoisted |= p.hoisted;
   }
   // Two layers that read the same ciphertext compute their common rotations once: they stay until the second one.
@@ -397,7 +399,7 @@ static void observe_network(Network &w, float *f, float *mask, float *state)
 
 extern "C" {
 void network_sizes(int *out) { out[0] = SHARES; out[1] = FOLDS; out[2] = KEYS; out[3] = SPLITS; out[4] = WIDTH; out[5] = STATE; }
-void create_networks(int count) { networks.assign(count, Network()); }
+void create_networks(int count) { networks.assign(count, Network()); best.clear(); }
 
 // about: for each of the `count` layers, its number of diagonals, its output slots and whether it may fold. written: the
 // steps of the network (Step, 4 numbers each). polynomials: their coefficients one after another, degrees + 1 of each.
@@ -416,7 +418,7 @@ void reset_network(int i, int count, const int *about, const int *diagonals, int
   w.outside = {sizes[5], sizes[6], sizes[7], sizes[8]};
   w.costs.bootstrap = sizes[9];
   sizes += 10;
-  for (auto table : {&Costs::decompose, &Costs::rotate, &Costs::product, &Costs::rescale, &Costs::multiply, &Costs::square}) {
+  for (auto table : {&Costs::decompose, &Costs::rotate, &Costs::product, &Costs::rescale, &Costs::multiply, &Costs::square, &Costs::add}) {
     (w.costs.*table).assign(sizes, sizes + top + 1);
     sizes += top + 1;
   }
@@ -452,6 +454,14 @@ void reset_network(int i, int count, const int *about, const int *diagonals, int
 }
 int place(int i) { return networks[i].at; }  // the number of the stop the agent is at
 void again(int i) { networks[i].quiet = 0; }
+// Keeps the program of each network if it is better than the one kept (score), the first one if they are equal; then
+// `recall` puts the kept ones back.
+void remember()
+{
+  if (best.empty()) { best = networks; return; }
+  for (size_t i = 0; i < networks.size(); i++) if (score(networks[i], networks[i].now) > score(best[i], best[i].now)) best[i] = networks[i];
+}
+void recall() { networks = best; best.clear(); }
 
 void observe_networks(int count, float *f, float *mask, float *state)
 {
@@ -498,14 +508,14 @@ void step_networks(int count, const int *actions, float *reward, int *done)
   }
 }
 
-// keys, rotations, decompositions, products, bootstraps, products of ciphertexts outside the layers, constants; time, RAM,
-// time outside the layers. Of the network. Then the split of each polynomial and the level of each layer.
+// keys, rotations, decompositions, products, bootstraps, products of ciphertexts outside the layers, constants, additions in the layers;
+// time, RAM, time outside the layers. Of the network. Then the split of each polynomial and the level of each layer.
 void network_now(int i, int *counts, double *costs, int *splits, int *levels)
 {
   const Total &t = networks[i].now;
   counts[0] = t.keys; counts[1] = t.rotations; counts[2] = t.decompositions; counts[3] = t.products;
   const Flow &flow = networks[i].flow;
-  counts[4] = flow.bootstraps; counts[5] = flow.multiplications; counts[6] = flow.constants;
+  counts[4] = flow.bootstraps; counts[5] = flow.multiplications; counts[6] = flow.constants; counts[7] = t.additions;
   costs[0] = t.time; costs[1] = t.ram; costs[2] = flow.time;
   copy(networks[i].splits.begin(), networks[i].splits.end(), splits);
   copy(flow.level.begin(), flow.level.end(), levels);

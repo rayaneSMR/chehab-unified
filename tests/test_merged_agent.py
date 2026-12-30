@@ -144,7 +144,7 @@ def whole(name, layers, plan, program):
     rotated = {level[i] for i in compiled.order if compiled.op[i] == "rotate"}
     assert rotated == set(found["levels"]), (rotated, found["levels"])
     # The time outside the layers: that of the program without what has a rotation, a product by a weight or their rescale.
-    whole_time, work = program_cost(program), network.context.sizes[10:].reshape(6, -1)
+    whole_time, work = program_cost(program), network.context.sizes[10:].reshape(7, -1)
     rotations = sum(t["op"] == "rotate" for t in ops)
     peak = peak_memory(program).total / MB
     # Two layers that read the same ciphertext compute their common rotations once: the program can have fewer.
@@ -152,10 +152,12 @@ def whole(name, layers, plan, program):
     assert found["ram"] >= peak * (1 - 1e-9), (found, peak)
     # exec_cost counts a decomposition per rotation, the agent shares them.
     each = sum(work[0][level[i]] + work[1][level[i]] for i in compiled.order if compiled.op[i] == "rotate")
-    in_layers = weights_of(by_id)
+    in_layers, sums = weights_of(by_id)
     weights = sum(work[2][level[t["id"]]] for t in ops if t["id"] in in_layers)
     ends = sum(work[3][level] for level in found["levels"])
-    outside = whole_time - each - weights - ends
+    added = sum(work[6][min(level[o] for o in t["operands"])] for t in ops if t["id"] in sums)
+    assert found["additions"] == len(sums), (found, len(sums))
+    outside = whole_time - each - weights - added - ends
     assert abs(outside / found["outside"] - 1) < 1e-9 if found["outside"] else abs(outside) < 1e-6 * whole_time, (outside, found["outside"])
     print(f"ok: {name}, {found['keys']} keys, {found['rotations']} rotations (compiled: {rotations}), {found['bootstraps']} bootstraps, "
           f"{products} products, time {found['time']:,.0f}; at most {found['ram']:,.0f} MB, the estimator {peak:,.0f} "
@@ -163,12 +165,12 @@ def whole(name, layers, plan, program):
 
 
 def weights_of(by_id):
-    """The products of the linear layers: those from which a rescale is reached by sums and rotations, one rotation at least."""
-    found = set()
+    """The products and the additions of the linear layers: those from which a rescale is reached by sums and rotations, one rotation at least."""
+    found, added = set(), set()
     for t in by_id.values():
         if t.get("op") != "rescale":
             continue
-        products, rotates, todo = set(), False, [(t["operands"][0], False)]
+        products, additions, rotates, todo = set(), set(), False, [(t["operands"][0], False)]
         seen = set()
         while todo:
             i, input_side = todo.pop()
@@ -184,10 +186,12 @@ def weights_of(by_id):
                 products.add(i)
                 todo += [(o, True) for o in ciphers]
             elif not input_side and u["op"] == "add" and len(ciphers) == 2:
+                additions.add(i)
                 todo += [(o, False) for o in ciphers]
         if rotates:
             found |= products
-    return found
+            added |= additions
+    return found, added
 
 
 def generator():
@@ -240,6 +244,7 @@ def main(count=48):
             ops = [t for t in terms if t["role"] == "op"]
             assert found["rotations"] == sum(t["op"] == "rotate" for t in ops), i
             assert found["products"] == sum(t["op"] == "mul" for t in ops), i
+            assert found["additions"] == sum(t["op"] == "add" for t in ops), i
             by_id, last, split = {t["id"]: t for t in terms}, None, 0
             for t in ops:
                 if t["op"] == "rotate":

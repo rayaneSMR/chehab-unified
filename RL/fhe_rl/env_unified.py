@@ -713,6 +713,7 @@ class fheEnvUnified(gym.Env):
             "violation": violation,
             "margin": margin,
             "is_compliant": is_compliant,
+            "standing": self.standing(),
             "preference_vector": getattr(self, "current_w", np.array([1.0, 0.0], dtype=np.float32)),
             "r_exec": r_exec,
             "r_keys": r_keys,
@@ -872,6 +873,14 @@ class fheEnvUnified(gym.Env):
             r = self._reward_vector(self.initial_ops, self.curr_ops, self.initial_keys, self.curr_keys)
             return float(np.exp(np.dot(self.current_w, r)))
         return -(self.curr_constraint - self.budget) / self.budget
+
+    def standing(self) -> tuple[bool, float]:
+        """Orders the programs of an episode, the best one the greatest (Deb 2000): those within the budget first, by the
+        preference between speed and keys; the others by how little they exceed it. For every constraint method."""
+        if self._unconstrained() or self.curr_constraint <= self.budget:
+            r = self._reward_vector(self.initial_ops, self.curr_ops, self.initial_keys, self.curr_keys)
+            return True, float(np.dot(self.current_w, r))
+        return False, -float(self.curr_constraint)
 
     def _feasibility_first_reward(self, invalid: bool) -> float:
         """The episode's objective is the score of its final program, F(s_T), times 100 (the scale of

@@ -32,7 +32,7 @@ This is the simplest correct form. No grouping is decided in advance: the agent 
 ## 2. The layers' actions
 
 The examples use a matrix with the 16 diagonals 0, 1, ..., 15. Its plain form has 15 rotations (distance 0 needs none).
-Times are in modular multiplications per coefficient (section 5), for 8,192 slots, 6 primes and 2 special primes, at the top level.
+Times are in modular operations per coefficient (section 5), for 8,192 slots, 6 primes and 2 special primes, at the top level.
 
 ### 2.1 share(b): fewer rotations
 
@@ -41,9 +41,9 @@ added first and rotated once. `share(b)` does it for every term whose distance d
 
 | form | rotations of x | rotations of sums | total | decompositions | time | peak RAM (MB) |
 |---|---|---|---|---|---|---|
-| plain | 1 ... 15 | none | 15 | 1 | 3,484 | 162 |
-| after share(4) | 1, 2, 3, 8, 9, 10, 11 | 4 | 8 | 2 | 2,370 | 130 |
-| after share(8) | 1, 2, 3 | 4, 8, 12 | 6 | 4 | 2,494 | 113 |
+| plain | 1 ... 15 | none | 15 | 1 | 3,664 | 162 |
+| after share(4) | 1, 2, 3, 8, 9, 10, 11 | 4 | 8 | 2 | 2,550 | 130 |
+| after share(8) | 1, 2, 3 | 4, 8, 12 | 6 | 4 | 2,674 | 113 |
 
 The form with the fewest rotations is not the fastest here: the rotations of x share one decomposition, those of sums each
 need their own. This is why the agent is rewarded for time and not for the number of rotations.
@@ -69,8 +69,8 @@ the parts are then added up by 2 rotations.
 
 | form | rotations of x | rotations that add up the parts | total | products by weights | time | peak RAM (MB) |
 |---|---|---|---|---|---|---|
-| plain | 1 ... 15 | none | 15 | 16 | 3,484 | 162 |
-| after fold(4) | 1, 2, 3 | 4, 8 | 5 | 4 | 1,896 | 92 |
+| plain | 1 ... 15 | none | 15 | 16 | 3,664 | 162 |
+| after fold(4) | 1, 2, 3 | 4, 8 | 5 | 4 | 1,956 | 92 |
 
 This is the hybrid method of Juvekar et al. (Gazelle, USENIX Security 2018). Its condition: it leaves partial sums in
 the unused slots. A network that bootstraps needs zeros there, so folding is allowed only in its last layer.
@@ -86,9 +86,9 @@ For one layer, on the form that ends section 2.1:
 
 | form | keys | rotations | decompositions | time | peak RAM (MB) |
 |---|---|---|---|---|---|
-| a key per distance | 1, 2, 3, 4, 8, 12 | 6 | 4 | 2,494 | 113 |
-| after key(1) | 1, 4, 8, 12 | 6 | 6 | 3,010 | 95 |
-| after key(4) | 1, 4 | 6 | 6 | 3,010 | 84 |
+| a key per distance | 1, 2, 3, 4, 8, 12 | 6 | 4 | 2,674 | 113 |
+| after key(1) | 1, 4, 8, 12 | 6 | 6 | 3,190 | 95 |
+| after key(4) | 1, 4 | 6 | 6 | 3,190 | 84 |
 
 The number of rotations does not change. With a key per distance, the rotations of x by 1, 2 and 3 share one
 decomposition; computed one from another, they do not. So this action saves RAM and can cost time. It is the
@@ -112,17 +112,18 @@ one another consume levels. When no level is left, a bootstrap is needed. For a 
 | 32 | 8 | 35 | 123 |
 | 64 | 8 | 64 | 122 |
 
-Whether one more level costs a bootstrap depends on the rest of the network. On ResNet-20 with SiLU, in modular multiplications of the
+Whether one more level costs a bootstrap depends on the rest of the network. On ResNet-20 with SiLU, in modular operations of the
 compiled program (1 x 1 kernels, see section 5):
 
 | b of the 19 activations | bootstraps | products of ciphertexts | time |
 |---|---|---|---|
-| 2 everywhere (the compiler) | 18 | 1,311 | 6,703,672 |
-| 16 everywhere | 20 | 456 | 6,074,185 (-9.4%) |
-| 2 for the first, 16 for the others | 19 | 501 | 5,849,380 (-12.7%) |
+| 2 everywhere (the compiler) | 18 | 1,311 | 6,784,154 |
+| 16 everywhere | 20 | 456 | 6,127,213 (-9.7%) |
+| 2 for the first, 16 for the others | 19 | 501 | 5,902,780 (-13.0%) |
 
-On ResNet-20 itself, taking at each activation the split that reduces the time the most, until none does, reaches 18 bootstraps and
--16.2% with SiLU, and 63 bootstraps instead of 111 and -41.3% with ReLU (three polynomials each). Both are counts, with the compiler's
+On ResNet-20 itself, taking at each activation the split that reduces the time the most, until none does, keeps 18 bootstraps
+and removes 14.5% of the time outside the layers with SiLU, and gives 60 bootstraps instead of 111 and -44.9% with ReLU (three polynomials
+each). Both are counts, with the compiler's
 default ("lazy") placement of the bootstraps.
 Offered: every power of two from 2 to the degree, 64 at most, except the present one.
 
@@ -258,8 +259,9 @@ its size is not a limit. The number of layers is not one either: they are visite
 
 ## 5. Time, RAM and reward
 
-**Time**: modular multiplications, the same count for both kinds of program (`exec_cost.py`). For a layer: decompositions,
-the rest of the rotations, products by weights, one rescale. For a network, also the activations and the bootstraps, each operation at
+**Time**: modular operations, the same count for both kinds of program (`exec_cost.py`): the modular multiplications, and for an addition
+of ciphertexts one modular addition per coefficient and prime of its two polynomials, as many as the multiplications of a product by a plaintext. For a layer:
+decompositions, the rest of the rotations, products by weights, additions, one rescale. For a network, also the activations and the bootstraps, each operation at
 the level it runs at. `network_flow.hpp` replays the compiler's activations and its default placement of the bootstraps.
 
 **Peak RAM**: that of the compiled program under the estimator (`PEAK_MEMORY_ESTIMATOR.md`). For a network:
@@ -291,6 +293,9 @@ outside the layers are equal to the agent's count, and the peak is never below (
 
 ResNet-20 was compiled with 1 x 1 kernels, because the whole one does not fit on the machine used. Most of its difference (3.8 GB) is its
 pooling, which uses the same weights several times: the compiler stores them once, the agent counts each use.
+
+**The program that is kept** when a trained agent is used: the best one it went through, not the last one. Within the budget the fastest, and if none is
+within, the closest to it (the same order as the score). So the result never has a worse score than the starting program. The training is unchanged.
 
 **Reward**: 100 times the change of this score at each action:
 

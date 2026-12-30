@@ -8,6 +8,9 @@ cheaper than Estrin's (55 MB, not bootstrapped). Here the cost is that of the co
   at the level it runs at (joint_dp.Work: a key switch at level l works on l + 1 primes, so the same
   operation costs more the higher it runs), and each rescale its own; the levels are those of the
   compiler's program (joint_dp.as_compiled replays them, bootstraps included);
+* an addition costs one modular addition per coefficient and prime of its two polynomials, counted like
+  the modular multiplications of a product by a plaintext (work): else a program with only additions
+  would take no time, and nothing that slows it down would be seen;
 * each bootstrap costs the operations of Lattigo v5.0.7's bootstrapping circuit, counted from its
   source with the same model (bootstrap_cost), on the bootstrapping parameters.
 
@@ -22,6 +25,14 @@ import math
 from .bootstrap_dp import from_export
 from .joint_dp import Work, as_compiled, term_costs, trace
 from .lattigo_bootstrap import basis_powers, bootstrap_counts
+
+
+def work(log_n: int, alpha: int, levels: int, terms: int = 0) -> Work:
+    """joint_dp.Work with the additions, which it leaves out since the placement of the bootstraps does not
+    change their number."""
+    w = Work(log_n, alpha, levels, terms)
+    w.by_level["add"] = [2 * (level + 1) for level in range(levels + 1)]
+    return w
 
 
 def _polynomial(w: Work, log_n: int, alpha: int, degree: int, level: int) -> float:
@@ -99,12 +110,12 @@ def bootstrap_cost(program: dict) -> float:
 
 
 def program_cost(program: dict) -> float:
-    """C_exec of an exported program (chehab-program/1), in modular multiplications."""
+    """C_exec of an exported program (chehab-program/1), in modular operations."""
     if program.get("backend") == "heongpu" and program["params"].get("bootstrap"):
         raise ValueError("the bootstrap of HEonGPU is not modelled")
     prog = from_export(program)
     params = program["params"]
-    w = Work(params["log_n"], len(params["log_p"]), prog.l_eff, len(prog.order))
+    w = work(params["log_n"], len(params["log_p"]), prog.l_eff, len(prog.order))
     if params.get("bootstrap"):
         w.bootstrap = bootstrap_cost(program)
     boot = {t["id"]: t["operands"][0] for t in program["terms"] if t.get("op") == "bootstrap"}
