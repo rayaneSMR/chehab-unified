@@ -3,10 +3,10 @@
 Separated pipeline (Stage 1 ops agent, then Stage 2 rotations agent) on the CHEHAB benchmarks,
 compiled and executed with SEAL, for the comparison with the joint unified agent.
 
-- **Stage 1 (ops):** `RL/eval/best_model_model_19038298_nato_sc_film_a_gnn_ops/best_model.zip`
-  (HPC training clone), run at w = [1, 0].
-- **Stage 2 (rotations):** `RL/eval/best_model_model_19137715_nato_sc_film_a_gnn_rotations/best_model.zip`
-  (HPC training clone, 5M steps), run at w on the Stage 1 output.
+- **Stage 1 (ops):** `RL/fhe_rl/trained_models/separated_ops_19038298.zip`
+  (job 19038298, best checkpoint at 3M steps), run at w = [1, 0].
+- **Stage 2 (rotations):** `RL/fhe_rl/trained_models/separated_rotations_19137715.zip`
+  (job 19137715, best checkpoint at 3.7M of 5M steps), run at w on the Stage 1 output.
 - **Benchmarks:** the 46 instances of the 13 benchmark families (one file per family).
 - **Budget:** B = 230. **Preferences:** [1, 0], [0.9, 0.1], [0.8, 0.2], [0.7, 0.3], [0.6, 0.4].
 - **Rollback:** at each stage, best checkpoint within B according to the noise estimator that is
