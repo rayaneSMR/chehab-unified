@@ -7,9 +7,13 @@ the last checkpoint that every one of them has reached; last: the last one of ea
 The same programs, limits and episodes as the final test (train_agent_small.py). The methods without learning are not run again: the
 trainings of the single agent tested them before they started. The metrics are explained under the table.
 
+With --gpu, the final program of every method for every case is also written with its memory plan as a HEonGPU program, in DIR/gpu:
+then PROGRAMS=DIR/gpu sbatch scripts/run_gpu_plans.sbatch measures them. Of the drawn episodes of an agent, the first one is kept.
+
 For the agent of before: its last program (A), and B, the best of all the programs it met, each planned by the simple rule."""
 import argparse
 import csv
+import json
 import multiprocessing
 import os
 import re
@@ -64,6 +68,23 @@ def weights_of(checkpoint: Path, out: Path) -> Path:
     return out
 
 
+def saved(expr: str, plan) -> dict:
+    """A program and its plan, as scripts/gpu_plans.py reads them."""
+    return dict(expression=expr, order=list(plan.order), out=[list(i[:4]) for i, out in zip(plan.intervals, plan.out) if out])
+
+
+class KeepsTheResult:
+    """The log of the episodes, which also keeps what each one delivers, in their order."""
+
+    def __init__(self, log):
+        self.log, self.delivered, self.flush, self.close = log, [], log.flush, log.close
+
+    def step(self, env, info, reward, finished, *more):
+        self.log.step(env, info, reward, finished, *more)
+        if finished:
+            self.delivered.append(info["best"] and {k: info["best"][k] for k in ("expression", "order", "out")})
+
+
 def test_new(x: dict, a, exprs: list, shares: list, out: Path):
     from fhe_rl.agent_log import EpisodeLog
     weights = str(weights_of(x["files"][x["steps"]], out / "network.pt"))
@@ -72,7 +93,11 @@ def test_new(x: dict, a, exprs: list, shares: list, out: Path):
     with pool:
         for method, n in (("network, trained", a.episodes), ("network, trained, best choice", 1)):
             details[method] = {}
-            results[method], efforts[method] = T.evaluate(pool, method, len(exprs), shares, n, EpisodeLog(out, f"eval_{T.METHODS[method]}", exprs), weights, details[method])
+            log = KeepsTheResult(EpisodeLog(out, f"eval_{T.METHODS[method]}", exprs))
+            results[method], efforts[method] = T.evaluate(pool, method, len(exprs), shares, n, log, weights, details[method])
+            if method == "network, trained":            # T.evaluate: the last programs first, then the limits, then the episodes
+                cases = [(p, s) for p in reversed(range(len(exprs))) for s in shares]
+                x["finals"] = {x["label"]: dict(zip(cases, log.delivered[::n]))}
             results[T.THEN_RULE[method]] = {c: [d.get("then_rule") for d in details[method].get(c, [])] for c in results[method]}
             efforts[T.THEN_RULE[method]] = efforts[method]
     return results, efforts, details
@@ -111,20 +136,61 @@ def old_case(task) -> tuple:
         except EstimateError:
             continue
         if plan.fits(ours.limit):
-            plans.append(plan)
-    best = min(plans, key=lambda plan: plan.time_ms)        # the first program always fits with a plan
-    return p, share, value, columns, best.time_ms / ours.initial_ops, T.details_of(ours, expr, best), len(different), seconds, len(met) - 1
+            plans.append((plan, program))
+    best, planned = min(plans, key=lambda x: x[0].time_ms)  # the first program always fits with a plan
+    alone = None
+    if value is not None:                                   # within the limit: it runs with all its data on the GPU
+        alone = saved(met[-1][0], Plan(compiled := ours._compile(met[-1][0]), compiled.first_order, {}, False))
+    return p, share, value, columns, best.time_ms / ours.initial_ops, T.details_of(ours, expr, best), len(different), seconds, (alone, saved(planned, best))
 
 
 def test_old(x: dict, a, exprs: list, shares: list, out: Path):
     results, efforts, details = ({m: {} for m in (old_agent.LAST, PLANNED)} for _ in range(3))
     began, tasks = time.time(), [(p, s) for p in reversed(range(len(exprs))) for s in shares]          # the longest programs first
+    x["finals"] = {f"{x['label']}, alone (A)": {}, f"{x['label']}, planned (B)": {}}
     with multiprocessing.get_context("spawn").Pool(a.processes, start_old, (str(x["files"][x["steps"]].resolve()), a.backend, exprs)) as pool:
-        for p, s, value, columns, best, more, compiled, seconds, actions in pool.imap_unordered(old_case, tasks):
+        for p, s, value, columns, best, more, compiled, seconds, finals in pool.imap_unordered(old_case, tasks):
+            for found, final in zip(x["finals"].values(), finals):
+                found[p, s] = final
             for m, v, d in ((old_agent.LAST, value, columns), (PLANNED, best, more)):
                 results[m][p, s], efforts[m][p, s], details[m][p, s] = [v], [(compiled, seconds)], [d]
     print(f"evaluated: {x['label']}, {len(tasks)} episodes in {time.time() - began:.0f} s", flush=True)
     return results, efforts, details
+
+
+def simple_case(task) -> tuple:
+    """The starting plan, the simple rule alone, and all the simple methods (one search), of a case."""
+    from fhe_rl.agent_baselines import keep_rule, together
+    from fhe_rl.agent_plan import Plan
+    from fhe_rl.compiled_memory import MB
+    p, share = task
+    env, expr = T._own["env"], T._own["exprs"][p]
+    env.forget()
+    program = env._compile(expr)
+    limit = env.useful_budget(program, share)
+    start = Plan.start(program, limit * MB)
+    rng = np.random.default_rng([T._own["seed"], list(T.METHODS).index(SIMPLE), p, round(100 * share), 0])
+    best = together(env, expr, limit, T._own["rewrites"], rng)
+    return p, share, limit, {"starting plan": saved(expr, start), RULE: saved(expr, keep_rule(start, limit * MB)), SIMPLE: saved(best[0], best[1])}
+
+
+def for_the_gpu(finals: dict, a, names: list, exprs: list, shares: list):
+    """DIR/gpu: every final program with its plan."""
+    import gpu_plans
+    began, tasks, limits, cases = time.time(), [(p, s) for p in reversed(range(len(exprs))) for s in shares], {}, []
+    with multiprocessing.get_context("spawn").Pool(a.processes, T.start_process, ("best_so_far", a.backend, 150, 0, exprs, 50, "interleaved", "delivered", ())) as pool:
+        for p, s, limits[p, s], found in pool.imap_unordered(simple_case, tasks):
+            for method, final in found.items():
+                finals.setdefault(method, {})[p, s] = final
+    for method, found in finals.items():
+        for (p, s), final in sorted(found.items()):
+            cases.append(dict(group=f"{names[p]} {s:.0%}", name=names[p], limit_mb=limits[p, s], expression=final and final["expression"],
+                              plans={method: final and dict(order=final["order"], out=final["out"])}))
+    folder = a.out / "gpu"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cases.json").write_text(json.dumps(cases))
+    print(f"\nfinal programs of {len(finals)} methods found in {time.time() - began:.0f} s", flush=True)
+    gpu_plans.make(cases, folder, quiet=True)
 
 
 # ---------------------------------------------------------------------------------------------- the metrics
@@ -221,6 +287,7 @@ def main():
     p.add_argument("--programs", default="all", choices=("small", "networks", "all", "unseen_a"))
     p.add_argument("--only", help="positions of the programs, for a quick check: 0,8")
     p.add_argument("--backend", default="heongpu")
+    p.add_argument("--gpu", action="store_true", help="also write the final programs for a real GPU")
     a = p.parse_args()
     T.use_unified()
     named = T.programs(a.programs)
@@ -235,7 +302,7 @@ def main():
         agents.append(x)
     if not agents:
         raise SystemExit("no saved model")
-    rows, every, folder = [], [], None
+    rows, every, folder, finals = [], [], None, {}
     for x in choose(agents, a.step):
         out = a.out / re.sub(r"\W+", "_", f"{x['folder'].name}_{x['steps']}")
         out.mkdir(parents=True, exist_ok=True)
@@ -246,6 +313,7 @@ def main():
             print(f"FAILED: {x['label']}: {type(e).__name__}: {e}", flush=True)
             continue
         T.save(results, efforts, argparse.Namespace(out=out, reward=x["reward"], seed=x["seed"]), "results", details)
+        finals.update(x["finals"])
         found = read(out)
         every += found.values()
         if x["old"]:
@@ -262,6 +330,8 @@ def main():
                  (("simple methods, no learning (C)", SIMPLE), ("simple rule, no rewriting (D)", RULE), ("network not trained", UNTRAINED))]
     if rows:
         table(rows, names, every)
+    if rows and a.gpu:
+        for_the_gpu(finals, a, names, exprs, shares)
 
 
 if __name__ == "__main__":

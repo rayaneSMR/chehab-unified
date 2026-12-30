@@ -13,6 +13,8 @@
 #   STEP=last ...       the last checkpoint of each (default: the last one that all have reached)
 #   STEP=1000000 ...    the last one before this number of actions
 #   PROGRAMS=unseen_a   other programs (the simple methods have no result there)
+#   GPU=1 ...           also writes the final programs with their plans; then, to measure them on a real GPU:
+#                       PROGRAMS=logs/test_checkpoints.JOB/gpu sbatch -t 06:00:00 scripts/run_gpu_plans.sbatch
 
 set -eo pipefail
 PROJ_ROOT="/scratch/${USER}/chehab-unified"
@@ -22,5 +24,5 @@ cd "$PROJ_ROOT"
 source scripts/agent_env.sh
 FOLDERS=(); for j in $JOBS; do FOLDERS+=("logs/small_agent.$j"); done
 python3 -u scripts/test_checkpoints.py "${FOLDERS[@]}" --step "${STEP:-auto}" --programs "${PROGRAMS:-all}" \
-    --processes "${SLURM_CPUS_PER_TASK:-8}" --out "$PROJ_ROOT/logs/test_checkpoints.${SLURM_JOB_ID:-local}"
+    ${GPU:+--gpu} --processes "${SLURM_CPUS_PER_TASK:-8}" --out "$PROJ_ROOT/logs/test_checkpoints.${SLURM_JOB_ID:-local}"
 echo "done $(date)"
