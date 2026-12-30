@@ -15,6 +15,7 @@ from fhe_rl import memory_planner                                               
 from fhe_rl.agent_baselines import keep_rule                                      # noqa: E402
 from fhe_rl.agent_gpu_code import compile_for_gpu, gpu_code, plan_of, steps_of    # noqa: E402
 from fhe_rl.agent_plan import Plan                                                # noqa: E402
+from fhe_rl.heongpu_plan_code import _with_known_inputs                           # noqa: E402
 from fhe_rl.compiled_memory import MB, RUNNER                                     # noqa: E402
 
 pytestmark = pytest.mark.skipif(GXX is None or not Path(os.environ.get("VECLANG_RUNNER") or RUNNER).exists(), reason="needs g++ and the compiler")
@@ -44,7 +45,7 @@ def plans(program, rng):
 def test_the_gpu_program_follows_the_plan(name, tmp_path):
     source, export = compile_for_gpu(PROGRAMS[name], tmp_path / "compiler")
     fixed = memory_planner.prepare(export, techniques="order,group").model.fixed      # what the stand-in does not count
-    _, expected, _ = run(source, tmp_path, "before", 1)                              # it overwrites its inputs: once only
+    _, expected, _ = run(_with_known_inputs(source, export), tmp_path, "before", 1)                              # it overwrites its inputs: once only
     program = plan_of(export).program
     for label, plan in plans(program, np.random.default_rng(0)).items():
         steps, resident = steps_of(plan)
@@ -53,7 +54,9 @@ def test_the_gpu_program_follows_the_plan(name, tmp_path):
         assert [d for kind, d in steps if kind == "run"] == list(plan.order), label
         saved = [[list(x.data), x.start, x.end, x.wraps] for x, out in zip(plan.intervals, plan.out) if out]
         assert plan_of(export, plan.order, saved).out == plan.out                     # the same plan, read from a file
-        _, outputs, peak = run(gpu_code(source, export, plan), tmp_path, "plan", 3)  # the stand-in stops if a data is missing
-        assert outputs == pytest.approx(expected, rel=1e-6, abs=1e-6), label
+        code = gpu_code(source, export, plan)
+        assert "precision_checked = true" in code                                    # it compares its results with those without encryption
+        error, outputs, peak = run(code, tmp_path, "plan", 3)  # the stand-in stops if a data is missing
+        assert error < 1e-6 and outputs == pytest.approx(expected, rel=1e-6, abs=1e-6), label
         print(f"{name}, {label}: announced {plan.peak / MB:.2f} MB, counted {fixed / MB + peak:.2f} MB, resident {len(resident)}")
         assert fixed / MB + peak <= plan.peak / MB * 1.001, label

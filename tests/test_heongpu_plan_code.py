@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "RL"))
 from fhe_rl import memory_planner as mp                      # noqa: E402
-from fhe_rl.heongpu_plan_code import planned_code            # noqa: E402
+from fhe_rl.heongpu_plan_code import _with_known_inputs, planned_code            # noqa: E402
 
 GXX = shutil.which("g++")
 CASES = sorted(ROOT.glob("tests/heongpu_plan_programs/*.json.gz"))      # generated programs with their exports
@@ -62,7 +62,7 @@ def test_follows_the_plan(case, techniques, tmp_path):
     source, program = read(str(case).replace(".json.gz", ".cu.gz")), json.loads(read(case))
     prepared = mp.prepare(program, techniques=techniques)
     fixed = mp.prepare(program, techniques="order,group").model.fixed / mp.MB      # not counted by the stand-in
-    error, expected, _ = run(source, tmp_path, "before", 1)
+    error, expected, _ = run(_with_known_inputs(source, program), tmp_path, "before", 1)
     assert error < 1e-6                      # it overwrites its inputs: it can only run once
     for n, budget in enumerate((prepared.m_min, 1.5 * prepared.m_min)):
         plan = mp.make_plan(prepared, budget, with_actions=True)

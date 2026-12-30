@@ -3,7 +3,8 @@
     code = planned_code(open("generated_fhe.cu").read(), program, prepared, make_plan(prepared, budget, True))
 
 ``program`` is the export written with that file (program_export.cpp). Only the circuit's operations and what
-holds its data change: the parameters, the encryption and the check of the result stay the compiler's. The keys,
+holds its data change: the parameters and the encryption stay the compiler's; the inputs
+get values that make the check of the result useful (_with_known_inputs). The keys,
 the inputs and the constants are kept on the CPU, and each is on the GPU only when the plan says so.
 Needs HEonGPU v1.1.4 with scripts/patch_heongpu_cut_keys.py. Not for programs that bootstrap: the plan moves the
 bootstrap's matrices, which HEonGPU keeps to itself.
@@ -11,6 +12,8 @@ bootstrap's matrices, which HEonGPU keeps to itself.
 ``plan.resident``, if the plan has it (agent_gpu_code.py): the keys and plaintexts that stay on the GPU from one run to
 the next. They are loaded before the time of each run starts, which is the regime of a program that runs again and again."""
 import re
+
+import numpy as np
 
 from .memory_planner import INF, WORD, Plan, Prepared, _next_uses
 
@@ -155,6 +158,10 @@ def planned_code(source: str, program: dict, prepared: Prepared, plan: Plan) -> 
                 "    plan_setup_peak = sampler.peak_used.exchange(0);\n    auto t_start = std::chrono::high_resolution_clock::now();\n")
     out = _once(out, "    cudaDeviceSynchronize();\n    auto t_dec_start", "    const std::size_t plan_circuit_peak = sampler.peak_used.load();   // before the decryption\n"
                 "    cudaDeviceSynchronize();\n    auto t_dec_start")
+    out = _with_known_inputs(out, program)
+    # The error of a large output is relative. An output that is not a number would pass: every comparison with it is false.
+    out = _once(out, "                if (diff > max_abs_error) max_abs_error = diff;\n",
+                "                diff /= std::max(1.0, std::abs(expectedOutputs[name][i]));\n                if (!(diff < 1e300)) diff = 1e300;\n                if (diff > max_abs_error) max_abs_error = diff;\n")
     return _once(out, "    return 0;\n}\n",
                  f'    std::cout << "planned_peak_(MB): {plan.peak:.3f}\\nplanned_time_(ms): {plan.time_ms or 0:.4f}\\n";\n'
                  '    std::cout << "plan_peak_(MB): " << plan_circuit_peak / (1024.0 * 1024.0) << "\\n";\n'
@@ -164,6 +171,63 @@ def planned_code(source: str, program: dict, prepared: Prepared, plan: Plan) -> 
                  '    std::cout << "plan_first_(ms): " << plan_first << "\\nplan_median_later_(ms): " << plan_ms[plan_ms.size() / 2]'
                  ' << "\\nplan_fastest_later_(ms): " << plan_ms[0] << "\\n";\n'
                  "    return 0;\n}\n")
+
+
+def _with_known_inputs(out: str, program: dict) -> str:
+    """The program checks its results against the same computation without encryption. The compiler's main gives the same values to
+    every input: some differences are then always 0, the outputs of a deep network are too large for the parameters, and there is
+    no reference for a program with encoded inputs. Here each input has its own values, between -scale and scale. Unchanged if a
+    constant or an operation has no known value: such a program keeps the check of the compiler, or has none."""
+    n, params, terms = (1 << program["params"]["log_n"]) // 2, program["params"], program["terms"]
+    signs, inputs = {"add": "+", "sub": "-", "mul": "*"}, {t["label"]: k for k, t in enumerate(t for t in terms if t["role"] == "input")}
+    copies = ("relin", "rescale", "mod_switch")
+    if any(t["role"] not in ("input", "op") or (t["role"] == "op" and t["op"] not in (*signs, *copies, "square", "negate", "rotate")) for t in terms):
+        return out
+
+    def largest(scale: float) -> float:
+        found, top = {}, 0.0
+        for t in terms:
+            if t["role"] == "input":
+                k = inputs[t["label"]]
+                x = ((np.arange(n) * (k % 5 + 1) + 7 * k) % 17 - 8) / 8 * scale
+            else:
+                a, op = [found[o] for o in t["operands"]], t["op"]
+                x = {"add": lambda: a[0] + a[1], "sub": lambda: a[0] - a[1], "mul": lambda: a[0] * a[1], "square": lambda: a[0] * a[0],
+                     "negate": lambda: -a[0], "rotate": lambda: np.roll(a[0], -t["steps"])}.get(op, lambda: a[0])()
+            found[t["id"]], top = x, max(top, float(np.abs(x).max()))
+        return top
+
+    room = 2.0 ** (params["log_q"][0] - 1 - params["log_scale"]) / 16
+    scale = next((1 / 2**k for k in range(8) if largest(1 / 2**k) <= room), None)
+    if scale is None:
+        return out
+    lines = [f"    std::vector<std::vector<double>> ref({max(t['id'] for t in terms) + 1});\n"]
+    for t in terms:
+        i, op = t["id"], t.get("op")
+        if t["role"] == "input":
+            lines.append(f"    ref[{i}] = input_values({inputs[t['label']]});\n")
+            continue
+        a = [f"ref[{o}]" for o in t["operands"]]
+        value = f"{a[0]}[i] {signs[op]} {a[1]}[i]" if op in signs else f"{a[0]}[i] * {a[0]}[i]" if op == "square" else f"-{a[0]}[i]" if op == "negate" \
+            else f"{a[0]}[(i + slot_count + ({t['steps']})) % slot_count]" if op == "rotate" else f"{a[0]}[i]"
+        lines += [f"    ref[{i}].resize(slot_count);\n", f"    for (std::size_t i = 0; i < slot_count; ++i) ref[{i}][i] = {value};\n"]
+    lines.append("    std::unordered_map<std::string, std::vector<double>> expectedOutputs;\n")
+    lines += [f'    expectedOutputs["{label}"] = ref[{t["id"]}];\n' for t in terms for label in t.get("output") or ()]
+    lines.append("    bool precision_checked = true;\n")
+    block = re.compile(r'(encoder\.encode\(pt, )values(, scale\);\n(?:(?!    \}\n).*\n)*?        (?:encryptedInputs|encodedInputs)\["([^"]+)"\] = )')
+    out, changed = block.subn(lambda m: f"{m[1]}input_values({inputs[m[3]]}){m[2]}", out)
+    if changed != len(inputs):
+        raise ValueError(f"the generated program is not the one expected: {changed} inputs of {len(inputs)}")
+    out = _once(out, "    std::vector<double> values(slot_count);\n", "    std::vector<double> values(slot_count);\n"
+                "    auto input_values = [&](std::size_t k) {\n        std::vector<double> v(slot_count);\n"
+                f"        for (std::size_t i = 0; i < slot_count; ++i) v[i] = (static_cast<double>((i * (k % 5 + 1) + 7 * k) % 17) - 8.0) / 8.0 * {scale!r};\n"
+                "        return v;\n    };\n")
+    old = re.compile(r"(?:    std::vector<std::vector<double>> ref\((?:.*\n)*?)?    std::unordered_map<std::string, std::vector<double>> expectedOutputs;\n"
+                     r"(?:    expectedOutputs\[.*\n)*    bool precision_checked = (?:true|false);\n")
+    out, changed = old.subn(lambda m: "".join(lines), out)
+    if changed != 1:
+        raise ValueError(f"the generated program is not the one expected: {changed} references")
+    return out
 
 
 def _circuit(program, prepared, plan):

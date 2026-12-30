@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "RL"), str(ROOT / "RL" / "pytrs")]
 START = "starting plan"
+WRONG = 0.001     # largest error of a right result, relative for the values above 1; those measured on a GPU are about 1e-6
 COLUMNS = ("file", "group", "name", "plan", "limit_mb", "rotation_keys", "predicted_ms", "compute_ms", "moved_mb", "predicted_peak_mb")
 
 
@@ -74,6 +75,12 @@ def number(x) -> float:
     return float(x) if x not in ("", None, "null") else float("nan")
 
 
+def worst_error(runs: list):
+    """The largest error of the runs against the result without encryption; None if a program has no result to compare with."""
+    errors = [number(r["max_error"]) for r in runs]
+    return None if any(math.isnan(e) for e in errors) else max(errors)
+
+
 def gmean(x) -> float:
     return math.exp(statistics.fmean(map(math.log, x))) if x else float("nan")
 
@@ -93,19 +100,22 @@ def interval(ratios: dict, draws: int = 4000) -> tuple:
 
 def compare(rows: list, runs: dict):
     """The methods on a real GPU: rows of programs.csv, runs of their files."""
-    measured, wrong = {}, set()
+    measured, wrong, unchecked = {}, set(), set()
     for file, tries in runs.items():
         good = [r for r in tries if r["exit"] == "0"]
-        if good and max(number(r["max_error"]) for r in good) > 0.01:
+        error = worst_error(good) if good else None
+        if error is not None and error > WRONG:
             wrong.add(file)
         elif good:
+            if error is None:
+                unchecked.add(file)
             measured[file] = statistics.median(number(r["median_later_ms"]) for r in good), max(number(r["peak_mb"]) for r in good)
     by = {}
     for r in rows:
         by.setdefault(r["group"], {})[r["plan"]] = r
     methods = list(dict.fromkeys(r["plan"] for r in rows))
     usable = [g for g, found in by.items() if len(found) == len(methods) and all(not r["file"] or r["file"] in measured for r in found.values())]
-    print(f"{len(by)} instances (program x budget), {len(usable)} where every method was measured. Programs built and run: {len(measured)}, with a wrong result: {len(wrong)}, "
+    print(f"{len(by)} instances (program x budget), {len(usable)} where every method was measured. Programs built and run: {len(measured)}, with a wrong result: {len(wrong)}, result NOT CHECKED: {len(unchecked)}, "
           f"without a result: {len({r['file'] for r in rows if r['file']}) - len(measured) - len(wrong)}")
     if not usable:
         return
@@ -167,10 +177,10 @@ def report(folder: Path, results: Path):
             print(f"{p['name']:24s} {p['plan']:>9s} {p['rotation_keys']:>4s} | no result: {[r['exit'] for r in runs.get(file, [])]}")
             continue
         ms, peak = statistics.median(number(r["median_later_ms"]) for r in good), max(number(r["peak_mb"]) for r in good)
-        error = max(number(r["max_error"]) for r in good)
+        error = worst_error(good)
         measured[file] = ms
         print(f"{p['name']:24s} {p['plan']:>9s} {p['rotation_keys']:>4s} | {number(p['predicted_ms']):12.3f} {ms:11.3f} {ms / number(p['predicted_ms']):6.2f} {statistics.median(number(r['first_ms']) for r in good):9.3f} | "
-              f"{number(p['limit_mb']):8.2f} {number(p['predicted_peak_mb']):9.2f} {peak:8.2f} | {error:8.1e}{'' if error < 0.01 else '  WRONG RESULT'}{'' if peak <= number(p['limit_mb']) or p['plan'] == 'inside' else '  over the limit'}")
+              f"{number(p['limit_mb']):8.2f} {number(p['predicted_peak_mb']):9.2f} {peak:8.2f} | {'not checked' if error is None else f'{error:8.1e}'}{'  WRONG RESULT' if error is not None and error > WRONG else ''}{'' if peak <= number(p['limit_mb']) or p['plan'] == 'inside' else '  over the limit'}")
     print("\nIs the order of the times the one predicted?")
     for group in dict.fromkeys(p["group"] for p in programs.values()):
         for title, keep in (("with the plans of the limit", lambda p: p["plan"] not in ("inside", "outside")), ("all the plans", lambda p: True)):
