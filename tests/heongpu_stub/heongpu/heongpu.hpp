@@ -156,10 +156,11 @@ template <Scheme S> struct KeyOps {
 template <Scheme S> struct Relinkey : KeyOps<S> {
     Key k;
     explicit Relinkey(HEContext<S> x) { this->c = x; }
-    void store_in_host() { this->on_cpu = true; k.host = k.here; k.gpu = Gpu(); }
+    Gpu not_freed;                                          // v1.1.4: store_in_host resizes the key to 0 without freeing its memory
+    void store_in_host() { this->on_cpu = true; k.host = k.here; not_freed = std::move(k.gpu); }
     void cut_on_host(int level) { this->cut(k, level); }
-    void load(int level, cudaStream_t s = 0) { KeyOps<S>::load(k, level, s); }
-    void evict() { k.gpu = Gpu(); }
+    void load(int level, cudaStream_t s = 0) { KeyOps<S>::load(k, level, s); not_freed = Gpu(); }
+    void evict() { k.gpu = Gpu(); not_freed = Gpu(); }
 };
 template <Scheme S> struct Galoiskey : KeyOps<S> {
     std::map<int, Key> keys;

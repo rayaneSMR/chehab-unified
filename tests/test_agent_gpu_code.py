@@ -22,6 +22,7 @@ PROGRAMS = {
     "dot_product_3": "(Vec (+ (+ (* a0 b0) (* a1 b1)) (* a2 b2)))",
     "packed": "(VecAdd (VecMul (Vec a b c d) (Vec e f g h)) (<< (VecMul (Vec a b c d) (Vec e f g h)) 1))",
     "two keys and a constant": "(VecAdd (VecMul (Vec a b c d) (Vec 2 3 4 5)) (VecAdd (<< (VecMul (Vec a b c d) (Vec a b c d)) 1) (<< (Vec a b c d) 2)))",
+    "no product of ciphertexts": "(VecAdd (Vec e f g h) (VecAdd (Vec 2 2 2 2) (VecMul (Vec a b c d) (Vec 5 5 5 5))))",
     "results used later": "(VecMul (VecAdd (<< (VecMul (Vec a b c d) (Vec e f g h)) 1) (Vec i j k l)) (VecAdd (VecMul (Vec a b c d) (Vec e f g h)) (<< (Vec a b c d) 2)))"}
 
 

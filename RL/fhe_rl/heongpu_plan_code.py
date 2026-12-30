@@ -144,7 +144,8 @@ def planned_code(source: str, program: dict, prepared: Prepared, plan: Plan) -> 
         raise ValueError("the rotations of the generated program are not those of the export")
     out = _once(out, "keygen.generate_galois_key(galois_keys, secret_key);",
                 "keygen.generate_galois_key(galois_keys, secret_key, heongpu::ExecutionOptions().set_storage_type(ON_CPU));")
-    keys = ["    cudaDeviceSynchronize();\n", "    relin_key.store_in_host();\n", "    cudaDeviceSynchronize();\n"]
+    keys = ["    cudaDeviceSynchronize();\n", "    relin_key.store_in_host();\n", "    cudaDeviceSynchronize();\n",
+            "    relin_key.evict();   // store_in_host (v1.1.4) does not free the memory of this key\n"]
     for o, level in sorted(host_levels.items(), key=str):
         keys.append(f"    relin_key.cut_on_host({level});\n" if o[1] == "relin" else f"    galois_keys.cut_on_host({o[1]}, {level});\n")
     out = _once(out, "    heongpu::HEEncoder<SCHEME> encoder(context);\n", "".join(keys) + "\n    heongpu::HEEncoder<SCHEME> encoder(context);\n")
