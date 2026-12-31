@@ -117,6 +117,10 @@ def compare(rows: list, runs: dict):
     usable = [g for g, found in by.items() if len(found) == len(methods) and all(not r["file"] or r["file"] in measured for r in found.values())]
     print(f"{len(by)} instances (program x budget), {len(usable)} where every method was measured. Programs built and run: {len(measured)}, with a wrong result: {len(wrong)}, result NOT CHECKED: {len(unchecked)}, "
           f"without a result: {len({r['file'] for r in rows if r['file']}) - len(measured) - len(wrong)}")
+    spread = sorted(max(x) / min(x) for f, tries in runs.items() if len(x := [number(r["median_later_ms"]) for r in tries if r["exit"] == "0"]) > 1)
+    if spread:
+        print(f"slowest / fastest of the runs of the same program: median {statistics.median(spread):.2f}, largest {spread[-1]:.2f}, above 1.2 for {sum(x > 1.2 for x in spread)} "
+              f"of {len(spread)} programs (the median run counts)")
     if not usable:
         return
     start = {g: by[g][START] for g in usable}

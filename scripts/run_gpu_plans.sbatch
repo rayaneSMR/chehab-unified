@@ -94,8 +94,23 @@ for ((s = 0; s < SLOTS; s++)); do
   configure "$WORK/slot$s" "${TOOLS[@]}" || { echo "configuration failed"; exit 1; }
 done
 
-# Four programs are built at the same time; then they run one by one, with no build running.
+# measure <program> <file> <number of the run>: one process, 200 runs of the program in it.
+measure() {
+  timeout 600 "$1" --repetitions "${REPETITIONS:-200}" > "$WORK/run" 2>&1 < /dev/null
+  local e=$? error
+  error=$(sed -n 's/.*"max_abs_error":\([^,]*\),.*/\1/p' "$WORK/run" | tail -1)
+  echo "$2,$3,$(value 'plan_first_(ms)'),$(value 'plan_median_later_(ms)'),$(value 'plan_fastest_later_(ms)'),$(value 'plan_peak_(MB)'),$(value 'setup_peak_(MB)'),$error,$e" >> "$OUT"
+  [ "$e" -eq 0 ] && return 0
+  failed=$((failed + 1))
+  echo "--- $2: exit $e"
+  tail -5 "$WORK/run"
+  return 1
+}
+# Four programs are built at the same time; then they run one by one, with no build running. The second and the third run of each
+# come after all the first ones: the machine is shared, and a slow moment must not touch the three runs of the same program.
 failed=0
+LATER=()
+mkdir "$WORK/bin"
 for ((i = 0; i < ${#FILES[@]}; i += SLOTS)); do
   for ((s = 0; s < SLOTS; s++)); do
     f=${FILES[$((i + s))]}
@@ -113,21 +128,23 @@ for ((i = 0; i < ${#FILES[@]}; i += SLOTS)); do
       grep -nE -A3 "[Ee]rror|undefined" "$WORK/slot$s/log" | head -20
       continue
     fi
-    for run in 1 2 3; do                       # three processes, 200 runs of the program in each
-      timeout 600 "$WORK/slot$s/build/generated_fhe" --repetitions "${REPETITIONS:-200}" > "$WORK/run" 2>&1 < /dev/null
-      e=$?
-      error=$(sed -n 's/.*"max_abs_error":\([^,]*\),.*/\1/p' "$WORK/run" | tail -1)
-      echo "$f,$run,$(value 'plan_first_(ms)'),$(value 'plan_median_later_(ms)'),$(value 'plan_fastest_later_(ms)'),$(value 'plan_peak_(MB)'),$(value 'setup_peak_(MB)'),$error,$e" >> "$OUT"
-      if [ "$e" -ne 0 ]; then
-        failed=$((failed + 1))
-        echo "--- $f: exit $e"
-        tail -5 "$WORK/run"
-        break
-      fi
-    done
+    exe="$WORK/slot$s/build/generated_fhe"
+    measure "$exe" "$f" 1 || continue
+    if [ "$(df -Pk "$WORK" | awk 'NR==2{print $4}')" -gt 5000000 ] && mv "$exe" "$WORK/bin/$f"; then
+      LATER+=("$f")
+    else                                       # the disk is nearly full: now
+      measure "$exe" "$f" 2 && measure "$exe" "$f" 3
+    fi
   done
   n=$((i + SLOTS)); [ "$n" -gt "${#FILES[@]}" ] && n=${#FILES[@]}
   echo "$n / ${#FILES[@]} programs | $(date +%T)"
+done
+for run in 2 3; do
+  for f in "${LATER[@]}"; do
+    [ -f "$WORK/bin/$f" ] || continue
+    measure "$WORK/bin/$f" "$f" "$run" || rm -f "$WORK/bin/$f"
+  done
+  echo "run $run of the ${#LATER[@]} programs | $(date +%T)"
 done
 echo
 "$PYTHON" "$ROOT/scripts/gpu_plans.py" report "$DIR" "$OUT"
