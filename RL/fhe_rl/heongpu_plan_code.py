@@ -153,7 +153,7 @@ def planned_code(source: str, program: dict, prepared: Prepared, plan: Plan) -> 
         keys.append(f"    relin_key.cut_on_host({level});\n" if o[1] == "relin" else f"    galois_keys.cut_on_host({o[1]}, {level});\n")
     out = _once(out, "    heongpu::HEEncoder<SCHEME> encoder(context);\n", "".join(keys) + "\n    heongpu::HEEncoder<SCHEME> encoder(context);\n")
     out = re.sub(r'(        encryptedInputs\["[^"]*"\] = ct;\n)', r"        ct.store_in_host();\n\1", out)
-    out = re.sub(r'(        encodedInputs\["[^"]*"\] = pt;\n)', r"        pt.store_in_host();\n\1", out)
+    out = re.sub(r'(        encodedInputs\["[^"]*"\] = pt;\n)', r"        pt.store_in_host();\n        cudaDeviceSynchronize();   // v1.1.4 does not wait for a plaintext\n\1", out)
     out = _once(out, "    auto t_start = std::chrono::high_resolution_clock::now();\n",
                 "    plan_setup_peak = sampler.peak_used.exchange(0);\n    auto t_start = std::chrono::high_resolution_clock::now();\n")
     out = _once(out, "    cudaDeviceSynchronize();\n    auto t_dec_start", "    const std::size_t plan_circuit_peak = sampler.peak_used.load();   // before the decryption\n"

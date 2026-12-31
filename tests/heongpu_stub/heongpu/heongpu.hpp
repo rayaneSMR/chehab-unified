@@ -82,6 +82,8 @@ template <Scheme S> struct Data {
     bool unrescaled = false;
     storage_type at = storage_type::DEVICE;
     Gpu gpu;
+    std::shared_ptr<bool> arriving;                         // on its way to the CPU
+    void arrived() const { if (arriving && *arriving) fail("read on the CPU before its data has arrived"); }
     Data() = default;
     Data(const Data& o) { *this = o; }
     Data(Data&&) = default;
@@ -89,6 +91,7 @@ template <Scheme S> struct Data {
     size_t words(int depth) const { return size_t(polys) * (q_ - depth) * n_; }
     Data& operator=(const Data& o) {
         if (this == &o) return *this;
+        o.arrived();
         if (o.at == storage_type::DEVICE && !o.v.empty()) o.gpu.ready("a copied object");
         v = o.v; n_ = o.n_; q_ = o.q_; depth_ = o.depth_; polys = o.polys; scale_ = o.scale_; unrescaled = o.unrescaled;
         if (o.at == storage_type::HOST) gpu = Gpu();
@@ -102,6 +105,7 @@ template <Scheme S> struct Data {
     void get_data(std::vector<Data64>& out) const { out.clear(); for (double x : v) out.push_back(static_cast<Data64>(std::llround(x * 1e9))); }
     void copy_to(Data& out, storage_type where, int level, cudaStream_t s) const {
         if (v.empty()) fail("copy of an empty object");
+        arrived();
         if (at == storage_type::DEVICE) gpu.ready("a copied object");
         out.v = v; out.n_ = n_; out.q_ = q_; out.polys = polys; out.scale_ = scale_; out.unrescaled = unrescaled;
         out.depth_ = std::max(depth_, q_ - 1 - level);
@@ -119,6 +123,10 @@ template <Scheme S> struct Ciphertext : Data<S> {
 template <Scheme S> struct Plaintext : Data<S> {
     Plaintext() = default;
     explicit Plaintext(HEContext<S> c) { this->n_ = c->n; this->q_ = c->q; this->polys = 1; }
+    void store_in_host() {                                  // v1.1.4 does not wait for the copy, unlike a ciphertext
+        Data<S>::store_in_host();
+        stub_stores.push_back(this->arriving = std::make_shared<bool>(true));
+    }
     Plaintext copy_at(storage_type w, int level, int n, int q, cudaStream_t s = 0) const {
         if (n != this->n_ || q != this->q_) fail("wrong ring or modulus for a plaintext");
         Plaintext o; this->copy_to(o, w, level, s); return o;
